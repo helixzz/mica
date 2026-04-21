@@ -2,10 +2,12 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, status
+from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import CurrentUser
 from app.db import get_db
+from app.services import export_excel
 from app.schemas import (
     ContractCreateIn,
     ContractOut,
@@ -123,6 +125,28 @@ async def list_payments(
     po_id: UUID | None = None,
 ):
     return [PaymentOut.model_validate(p) for p in await flow.list_payments(db, po_id)]
+
+
+@router.get("/payments/export/excel", tags=["flow"])
+async def export_payments_excel(
+    user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    po_id: UUID | None = None,
+    status_filter: str | None = None,
+):
+    xlsx_bytes = await export_excel.render_payments_xlsx(
+        db,
+        po_id=str(po_id) if po_id else None,
+        status=status_filter,
+    )
+    return Response(
+        content=xlsx_bytes,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={
+            "Content-Disposition": 'attachment; filename="mica-payments.xlsx"',
+            "Content-Length": str(len(xlsx_bytes)),
+        },
+    )
 
 
 @router.post("/invoices", status_code=status.HTTP_201_CREATED, tags=["flow"])

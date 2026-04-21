@@ -168,16 +168,160 @@ body {
 
 /* Print Styles */
 @media print {
-  body {
+  html, body {
     background: white !important;
     color: black !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
-  
-  .no-print {
+
+  /* Hide app chrome */
+  .ant-layout-header,
+  .ant-layout-sider,
+  .mobile-menu-toggle,
+  .user-dropdown,
+  .ant-drawer,
+  .ant-modal-mask,
+  .no-print,
+  button,
+  .ant-btn,
+  .ant-pagination,
+  .ant-tabs-nav {
     display: none !important;
   }
-  
+
+  .ant-layout-content {
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: 100% !important;
+  }
+
+  /* Expand tabs to show all content when printing */
+  .ant-tabs-tabpane-hidden {
+    display: block !important;
+  }
+  .ant-tabs-tabpane {
+    break-before: page;
+  }
+  .ant-tabs-tabpane:first-child {
+    break-before: auto;
+  }
+
+  /* Table break behavior */
   table {
+    page-break-inside: auto;
+    width: 100% !important;
+  }
+  tr {
     page-break-inside: avoid;
+  }
+  thead {
+    display: table-header-group;
+  }
+
+  /* Links show URL on paper */
+  a[href]::after {
+    content: " (" attr(href) ")";
+    font-size: 0.8em;
+    color: #666;
+  }
+  a[href^="/"]::after,
+  a[href^="#"]::after {
+    content: "";
+  }
+
+  /* Forced page breaks */
+  .print-page-break {
+    break-before: page;
+  }
+
+  /* Print-only element — hidden on screen, shown on paper */
+  .print-only {
+    display: block !important;
+  }
+}
+
+.print-only {
+  display: none;
+}
+
+/* ─────────────────────────────────────────────────────────
+   Responsive / Mobile (approval + view focused, per roadmap)
+   ───────────────────────────────────────────────────────── */
+
+/* Tablet and below */
+@media (max-width: 992px) {
+  .ant-layout-content {
+    padding: var(--space-4) !important;
+  }
+  .page-header-actions {
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+}
+
+/* Phone */
+@media (max-width: 576px) {
+  .ant-layout-content {
+    padding: var(--space-3) !important;
+  }
+
+  /* Stat cards stack instead of 4-across */
+  .ant-row.stat-row > .ant-col {
+    flex: 0 0 100% !important;
+    max-width: 100% !important;
+    margin-bottom: var(--space-3);
+  }
+
+  /* Tables: enable horizontal scroll */
+  .ant-table-wrapper {
+    overflow-x: auto;
+  }
+
+  /* PageHeader typography scale */
+  .ant-typography h2 {
+    font-size: 20px !important;
+  }
+  .ant-typography h3 {
+    font-size: 18px !important;
+  }
+  .ant-typography h4 {
+    font-size: 16px !important;
+  }
+
+  /* Hide less-important columns on narrow screens */
+  .hide-on-mobile {
+    display: none !important;
+  }
+
+  /* Buttons become full-width in action rows */
+  .action-row .ant-btn {
+    flex: 1 1 auto;
+  }
+
+  /* Drawer / Modal full-screen */
+  .ant-drawer-content-wrapper {
+    width: 100vw !important;
+  }
+  .ant-modal {
+    max-width: calc(100vw - 16px) !important;
+    margin: 8px !important;
+  }
+
+  /* Approval-friendly: sticky bottom action bar */
+  .mobile-sticky-actions {
+    position: sticky;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    background: var(--color-bg-base);
+    border-top: 1px solid var(--color-border-subtle);
+    padding: var(--space-3);
+    display: flex;
+    gap: var(--space-2);
+    z-index: 100;
+  }
+  .mobile-sticky-actions .ant-btn {
+    flex: 1;
   }
 }

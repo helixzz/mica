@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+# pyright: reportUnannotatedClassAttribute=false, reportAny=false, reportExplicitAny=false, reportUnknownLambdaType=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportDeprecated=false
+
 from datetime import date, datetime
 from decimal import Decimal
 from enum import Enum, StrEnum
@@ -127,6 +129,7 @@ class Department(Base, TimestampMixin):
     code: Mapped[str] = mapped_column(String(32), nullable=False)
     name_zh: Mapped[str] = mapped_column(String(128), nullable=False)
     name_en: Mapped[str | None] = mapped_column(String(128))
+    parent_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), ForeignKey("departments.id"))
     is_active: Mapped[bool] = mapped_column(default=True, nullable=False)
 
     company: Mapped[Company] = relationship(back_populates="departments")
@@ -177,6 +180,7 @@ class Supplier(Base, TimestampMixin):
     contact_phone: Mapped[str | None] = mapped_column(String(32))
     contact_email: Mapped[str | None] = mapped_column(String(255))
     tax_number: Mapped[str | None] = mapped_column(String(64))
+    notes: Mapped[str | None] = mapped_column(Text)
     is_active: Mapped[bool] = mapped_column(default=True, nullable=False)
 
 
@@ -669,6 +673,7 @@ class ApprovalTask(Base, TimestampMixin):
     status: Mapped[str] = mapped_column(String(20), default="pending", nullable=False)
     action: Mapped[str | None] = mapped_column(String(20))
     comment: Mapped[str | None] = mapped_column(Text)
+    meta: Mapped[dict[str, JSONValue]] = mapped_column(JSONB, default=dict, nullable=False)
     assigned_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.utcnow(), nullable=False
     )
@@ -845,3 +850,51 @@ class NotificationSubscription(Base, TimestampMixin):
     user: Mapped[User] = relationship()
 
     __table_args__ = (UniqueConstraint("user_id", "category"),)
+
+
+# === Wave 3-I approval DSL ===
+
+
+class ApprovalRule(Base, TimestampMixin):
+    __tablename__ = "approval_rules"
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=new_uuid)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    biz_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    amount_min: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
+    amount_max: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
+    stages: Mapped[list[dict[str, JSONValue]]] = mapped_column(JSONB, default=list, nullable=False)
+    is_active: Mapped[bool] = mapped_column(default=True, nullable=False)
+    priority: Mapped[int] = mapped_column(Integer, default=100, nullable=False)
+
+    __table_args__ = (
+        Index("ix_approval_rules_biz_type", "biz_type"),
+        Index("ix_approval_rules_active_priority", "is_active", "priority"),
+    )
+
+
+class ApproverDelegation(Base, TimestampMixin):
+    __tablename__ = "approver_delegations"
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=new_uuid)
+    from_user_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id"), nullable=False
+    )
+    to_user_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id"), nullable=False
+    )
+    reason: Mapped[str | None] = mapped_column(String(255))
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    is_active: Mapped[bool] = mapped_column(default=True, nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    from_user: Mapped[User] = relationship(foreign_keys=[from_user_id])
+    to_user: Mapped[User] = relationship(foreign_keys=[to_user_id])
+
+    __table_args__ = (
+        CheckConstraint("from_user_id <> to_user_id", name="distinct_users"),
+        CheckConstraint("ends_at > starts_at", name="valid_window"),
+        Index("ix_approver_delegations_from_user", "from_user_id"),
+        Index("ix_approver_delegations_to_user", "to_user_id"),
+    )
