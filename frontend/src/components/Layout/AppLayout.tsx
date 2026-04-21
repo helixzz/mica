@@ -25,8 +25,12 @@ const { Header, Sider, Content } = Layout;
 const { Text } = Typography;
 
 // Slot components for downstream agents to fill
-export const SearchSlot: React.FC = () => null; // TODO: Implement GlobalSearch here
-export const NotificationSlot: React.FC = () => null; // TODO: Implement NotificationBell here
+import { GlobalSearch } from '@/components/GlobalSearch';
+
+import { NotificationBell } from '@/components/NotificationBell';
+
+export const SearchSlot: React.FC = () => <GlobalSearch />;
+export const NotificationSlot: React.FC = () => <NotificationBell />;
 
 export function AppLayout() {
   const { t } = useTranslation();
