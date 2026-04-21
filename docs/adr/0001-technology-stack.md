@@ -43,6 +43,18 @@ Mica 进入实施阶段。为避免后期大幅重构，在首版 Walking Skelet
 - **缓存 / 异步**：Redis（按需引入）
 - **飞书集成**：自建应用 + 3 权限码（v0.7 引入）
 
+## 实际交付更新（v0.5.0, 2026-04-21）
+
+原决策在 v0.0 - v0.5 迭代中有以下 **实际偏差**（记录以便后续回溯）：
+
+- **OCR 方案**：未使用 RapidOCR（系统依赖重）。v0.4.2 改用 `pdfplumber + pymupdf + easyofd + LLM Vision 兜底` 的 4 级分层策略，更轻量且无 C 扩展依赖。
+- **文档生成**：未使用 `xltpl + WeasyPrint`。v0.5 改用 `reportlab`（PDF，纯 Python，无系统依赖；含 STSong-Light CID 中文字体）+ `openpyxl`（Excel）。理由：WeasyPrint 需要 pango/cairo 系统库，Docker 镜像膨胀；reportlab 方案更瘦。
+- **全文检索**：ADR 0001 暗示使用 `zhparser`，但 v0.5 选择 `pg_trgm + tsvector` 轻量组合。理由：`postgres:16-alpine` 官方镜像不含 zhparser，引入自定义 PG 镜像会破坏 `docker compose up` 一键启动体验。`zhparser` 保留为 v0.7+ 升级路径。
+- **Cerbos**：v0.5 仍未引入独立 sidecar，字段级权限内嵌于 `core/field_authz.py`。Cerbos 化在 v0.6+ 规划。
+- **ADFS SAML**：骨架在 v0.2 已就绪，但实际对接等企业 IdP 测试环境就绪后再推进。
+- **对象存储**：v0.5 仍使用本地 `media/` volume，MinIO 引入推迟（单实例部署下 docker volume 足够，生产集群再引入）。
+- **新增依赖**（原 ADR 未提及）：v0.5 加入 `reportlab`、`openpyxl`、`@fontsource/inter`、Zustand、`python-jose`。
+
 ## 依据
 
 本决策基于 9 份并行技术调研的综合结论，涉及 ADFS SAML、飞书最小权限、OCR 全文检索、Excel/PDF 生成、LLM 企业集成、轻量审批工作流、内网部署运维、字段级/行级权限、采购分批模型。完整调研记录与对比矩阵保留于项目内部档案库。
