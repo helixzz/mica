@@ -7,6 +7,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.models import JSONValue
+
 
 class LoginRequest(BaseModel):
     username: str
@@ -519,3 +521,85 @@ class InvoiceExtractOut(BaseModel):
     raw_extract_source: str
     confidence: float
     error: str | None = None
+
+
+class NotificationOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    category: str
+    title: str
+    body: str | None
+    link_url: str | None
+    biz_type: str | None
+    biz_id: UUID | None
+    meta: dict[str, object]
+    read_at: datetime | None
+    sent_via: list[str]
+    created_at: datetime
+
+
+class NotificationListResponse(BaseModel):
+    items: list[NotificationOut]
+    has_more: bool
+
+
+class UnreadCountResponse(BaseModel):
+    total: int
+    by_category: dict[str, int]
+
+
+class MarkReadRequest(BaseModel):
+    ids: list[UUID] | None = None
+    all: bool = False
+
+
+class SubscriptionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    category: str
+    in_app_enabled: bool
+    email_enabled: bool
+
+
+class SubscriptionUpdate(BaseModel):
+    in_app_enabled: bool
+    email_enabled: bool
+
+
+class SystemParameterOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    key: str
+    category: str
+    value: JSONValue
+    data_type: str
+    default_value: JSONValue
+    min_value: JSONValue | None = None
+    max_value: JSONValue | None = None
+    unit: str | None = None
+    description_zh: str
+    description_en: str
+    is_sensitive: bool
+    updated_by_id: UUID | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class SystemParameterUpdate(BaseModel):
+    value: JSONValue
+
+
+class SearchHit(BaseModel):
+    entity_type: Literal["pr", "po", "contract", "contract_doc", "invoice", "supplier", "item"]
+    entity_id: str
+    title: str
+    snippet: str | None = None
+    score: float
+    link_url: str
+    meta: dict[str, JSONValue] = Field(default_factory=dict)
+
+
+class SearchResponse(BaseModel):
+    total: int
+    by_type: dict[str, list[SearchHit]]
+    top_hits: list[SearchHit]

@@ -2,13 +2,15 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from decimal import Decimal
-from enum import StrEnum
+from enum import Enum, StrEnum
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import (
     CheckConstraint,
     Date,
     DateTime,
+    Enum as SQLEnum,
     ForeignKey,
     Index,
     Integer,
@@ -16,11 +18,14 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    desc,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base, TimestampMixin, new_uuid
+
+JSONValue = Any
 
 
 class UserRole(StrEnum):
@@ -686,7 +691,7 @@ class AIModel(Base, TimestampMixin):
     timeout_s: Mapped[int] = mapped_column(Integer, default=60, nullable=False)
     is_active: Mapped[bool] = mapped_column(default=True, nullable=False)
     priority: Mapped[int] = mapped_column(Integer, default=100, nullable=False)
-    capabilities: Mapped[dict | None] = mapped_column(JSONB)
+    capabilities: Mapped[dict[str, JSONValue] | None] = mapped_column(JSONB)
 
 
 class AIFeatureRouting(Base, TimestampMixin):
@@ -697,7 +702,7 @@ class AIFeatureRouting(Base, TimestampMixin):
     primary_model_id: Mapped[UUID | None] = mapped_column(
         PGUUID(as_uuid=True), ForeignKey("ai_models.id")
     )
-    fallback_model_ids: Mapped[list | None] = mapped_column(JSONB)
+    fallback_model_ids: Mapped[list[str] | None] = mapped_column(JSONB)
     prompt_template: Mapped[str | None] = mapped_column(Text)
     temperature: Mapped[Decimal] = mapped_column(Numeric(3, 2), default=Decimal("0.3"), nullable=False)
     max_tokens: Mapped[int] = mapped_column(Integer, default=1024, nullable=False)
@@ -738,5 +743,105 @@ class AuditLog(Base):
     event_type: Mapped[str] = mapped_column(String(64), nullable=False)
     resource_type: Mapped[str | None] = mapped_column(String(64))
     resource_id: Mapped[str | None] = mapped_column(String(64))
-    metadata_json: Mapped[dict | None] = mapped_column(JSONB)
+    metadata_json: Mapped[dict[str, JSONValue] | None] = mapped_column(JSONB)
     comment: Mapped[str | None] = mapped_column(Text)
+
+
+# === System parameters (Wave 1-B) ===
+
+
+class SystemParameterCategory(str, Enum):
+    APPROVAL = "approval"
+    AUTH = "auth"
+    SKU = "sku"
+    CONTRACT = "contract"
+    UPLOAD = "upload"
+    PAGINATION = "pagination"
+    AUDIT = "audit"
+
+
+class SystemParameter(Base, TimestampMixin):
+    __tablename__ = "system_parameters"
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=new_uuid)
+    key: Mapped[str] = mapped_column(String(128), nullable=False)
+    category: Mapped[SystemParameterCategory] = mapped_column(
+        SQLEnum(
+            SystemParameterCategory,
+            native_enum=False,
+            length=32,
+            values_callable=lambda e: [m.value for m in e],
+        ),
+        nullable=False,
+    )
+    value: Mapped[JSONValue] = mapped_column(JSONB, nullable=False)
+    data_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    default_value: Mapped[JSONValue] = mapped_column(JSONB, nullable=False)
+    min_value: Mapped[JSONValue | None] = mapped_column(JSONB)
+    max_value: Mapped[JSONValue | None] = mapped_column(JSONB)
+    unit: Mapped[str | None] = mapped_column(String(32))
+    description_zh: Mapped[str] = mapped_column(Text, nullable=False)
+    description_en: Mapped[str] = mapped_column(Text, nullable=False)
+    is_sensitive: Mapped[bool] = mapped_column(default=False, nullable=False)
+    updated_by_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), ForeignKey("users.id"))
+
+    __table_args__ = (
+        UniqueConstraint("key"),
+        Index("ix_system_parameters_category", "category"),
+    )
+
+
+class NotificationCategory(StrEnum):
+    APPROVAL = "approval"
+    PO_CREATED = "po_created"
+    PAYMENT_PENDING = "payment_pending"
+    CONTRACT_EXPIRING = "contract_expiring"
+    PRICE_ANOMALY = "price_anomaly"
+    SYSTEM = "system"
+
+
+class NotificationChannel(StrEnum):
+    IN_APP = "in_app"
+    EMAIL = "email"
+    WEBHOOK = "webhook"
+
+
+class Notification(Base, TimestampMixin):
+    __tablename__ = "notifications"
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=new_uuid)
+    user_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
+    category: Mapped[NotificationCategory] = mapped_column(
+        SQLEnum(NotificationCategory, native_enum=False, length=32, values_callable=lambda e: [m.value for m in e]), nullable=False
+    )
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    body: Mapped[str | None] = mapped_column(Text)
+    link_url: Mapped[str | None] = mapped_column(String(255))
+    biz_type: Mapped[str | None] = mapped_column(String(64))
+    biz_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True))
+    meta: Mapped[dict[str, JSONValue]] = mapped_column(JSONB, default=dict, nullable=False)
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    sent_via: Mapped[list[str]] = mapped_column(JSONB, default=list, nullable=False)
+
+    user: Mapped[User] = relationship()
+
+    __table_args__ = (
+        Index("ix_notifications_user_read", "user_id", "read_at"),
+        Index("ix_notifications_user_created", "user_id", desc("created_at")),
+    )
+
+
+class NotificationSubscription(Base, TimestampMixin):
+    __tablename__ = "notification_subscriptions"
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=new_uuid)
+    user_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
+    category: Mapped[NotificationCategory] = mapped_column(
+        SQLEnum(NotificationCategory, native_enum=False, length=32, values_callable=lambda e: [m.value for m in e]), nullable=False
+    )
+    in_app_enabled: Mapped[bool] = mapped_column(default=True, nullable=False)
+    email_enabled: Mapped[bool] = mapped_column(default=False, nullable=False)
+
+    user: Mapped[User] = relationship()
+
+    __table_args__ = (UniqueConstraint("user_id", "category"),)

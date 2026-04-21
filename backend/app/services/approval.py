@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timezone
 from decimal import Decimal
-from typing import Any
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -10,15 +10,23 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.models import ApprovalInstance, ApprovalTask, User, UserRole
+from app.i18n import t
+from app.models import ApprovalInstance, ApprovalTask, NotificationCategory, User, UserRole
+from app.services.notifications import create_notification
+from app.services.system_params import system_params
+
+logger = logging.getLogger(__name__)
 
 
-def _as_decimal(v: Any) -> Decimal:
+def _as_decimal(v: Decimal | int | float | str) -> Decimal:
     return v if isinstance(v, Decimal) else Decimal(str(v))
 
 
 async def _resolve_approver(db: AsyncSession, submitter: User, amount: Decimal) -> User:
-    if amount >= Decimal("100000"):
+    approval_threshold = await system_params.get_int(
+        db, "approval.amount_threshold_cny"
+    )
+    if amount >= Decimal(str(approval_threshold)):
         stmt = select(User).where(
             User.company_id == submitter.company_id,
             User.role == UserRole.PROCUREMENT_MGR.value,
@@ -88,6 +96,27 @@ async def create_instance_for_pr(
     )
     db.add(task)
     await db.flush()
+    try:
+        _ = await create_notification(
+            db,
+            user_id=approver.id,
+            category=NotificationCategory.APPROVAL,
+            title=lambda current_user: t(
+                "notification.approval.new_task",
+                current_user.preferred_locale if current_user and current_user.preferred_locale else "zh-CN",
+                title=title,
+            ),
+            link_url="/approvals",
+            biz_type="approval_task",
+            biz_id=task.id,
+            meta={
+                "pr_no": biz_number,
+                "amount": str(amount),
+                "approval_instance_id": str(instance.id),
+            },
+        )
+    except Exception:
+        logger.warning("failed to create approval assignment notification", exc_info=True)
     return instance
 
 
@@ -149,6 +178,32 @@ async def act_on_task(
     else:
         instance.status = "returned"
     instance.completed_at = datetime.now(timezone.utc)
+    await db.flush()
+    try:
+        _ = await create_notification(
+            db,
+            user_id=instance.submitter_id,
+            category=NotificationCategory.APPROVAL,
+            title=lambda submitter: t(
+                "notification.approval.approved"
+                if action == "approve"
+                else "notification.approval.rejected",
+                submitter.preferred_locale if submitter and submitter.preferred_locale else "zh-CN",
+                title=instance.title,
+            ),
+            body=comment,
+            link_url=f"/purchase-requisitions/{instance.biz_id}",
+            biz_type=instance.biz_type,
+            biz_id=instance.biz_id,
+            meta={
+                "approval_instance_id": str(instance.id),
+                "action": action,
+                "biz_number": instance.biz_number,
+                "amount": str(instance.amount) if instance.amount is not None else None,
+            },
+        )
+    except Exception:
+        logger.warning("failed to create approval decision notification", exc_info=True)
     return instance
 
 

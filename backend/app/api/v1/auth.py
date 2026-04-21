@@ -16,10 +16,19 @@ from app.db import get_db
 from app.i18n import detect_locale, t
 from app.models import Company, Department, User
 from app.schemas import CompanyOut, DepartmentOut, LoginRequest, TokenResponse, UserOut
+from app.services.system_params import system_params
 
 settings = get_settings()
 
 router = APIRouter()
+
+
+async def _access_token_ttl_minutes(db: AsyncSession) -> int:
+    return await system_params.get_int_or(
+        db,
+        "auth.access_token_expire_minutes",
+        settings.access_token_expire_minutes,
+    )
 
 
 @router.post("/auth/login", response_model=TokenResponse, tags=["auth"])
@@ -45,10 +54,15 @@ async def login(
     user.last_login_at = datetime.now(timezone.utc)
     await db.commit()
 
-    token = create_access_token(str(user.id), extra={"role": user.role})
+    access_token_ttl_minutes = int(await _access_token_ttl_minutes(db))
+    token = create_access_token(
+        str(user.id),
+        extra={"role": user.role},
+        expire_minutes=access_token_ttl_minutes,
+    )
     return TokenResponse(
         access_token=token,
-        expires_in=settings.access_token_expire_minutes * 60,
+        expires_in=access_token_ttl_minutes * 60,
     )
 
 
@@ -71,10 +85,15 @@ async def login_json(
     user.last_login_at = datetime.now(timezone.utc)
     await db.commit()
 
-    token = create_access_token(str(user.id), extra={"role": user.role})
+    access_token_ttl_minutes = int(await _access_token_ttl_minutes(db))
+    token = create_access_token(
+        str(user.id),
+        extra={"role": user.role},
+        expire_minutes=access_token_ttl_minutes,
+    )
     return TokenResponse(
         access_token=token,
-        expires_in=settings.access_token_expire_minutes * 60,
+        expires_in=access_token_ttl_minutes * 60,
     )
 
 
@@ -85,7 +104,7 @@ async def get_me(user: CurrentUser) -> UserOut:
 
 @router.get("/companies", response_model=list[CompanyOut], tags=["org"])
 async def list_companies(
-    user: CurrentUser,
+    _user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> list[CompanyOut]:
     result = await db.execute(select(Company).where(Company.is_active == True))  # noqa: E712
