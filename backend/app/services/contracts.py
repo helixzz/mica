@@ -3,9 +3,10 @@
 Reuses documents module for physical storage; contract_documents is a M:N link
 that also carries the OCR-extracted plain text for later search.
 """
+
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import cast
 from uuid import UUID
 
@@ -55,8 +56,15 @@ async def attach_document_to_contract(
             )
             parts: list[str] = []
             for field_name in (
-                "invoice_number", "invoice_date", "seller_name", "seller_tax_id",
-                "buyer_name", "buyer_tax_id", "subtotal", "tax_amount", "total_amount",
+                "invoice_number",
+                "invoice_date",
+                "seller_name",
+                "seller_tax_id",
+                "buyer_name",
+                "buyer_tax_id",
+                "subtotal",
+                "tax_amount",
+                "total_amount",
             ):
                 val = getattr(extracted, field_name, None)
                 if val:
@@ -114,9 +122,7 @@ async def search_contracts(
     normalized_query = query.strip()
     pattern = f"%{normalized_query}%"
     contract_search_text = literal_column("contracts.search_text", type_=Text())
-    contract_search_vector = literal_column(
-        "contracts.search_vector", type_=postgresql.TSVECTOR()
-    )
+    contract_search_vector = literal_column("contracts.search_vector", type_=postgresql.TSVECTOR())
     document_search_text = literal_column("contract_documents.search_text", type_=Text())
     document_search_vector = literal_column(
         "contract_documents.search_vector", type_=postgresql.TSVECTOR()
@@ -156,7 +162,9 @@ async def search_contracts(
     ).all()
     results: dict[UUID, dict[str, object]] = {}
     lowered_query = normalized_query.lower()
-    typed_rows = cast(list[tuple[Contract, ContractDocument | None, float | None, float | None]], rows)
+    typed_rows = cast(
+        list[tuple[Contract, ContractDocument | None, float | None, float | None]], rows
+    )
     for contract, doc_link, contract_rank, document_rank in typed_rows:
         entry = results.setdefault(
             contract.id,
@@ -172,40 +180,46 @@ async def search_contracts(
             },
         )
         matched_in = cast(list[str], entry["matched_in"])
-        entry["_score"] = max(cast(float, entry["_score"]), float(contract_rank or 0), float(document_rank or 0))
+        entry["_score"] = max(
+            cast(float, entry["_score"]), float(contract_rank or 0), float(document_rank or 0)
+        )
         if lowered_query in (contract.title or "").lower():
             matched_in.append("title")
         if lowered_query in (contract.contract_number or "").lower():
             matched_in.append("contract_number")
         if doc_link and doc_link.ocr_text and lowered_query in doc_link.ocr_text.lower():
             snippet_start = max(0, doc_link.ocr_text.lower().find(lowered_query) - 30)
-            snippet = doc_link.ocr_text[snippet_start:snippet_start + 200]
+            snippet = doc_link.ocr_text[snippet_start : snippet_start + 200]
             matched_in.append(f"ocr:…{snippet}…")
-    return sorted(results.values(), key=lambda item: cast(float, item.get("_score", 0.0)), reverse=True)
+    return sorted(
+        results.values(), key=lambda item: cast(float, item.get("_score", 0.0)), reverse=True
+    )
 
 
-async def expiring_contracts(
-    db: AsyncSession, within_days: int | None = None
-) -> list[Contract]:
+async def expiring_contracts(db: AsyncSession, within_days: int | None = None) -> list[Contract]:
     resolved_within_days = (
         within_days
         if within_days is not None
         else await system_params.get_int(db, "contract.expiry_reminder_days")
     )
-    today = datetime.now(timezone.utc).date()
+    today = datetime.now(UTC).date()
     cutoff = today + timedelta(days=resolved_within_days)
     rows = (
-        await db.execute(
-            select(Contract)
-            .where(
-                Contract.status == "active",
-                Contract.expiry_date.isnot(None),
-                Contract.expiry_date >= today,
-                Contract.expiry_date <= cutoff,
+        (
+            await db.execute(
+                select(Contract)
+                .where(
+                    Contract.status == "active",
+                    Contract.expiry_date.isnot(None),
+                    Contract.expiry_date >= today,
+                    Contract.expiry_date <= cutoff,
+                )
+                .order_by(Contract.expiry_date)
             )
-            .order_by(Contract.expiry_date)
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     return list(rows)
 
 

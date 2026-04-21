@@ -1,10 +1,9 @@
 from __future__ import annotations
 
 # pyright: reportAny=false, reportExplicitAny=false, reportUnknownVariableType=false, reportArgumentType=false
-
 import logging
 from collections.abc import Mapping, Sequence
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import UUID
 
@@ -47,7 +46,7 @@ def _as_decimal(v: Decimal | int | float | str) -> Decimal:
 
 
 def _utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _normalize_stage(stage: Mapping[str, object]) -> dict[str, str | int]:
@@ -136,9 +135,7 @@ async def _resolve_approver(
 ) -> User:
     target_role = approver_role
     if target_role is None:
-        approval_threshold = await system_params.get_int(
-            db, "approval.amount_threshold_cny"
-        )
+        approval_threshold = await system_params.get_int(db, "approval.amount_threshold_cny")
         target_role = (
             UserRole.PROCUREMENT_MGR.value
             if amount >= Decimal(str(approval_threshold))
@@ -233,7 +230,9 @@ async def _send_assignment_notification(
             category=NotificationCategory.APPROVAL,
             title=lambda current_user: t(
                 "notification.approval.new_task",
-                current_user.preferred_locale if current_user and current_user.preferred_locale else "zh-CN",
+                current_user.preferred_locale
+                if current_user and current_user.preferred_locale
+                else "zh-CN",
                 title=instance.title,
             ),
             link_url="/approvals",
@@ -258,9 +257,7 @@ async def create_instance_for_pr(
     rule = await _match_rule(db, biz_type, resolved_amount)
 
     if rule is None:
-        approval_threshold = await system_params.get_int(
-            db, "approval.amount_threshold_cny"
-        )
+        approval_threshold = await system_params.get_int(db, "approval.amount_threshold_cny")
         fallback_role = (
             UserRole.PROCUREMENT_MGR.value
             if resolved_amount >= Decimal(str(approval_threshold))
@@ -327,9 +324,7 @@ async def create_instance_for_pr(
     return instance
 
 
-async def list_pending_tasks_for_user(
-    db: AsyncSession, user_id: UUID
-) -> list[ApprovalTask]:
+async def list_pending_tasks_for_user(db: AsyncSession, user_id: UUID) -> list[ApprovalTask]:
     stmt = (
         select(ApprovalTask)
         .where(ApprovalTask.assignee_id == user_id, ApprovalTask.status == TASK_STATUS_PENDING)
@@ -438,7 +433,9 @@ async def act_on_task(
                     else "notification.approval.rejected"
                     if instance.status == "rejected"
                     else "notification.approval.returned",
-                    submitter.preferred_locale if submitter and submitter.preferred_locale else "zh-CN",
+                    submitter.preferred_locale
+                    if submitter and submitter.preferred_locale
+                    else "zh-CN",
                     title=instance.title,
                 ),
                 body=comment,

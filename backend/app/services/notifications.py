@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from fastapi import HTTPException
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db import new_uuid
 from app.i18n import t
 from app.models import (
     Item,
@@ -21,7 +22,6 @@ from app.models import (
     User,
     UserRole,
 )
-from app.db import new_uuid
 from app.services import contracts as contract_svc
 
 NotificationText = str | Callable[[User | None], str]
@@ -70,7 +70,7 @@ async def _recent_notification_exists(
 ) -> bool:
     if biz_type is None or biz_id is None:
         return False
-    since = datetime.now(timezone.utc) - timedelta(hours=within_hours)
+    since = datetime.now(UTC) - timedelta(hours=within_hours)
     return (
         await session.execute(
             select(Notification.id).where(
@@ -171,9 +171,7 @@ async def bulk_notify_role(
     stmt = select(User).where(User.role == role.value, User.is_active.is_(True))
     if company_id is not None:
         stmt = stmt.where(User.company_id == company_id)
-    users = (
-        await session.execute(stmt.order_by(User.username))
-    ).scalars().all()
+    users = (await session.execute(stmt.order_by(User.username))).scalars().all()
     notifications: list[Notification] = []
     for user in users:
         if biz_type is not None and biz_id is not None:
@@ -265,19 +263,25 @@ async def mark_read(
     updated = int((await session.execute(count_stmt)).scalar_one() or 0)
     stmt = update(Notification).where(*filters)
     await session.execute(
-        stmt.values(read_at=datetime.now(timezone.utc)).execution_options(synchronize_session=False)
+        stmt.values(read_at=datetime.now(UTC)).execution_options(synchronize_session=False)
     )
     await session.commit()
     return updated
 
 
-async def get_subscriptions(session: AsyncSession, *, user_id: UUID) -> list[NotificationSubscription]:
+async def get_subscriptions(
+    session: AsyncSession, *, user_id: UUID
+) -> list[NotificationSubscription]:
     """Returns all categories with user's current preference (defaults if row absent)."""
     rows = (
-        await session.execute(
-            select(NotificationSubscription).where(NotificationSubscription.user_id == user_id)
+        (
+            await session.execute(
+                select(NotificationSubscription).where(NotificationSubscription.user_id == user_id)
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     by_category = {row.category: row for row in rows}
     results: list[NotificationSubscription] = []
     for category in NotificationCategory:

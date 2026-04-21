@@ -3,10 +3,11 @@ audit log, AI call log, user management. Restricted to admin role.
 
 Following ADR-referenced design; see mica-internal/design/admin-console-spec-v0.5.md.
 """
+
 from __future__ import annotations
 
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated, Any, Literal, cast
 from uuid import UUID
@@ -35,7 +36,6 @@ router = APIRouter(prefix="/admin", dependencies=[Depends(require_roles("admin")
 settings = get_settings()
 
 
-
 @router.get("/system", tags=["admin"])
 async def system_info(user: CurrentUser):
     return {
@@ -47,7 +47,6 @@ async def system_info(user: CurrentUser):
         "download_token_ttl_seconds": settings.download_token_ttl_seconds,
         "media_root_set": bool(settings.media_root),
     }
-
 
 
 class AIModelIn(BaseModel):
@@ -105,7 +104,9 @@ async def list_ai_models(
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
-    rows = (await db.execute(select(AIModel).order_by(AIModel.priority, AIModel.name))).scalars().all()
+    rows = (
+        (await db.execute(select(AIModel).order_by(AIModel.priority, AIModel.name))).scalars().all()
+    )
     return [_serialize_model(m) for m in rows]
 
 
@@ -262,7 +263,6 @@ async def test_ai_model_connection(
         }
 
 
-
 class AIFeatureRoutingIn(BaseModel):
     feature_code: str = Field(..., min_length=1, max_length=64)
     primary_model_id: UUID | None = None
@@ -290,7 +290,11 @@ async def list_routings(
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
-    rows = (await db.execute(select(AIFeatureRouting).order_by(AIFeatureRouting.feature_code))).scalars().all()
+    rows = (
+        (await db.execute(select(AIFeatureRouting).order_by(AIFeatureRouting.feature_code)))
+        .scalars()
+        .all()
+    )
     return [AIFeatureRoutingOutAdmin.model_validate(r) for r in rows]
 
 
@@ -302,7 +306,9 @@ async def upsert_routing(
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     row = (
-        await db.execute(select(AIFeatureRouting).where(AIFeatureRouting.feature_code == feature_code))
+        await db.execute(
+            select(AIFeatureRouting).where(AIFeatureRouting.feature_code == feature_code)
+        )
     ).scalar_one_or_none()
     fallback_ids_raw = [str(i) for i in (payload.fallback_model_ids or [])]
     if row is None:
@@ -335,7 +341,6 @@ async def upsert_routing(
     await db.commit()
     await db.refresh(row)
     return AIFeatureRoutingOutAdmin.model_validate(row)
-
 
 
 class UserCreateIn(BaseModel):
@@ -439,7 +444,6 @@ async def reset_user_password(
     await db.commit()
 
 
-
 @router.get("/audit-logs", tags=["admin"])
 async def list_audit_logs(
     user: CurrentUser,
@@ -454,7 +458,7 @@ async def list_audit_logs(
         if since_days is not None
         else await system_params.get_int_or(db, "audit.default_lookback_days", 7)
     )
-    since = datetime.now(timezone.utc) - timedelta(days=resolved_since_days)
+    since = datetime.now(UTC) - timedelta(days=resolved_since_days)
     stmt = (
         select(AuditLog)
         .where(AuditLog.occurred_at >= since)
@@ -494,7 +498,7 @@ async def list_ai_call_logs(
         if since_days is not None
         else await system_params.get_int_or(db, "audit.default_lookback_days", 7)
     )
-    since = datetime.now(timezone.utc) - timedelta(days=resolved_since_days)
+    since = datetime.now(UTC) - timedelta(days=resolved_since_days)
     stmt = (
         select(AICallLog)
         .where(AICallLog.occurred_at >= since)
@@ -533,7 +537,7 @@ async def ai_call_stats(
         if since_days is not None
         else await system_params.get_int_or(db, "audit.default_lookback_days", 7)
     )
-    since = datetime.now(timezone.utc) - timedelta(days=resolved_since_days)
+    since = datetime.now(UTC) - timedelta(days=resolved_since_days)
     rows = (
         await db.execute(
             select(

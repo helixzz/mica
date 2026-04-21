@@ -1,6 +1,7 @@
 """Security primitives: password hashing, JWT, auth deps."""
-from datetime import datetime, timedelta, timezone
+
 from collections.abc import Mapping
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 from uuid import UUID
 
@@ -36,11 +37,11 @@ def create_access_token(
     expire_minutes: int | None = None,
 ) -> str:
     ttl_minutes = expire_minutes or settings.access_token_expire_minutes
-    expire = datetime.now(timezone.utc) + timedelta(minutes=ttl_minutes)
+    expire = datetime.now(UTC) + timedelta(minutes=ttl_minutes)
     to_encode = {
         "sub": subject,
         "exp": expire,
-        "iat": datetime.now(timezone.utc),
+        "iat": datetime.now(UTC),
         "type": "access",
     }
     if extra:

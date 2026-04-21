@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID
 
@@ -42,9 +42,7 @@ def _storage_key(content_hash: str, original_filename: str) -> str:
     return f"{content_hash[:2]}/{content_hash}{suffix}"
 
 
-async def _stream_read_and_hash(
-    db: AsyncSession, file: UploadFile
-) -> tuple[str, int, bytes]:
+async def _stream_read_and_hash(db: AsyncSession, file: UploadFile) -> tuple[str, int, bytes]:
     hasher = hashlib.sha256()
     chunks: list[bytes] = []
     size = 0
@@ -134,7 +132,7 @@ async def create_download_token(
         token=secrets.token_urlsafe(32),
         document_id=document_id,
         created_by_id=created_by.id,
-        expires_at=datetime.now(timezone.utc) + timedelta(seconds=resolved_ttl_seconds),
+        expires_at=datetime.now(UTC) + timedelta(seconds=resolved_ttl_seconds),
     )
     db.add(tok)
     await db.flush()
@@ -142,7 +140,7 @@ async def create_download_token(
 
 
 async def consume_token(db: AsyncSession, token: str) -> Document:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     row = (
         await db.execute(
             select(DocumentDownloadToken).where(

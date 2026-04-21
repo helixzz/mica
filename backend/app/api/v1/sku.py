@@ -74,7 +74,8 @@ async def record_price(
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     record, anomaly = await sku_svc.record_price(
-        db, user,
+        db,
+        user,
         item_id=payload.item_id,
         price=payload.price,
         quotation_date=payload.quotation_date,

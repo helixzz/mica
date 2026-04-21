@@ -1,8 +1,7 @@
 from __future__ import annotations
 
 # pyright: reportUnknownParameterType=false, reportMissingParameterType=false, reportUnknownMemberType=false, reportUnknownVariableType=false
-
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
 
@@ -30,12 +29,12 @@ def _validate_window(starts_at: datetime, ends_at: datetime) -> None:
 
 def _normalize_dt(value: datetime) -> datetime:
     if value.tzinfo is None:
-        return value.replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc)
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
 
 
 def _utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 @router.get("", response_model=list[ApproverDelegationOut])
@@ -98,10 +97,14 @@ async def list_all_delegations(
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     rows = (
-        await db.execute(
-            select(ApproverDelegation).order_by(ApproverDelegation.created_at.desc())
+        (
+            await db.execute(
+                select(ApproverDelegation).order_by(ApproverDelegation.created_at.desc())
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     return [ApproverDelegationOut.model_validate(row) for row in rows]
 
 

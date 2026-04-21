@@ -251,7 +251,9 @@ async def _search_contract_documents(db: AsyncSession, query: str, limit: int) -
     ]
 
 
-async def _search_invoices(db: AsyncSession, actor: User, query: str, limit: int) -> list[SearchHit]:
+async def _search_invoices(
+    db: AsyncSession, actor: User, query: str, limit: int
+) -> list[SearchHit]:
     if not check_permission(actor, "invoice", "list"):
         return []
     score, snippet, condition = _search_terms("invoices", query)
@@ -362,7 +364,8 @@ async def unified_search(
         return {"total": 0, "by_type": {}, "top_hits": []}
 
     requested_types = [
-        entity_type for entity_type in (entity_types or list(VALID_ENTITY_TYPES))
+        entity_type
+        for entity_type in (entity_types or list(VALID_ENTITY_TYPES))
         if entity_type in VALID_ENTITY_TYPES
     ]
     limit_per_type = max(1, min(limit_per_type, 20))

@@ -1,10 +1,9 @@
 from __future__ import annotations
 
 # pyright: reportUnannotatedClassAttribute=false, reportAny=false, reportExplicitAny=false, reportUnknownLambdaType=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportDeprecated=false
-
 from datetime import date, datetime
 from decimal import Decimal
-from enum import Enum, StrEnum
+from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
@@ -12,7 +11,6 @@ from sqlalchemy import (
     CheckConstraint,
     Date,
     DateTime,
-    Enum as SQLEnum,
     ForeignKey,
     Index,
     Integer,
@@ -22,7 +20,11 @@ from sqlalchemy import (
     UniqueConstraint,
     desc,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID as PGUUID
+from sqlalchemy import (
+    Enum as SQLEnum,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base, TimestampMixin, new_uuid
@@ -129,7 +131,9 @@ class Department(Base, TimestampMixin):
     code: Mapped[str] = mapped_column(String(32), nullable=False)
     name_zh: Mapped[str] = mapped_column(String(128), nullable=False)
     name_en: Mapped[str | None] = mapped_column(String(128))
-    parent_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), ForeignKey("departments.id"))
+    parent_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("departments.id")
+    )
     is_active: Mapped[bool] = mapped_column(default=True, nullable=False)
 
     company: Mapped[Company] = relationship(back_populates="departments")
@@ -215,7 +219,9 @@ class PurchaseRequisition(Base, TimestampMixin):
         PGUUID(as_uuid=True), ForeignKey("departments.id")
     )
     currency: Mapped[str] = mapped_column(String(3), default="CNY", nullable=False)
-    total_amount: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal("0"), nullable=False)
+    total_amount: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), default=Decimal("0"), nullable=False
+    )
     required_date: Mapped[date | None] = mapped_column(Date)
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -236,17 +242,22 @@ class PRItem(Base, TimestampMixin):
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=new_uuid)
     pr_id: Mapped[UUID] = mapped_column(
-        PGUUID(as_uuid=True), ForeignKey("purchase_requisitions.id", ondelete="CASCADE"),
+        PGUUID(as_uuid=True),
+        ForeignKey("purchase_requisitions.id", ondelete="CASCADE"),
         nullable=False,
     )
     line_no: Mapped[int] = mapped_column(nullable=False)
     item_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), ForeignKey("items.id"))
     item_name: Mapped[str] = mapped_column(String(255), nullable=False)
     specification: Mapped[str | None] = mapped_column(Text)
-    supplier_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), ForeignKey("suppliers.id"))
+    supplier_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("suppliers.id")
+    )
     qty: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
     uom: Mapped[str] = mapped_column(String(16), default="EA", nullable=False)
-    unit_price: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal("0"), nullable=False)
+    unit_price: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), default=Decimal("0"), nullable=False
+    )
     amount: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal("0"), nullable=False)
 
     pr: Mapped[PurchaseRequisition] = relationship(back_populates="items")
@@ -270,12 +281,22 @@ class PurchaseOrder(Base, TimestampMixin):
     company_id: Mapped[UUID] = mapped_column(
         PGUUID(as_uuid=True), ForeignKey("companies.id"), nullable=False
     )
-    status: Mapped[str] = mapped_column(String(32), default=POStatus.CONFIRMED.value, nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(32), default=POStatus.CONFIRMED.value, nullable=False
+    )
     currency: Mapped[str] = mapped_column(String(3), default="CNY", nullable=False)
-    total_amount: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal("0"), nullable=False)
-    qty_received: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal("0"), nullable=False)
-    amount_paid: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal("0"), nullable=False)
-    amount_invoiced: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal("0"), nullable=False)
+    total_amount: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), default=Decimal("0"), nullable=False
+    )
+    qty_received: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), default=Decimal("0"), nullable=False
+    )
+    amount_paid: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), default=Decimal("0"), nullable=False
+    )
+    amount_invoiced: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), default=Decimal("0"), nullable=False
+    )
     source_type: Mapped[str] = mapped_column(String(32), default="manual", nullable=False)
     source_ref: Mapped[str | None] = mapped_column(String(128))
     created_by_id: Mapped[UUID] = mapped_column(
@@ -296,7 +317,8 @@ class POItem(Base, TimestampMixin):
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=new_uuid)
     po_id: Mapped[UUID] = mapped_column(
-        PGUUID(as_uuid=True), ForeignKey("purchase_orders.id", ondelete="CASCADE"),
+        PGUUID(as_uuid=True),
+        ForeignKey("purchase_orders.id", ondelete="CASCADE"),
         nullable=False,
     )
     pr_item_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), ForeignKey("pr_items.id"))
@@ -305,8 +327,12 @@ class POItem(Base, TimestampMixin):
     item_name: Mapped[str] = mapped_column(String(255), nullable=False)
     specification: Mapped[str | None] = mapped_column(Text)
     qty: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
-    qty_received: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal("0"), nullable=False)
-    qty_invoiced: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal("0"), nullable=False)
+    qty_received: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), default=Decimal("0"), nullable=False
+    )
+    qty_invoiced: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), default=Decimal("0"), nullable=False
+    )
     uom: Mapped[str] = mapped_column(String(16), default="EA", nullable=False)
     unit_price: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
     amount: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
@@ -329,7 +355,9 @@ class Contract(Base, TimestampMixin):
     )
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     current_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
-    status: Mapped[str] = mapped_column(String(32), default=ContractStatus.ACTIVE.value, nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(32), default=ContractStatus.ACTIVE.value, nullable=False
+    )
     currency: Mapped[str] = mapped_column(String(3), default="CNY", nullable=False)
     total_amount: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
     signed_date: Mapped[date | None] = mapped_column(Date)
@@ -358,7 +386,9 @@ class Shipment(Base, TimestampMixin):
     tracking_number: Mapped[str | None] = mapped_column(String(128))
     expected_date: Mapped[date | None] = mapped_column(Date)
     actual_date: Mapped[date | None] = mapped_column(Date)
-    received_by_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), ForeignKey("users.id"))
+    received_by_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id")
+    )
     notes: Mapped[str | None] = mapped_column(Text)
 
     po: Mapped[PurchaseOrder] = relationship()
@@ -375,7 +405,8 @@ class ShipmentItem(Base, TimestampMixin):
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=new_uuid)
     shipment_id: Mapped[UUID] = mapped_column(
-        PGUUID(as_uuid=True), ForeignKey("shipments.id", ondelete="CASCADE"),
+        PGUUID(as_uuid=True),
+        ForeignKey("shipments.id", ondelete="CASCADE"),
         nullable=False,
     )
     po_item_id: Mapped[UUID] = mapped_column(
@@ -384,7 +415,9 @@ class ShipmentItem(Base, TimestampMixin):
     line_no: Mapped[int] = mapped_column(Integer, nullable=False)
     item_name: Mapped[str] = mapped_column(String(255), nullable=False)
     qty_shipped: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
-    qty_received: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal("0"), nullable=False)
+    qty_received: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), default=Decimal("0"), nullable=False
+    )
     unit_price: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
 
     shipment: Mapped[Shipment] = relationship(back_populates="items")
@@ -396,7 +429,8 @@ class SerialNumberEntry(Base, TimestampMixin):
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=new_uuid)
     shipment_item_id: Mapped[UUID] = mapped_column(
-        PGUUID(as_uuid=True), ForeignKey("shipment_items.id", ondelete="CASCADE"),
+        PGUUID(as_uuid=True),
+        ForeignKey("shipment_items.id", ondelete="CASCADE"),
         nullable=False,
     )
     serial_number: Mapped[str] = mapped_column(String(128), unique=True, nullable=False)
@@ -443,7 +477,9 @@ class Invoice(Base, TimestampMixin):
     received_date: Mapped[date | None] = mapped_column(Date)
     due_date: Mapped[date | None] = mapped_column(Date)
     subtotal: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
-    tax_amount: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal("0"), nullable=False)
+    tax_amount: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), default=Decimal("0"), nullable=False
+    )
     total_amount: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
     currency: Mapped[str] = mapped_column(String(3), default="CNY", nullable=False)
     tax_number: Mapped[str | None] = mapped_column(String(32))
@@ -514,7 +550,9 @@ class DocumentDownloadToken(Base):
     created_by_id: Mapped[UUID] = mapped_column(
         PGUUID(as_uuid=True), ForeignKey("users.id"), nullable=False
     )
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.utcnow(), nullable=False
@@ -580,7 +618,9 @@ class SKUPriceAnomaly(Base, TimestampMixin):
     severity: Mapped[str] = mapped_column(String(16), default="warning", nullable=False)
     status: Mapped[str] = mapped_column(String(16), default="new", nullable=False)
     notes: Mapped[str | None] = mapped_column(Text)
-    acknowledged_by_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), ForeignKey("users.id"))
+    acknowledged_by_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id")
+    )
     acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
@@ -619,7 +659,9 @@ class InvoiceLine(Base, TimestampMixin):
     qty: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
     unit_price: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
     subtotal: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
-    tax_amount: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal("0"), nullable=False)
+    tax_amount: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), default=Decimal("0"), nullable=False
+    )
 
     invoice: Mapped[Invoice] = relationship(back_populates="lines")
 
@@ -661,7 +703,8 @@ class ApprovalTask(Base, TimestampMixin):
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=new_uuid)
     instance_id: Mapped[UUID] = mapped_column(
-        PGUUID(as_uuid=True), ForeignKey("approval_instances.id", ondelete="CASCADE"),
+        PGUUID(as_uuid=True),
+        ForeignKey("approval_instances.id", ondelete="CASCADE"),
         nullable=False,
     )
     stage_order: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -709,7 +752,9 @@ class AIFeatureRouting(Base, TimestampMixin):
     )
     fallback_model_ids: Mapped[list[str] | None] = mapped_column(JSONB)
     prompt_template: Mapped[str | None] = mapped_column(Text)
-    temperature: Mapped[Decimal] = mapped_column(Numeric(3, 2), default=Decimal("0.3"), nullable=False)
+    temperature: Mapped[Decimal] = mapped_column(
+        Numeric(3, 2), default=Decimal("0.3"), nullable=False
+    )
     max_tokens: Mapped[int] = mapped_column(Integer, default=1024, nullable=False)
     enabled: Mapped[bool] = mapped_column(default=True, nullable=False)
 
@@ -731,9 +776,7 @@ class AICallLog(Base):
     status: Mapped[str] = mapped_column(String(16), default="success", nullable=False)
     error: Mapped[str | None] = mapped_column(Text)
 
-    __table_args__ = (
-        Index("ix_ai_call_logs_feature_time", "feature_code", "occurred_at"),
-    )
+    __table_args__ = (Index("ix_ai_call_logs_feature_time", "feature_code", "occurred_at"),)
 
 
 class AuditLog(Base):
@@ -755,7 +798,7 @@ class AuditLog(Base):
 # === System parameters (Wave 1-B) ===
 
 
-class SystemParameterCategory(str, Enum):
+class SystemParameterCategory(StrEnum):
     APPROVAL = "approval"
     AUTH = "auth"
     SKU = "sku"
@@ -815,9 +858,17 @@ class Notification(Base, TimestampMixin):
     __tablename__ = "notifications"
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=new_uuid)
-    user_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
+    user_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id"), nullable=False
+    )
     category: Mapped[NotificationCategory] = mapped_column(
-        SQLEnum(NotificationCategory, native_enum=False, length=32, values_callable=lambda e: [m.value for m in e]), nullable=False
+        SQLEnum(
+            NotificationCategory,
+            native_enum=False,
+            length=32,
+            values_callable=lambda e: [m.value for m in e],
+        ),
+        nullable=False,
     )
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     body: Mapped[str | None] = mapped_column(Text)
@@ -840,9 +891,17 @@ class NotificationSubscription(Base, TimestampMixin):
     __tablename__ = "notification_subscriptions"
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=new_uuid)
-    user_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
+    user_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id"), nullable=False
+    )
     category: Mapped[NotificationCategory] = mapped_column(
-        SQLEnum(NotificationCategory, native_enum=False, length=32, values_callable=lambda e: [m.value for m in e]), nullable=False
+        SQLEnum(
+            NotificationCategory,
+            native_enum=False,
+            length=32,
+            values_callable=lambda e: [m.value for m in e],
+        ),
+        nullable=False,
     )
     in_app_enabled: Mapped[bool] = mapped_column(default=True, nullable=False)
     email_enabled: Mapped[bool] = mapped_column(default=False, nullable=False)

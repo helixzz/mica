@@ -1,7 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from io import BytesIO
-from typing import Sequence
 
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
@@ -11,7 +11,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models import PaymentRecord, PurchaseOrder
-
 
 _HEADER_FILL = PatternFill(start_color="8B5E3C", end_color="8B5E3C", fill_type="solid")
 _HEADER_FONT = Font(name="Arial", bold=True, color="FFFFFF", size=11)

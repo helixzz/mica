@@ -1,17 +1,16 @@
 from __future__ import annotations
 
-# pyright: reportUnannotatedClassAttribute=false, reportAny=false, reportExplicitAny=false, reportUnknownMemberType=false, reportUnknownVariableType=false
+import re
 
+# pyright: reportUnannotatedClassAttribute=false, reportAny=false, reportExplicitAny=false, reportUnknownMemberType=false, reportUnknownVariableType=false
 from datetime import date, datetime
 from decimal import Decimal
-import re
 from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models import JSONValue
-
 
 _MASTER_DATA_CODE_RE = re.compile(r"^[A-Z0-9_-]+$")
 
@@ -21,7 +20,9 @@ def _normalize_master_data_code(value: str) -> str:
     if not normalized:
         raise ValueError("code is required")
     if not _MASTER_DATA_CODE_RE.fullmatch(normalized):
-        raise ValueError("code must contain only uppercase letters, numbers, hyphens, or underscores")
+        raise ValueError(
+            "code must contain only uppercase letters, numbers, hyphens, or underscores"
+        )
     return normalized
 
 
@@ -595,7 +596,9 @@ class ApprovalInstanceOut(BaseModel):
 
 class ApprovalRuleStageIn(BaseModel):
     stage_name: str = Field(..., min_length=1, max_length=100)
-    approver_role: Literal["admin", "dept_manager", "procurement_mgr", "finance_auditor", "it_buyer"]
+    approver_role: Literal[
+        "admin", "dept_manager", "procurement_mgr", "finance_auditor", "it_buyer"
+    ]
     order: int = Field(..., ge=1)
 
 

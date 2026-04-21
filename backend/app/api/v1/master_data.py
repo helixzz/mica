@@ -32,7 +32,9 @@ async def list_suppliers(
     _user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> list[SupplierOut]:
-    result = await db.execute(select(Supplier).where(Supplier.is_active == True).order_by(Supplier.name))  # noqa: E712
+    result = await db.execute(
+        select(Supplier).where(Supplier.is_active.is_(True)).order_by(Supplier.name)
+    )
     return [SupplierOut.model_validate(s) for s in result.scalars().all()]
 
 
@@ -41,7 +43,7 @@ async def list_items(
     _user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> list[ItemOut]:
-    result = await db.execute(select(Item).where(Item.is_active == True).order_by(Item.name))  # noqa: E712
+    result = await db.execute(select(Item).where(Item.is_active.is_(True)).order_by(Item.name))
     return [ItemOut.model_validate(i) for i in result.scalars().all()]
 
 
@@ -71,7 +73,9 @@ async def update_supplier(
     return SupplierOut.model_validate(supplier)
 
 
-@router.delete("/suppliers/{supplier_id}", status_code=status.HTTP_204_NO_CONTENT, tags=["master-data"])
+@router.delete(
+    "/suppliers/{supplier_id}", status_code=status.HTTP_204_NO_CONTENT, tags=["master-data"]
+)
 async def delete_supplier(
     supplier_id: UUID,
     user: Annotated[CurrentUser, Depends(require_roles("admin"))],
@@ -145,7 +149,9 @@ async def update_company(
     return CompanyOut.model_validate(company)
 
 
-@router.delete("/companies/{company_id}", status_code=status.HTTP_204_NO_CONTENT, tags=["master-data"])
+@router.delete(
+    "/companies/{company_id}", status_code=status.HTTP_204_NO_CONTENT, tags=["master-data"]
+)
 async def delete_company(
     company_id: UUID,
     user: Annotated[CurrentUser, Depends(require_roles("admin"))],

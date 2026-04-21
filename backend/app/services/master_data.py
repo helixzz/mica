@@ -54,16 +54,15 @@ def _jsonable(value: object) -> JsonValue:
         return [_jsonable(item) for item in value]
     if isinstance(value, Mapping):
         mapping = cast(Mapping[object, object], value)
-        return {
-            str(key): _jsonable(val)
-            for key, val in mapping.items()
-        }
+        return {str(key): _jsonable(val) for key, val in mapping.items()}
     if isinstance(value, (str, int, float, bool)) or value is None:
         return value
     return str(value)
 
 
-def _record_change(diff: DiffPayload, field: str, old: MasterDataValue, new: MasterDataValue) -> None:
+def _record_change(
+    diff: DiffPayload, field: str, old: MasterDataValue, new: MasterDataValue
+) -> None:
     if old == new:
         return
     diff[field] = {"old": _jsonable(old), "new": _jsonable(new)}
@@ -256,7 +255,9 @@ async def delete_supplier(db: AsyncSession, actor: User, supplier_id: UUID, *, h
         raise HTTPException(status_code=404, detail="supplier.not_found")
 
     if hard:
-        if await _exists(db, select(PurchaseOrder.id).where(PurchaseOrder.supplier_id == supplier.id)):
+        if await _exists(
+            db, select(PurchaseOrder.id).where(PurchaseOrder.supplier_id == supplier.id)
+        ):
             raise HTTPException(
                 status_code=409,
                 detail="supplier.has_purchase_orders; hard delete denied",
@@ -264,11 +265,17 @@ async def delete_supplier(db: AsyncSession, actor: User, supplier_id: UUID, *, h
         if await _exists(db, select(PRItem.id).where(PRItem.supplier_id == supplier.id)):
             raise HTTPException(status_code=409, detail="supplier.has_pr_items; hard delete denied")
         if await _exists(db, select(Contract.id).where(Contract.supplier_id == supplier.id)):
-            raise HTTPException(status_code=409, detail="supplier.has_contracts; hard delete denied")
+            raise HTTPException(
+                status_code=409, detail="supplier.has_contracts; hard delete denied"
+            )
         if await _exists(db, select(Invoice.id).where(Invoice.supplier_id == supplier.id)):
             raise HTTPException(status_code=409, detail="supplier.has_invoices; hard delete denied")
-        if await _exists(db, select(SKUPriceRecord.id).where(SKUPriceRecord.supplier_id == supplier.id)):
-            raise HTTPException(status_code=409, detail="supplier.has_price_records; hard delete denied")
+        if await _exists(
+            db, select(SKUPriceRecord.id).where(SKUPriceRecord.supplier_id == supplier.id)
+        ):
+            raise HTTPException(
+                status_code=409, detail="supplier.has_price_records; hard delete denied"
+            )
 
         await _audit(
             db,
@@ -387,11 +394,19 @@ async def delete_item(db: AsyncSession, actor: User, item_id: UUID, *, hard: boo
         if await _exists(db, select(PRItem.id).where(PRItem.item_id == item.id)):
             raise HTTPException(status_code=409, detail="item.has_pr_items; hard delete denied")
         if await _exists(db, select(SKUPriceRecord.id).where(SKUPriceRecord.item_id == item.id)):
-            raise HTTPException(status_code=409, detail="item.has_price_records; hard delete denied")
-        if await _exists(db, select(SKUPriceBenchmark.id).where(SKUPriceBenchmark.item_id == item.id)):
-            raise HTTPException(status_code=409, detail="item.has_price_benchmarks; hard delete denied")
+            raise HTTPException(
+                status_code=409, detail="item.has_price_records; hard delete denied"
+            )
+        if await _exists(
+            db, select(SKUPriceBenchmark.id).where(SKUPriceBenchmark.item_id == item.id)
+        ):
+            raise HTTPException(
+                status_code=409, detail="item.has_price_benchmarks; hard delete denied"
+            )
         if await _exists(db, select(SKUPriceAnomaly.id).where(SKUPriceAnomaly.item_id == item.id)):
-            raise HTTPException(status_code=409, detail="item.has_price_anomalies; hard delete denied")
+            raise HTTPException(
+                status_code=409, detail="item.has_price_anomalies; hard delete denied"
+            )
 
         await _audit(
             db,

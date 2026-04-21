@@ -17,10 +17,9 @@ from reportlab.platypus import (
     Table,
     TableStyle,
 )
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
-
-from sqlalchemy import select
 
 from app.models import PurchaseOrder
 
@@ -99,7 +98,7 @@ async def render_po_pdf(db: AsyncSession, po_id: UUID) -> bytes:
     )
 
     story: list = [
-        Paragraph(f"采购订单 · Purchase Order", h1),
+        Paragraph("采购订单 · Purchase Order", h1),
         Paragraph(f"单号 PO No.: <b>{po.po_number}</b>", normal),
         Paragraph(f"货币 Currency: {po.currency} &nbsp;&nbsp; 状态 Status: {po.status}", normal),
         Spacer(1, 4 * mm),
@@ -126,9 +125,7 @@ async def render_po_pdf(db: AsyncSession, po_id: UUID) -> bytes:
         if po.supplier.contact_email:
             supplier_lines.append(f"邮箱: {po.supplier.contact_email}")
     if supplier_lines:
-        header_data.append(
-            [Paragraph("", normal), Paragraph("<br/>".join(supplier_lines), small)]
-        )
+        header_data.append([Paragraph("", normal), Paragraph("<br/>".join(supplier_lines), small)])
 
     header = Table(header_data, colWidths=[85 * mm, 85 * mm])
     header.setStyle(
@@ -150,10 +147,14 @@ async def render_po_pdf(db: AsyncSession, po_id: UUID) -> bytes:
 
     story.append(Paragraph("物料明细 Line Items", h2))
 
-    line_rows = [["#", "编码 Code", "名称 / 规格 Name / Spec", "数量 Qty", "单价 Unit", "金额 Amount"]]
+    line_rows = [
+        ["#", "编码 Code", "名称 / 规格 Name / Spec", "数量 Qty", "单价 Unit", "金额 Amount"]
+    ]
     for it in po.items:
         spec = it.specification or ""
-        name_cell = it.item_name + (f"<br/><font size=8 color='#6F6861'>{spec}</font>" if spec else "")
+        name_cell = it.item_name + (
+            f"<br/><font size=8 color='#6F6861'>{spec}</font>" if spec else ""
+        )
         line_rows.append(
             [
                 str(it.line_no),

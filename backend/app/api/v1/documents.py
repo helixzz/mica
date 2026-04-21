@@ -43,9 +43,7 @@ async def create_token(
         "auth.download_token_ttl_seconds",
         settings.download_token_ttl_seconds,
     )
-    tok = await doc_svc.create_download_token(
-        db, document_id, user, ttl_seconds=ttl_seconds
-    )
+    tok = await doc_svc.create_download_token(db, document_id, user, ttl_seconds=ttl_seconds)
     await db.commit()
     return DownloadTokenOut(
         download_url=f"/api/v1/documents/download/{tok.token}",

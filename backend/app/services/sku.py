@@ -1,8 +1,9 @@
 """SKU market price tracking, benchmark computation, anomaly detection."""
+
 from __future__ import annotations
 
 import statistics
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from uuid import UUID
 
@@ -71,7 +72,9 @@ async def record_price(
             (_as_decimal(price) - benchmark.avg_price) / benchmark.avg_price * Decimal("100")
         ).quantize(Decimal("0.0001"))
         if abs(dev_pct) >= threshold_pct:
-            severity = "critical" if abs(dev_pct) >= threshold_pct * critical_multiplier else "warning"
+            severity = (
+                "critical" if abs(dev_pct) >= threshold_pct * critical_multiplier else "warning"
+            )
             anomaly = SKUPriceAnomaly(
                 item_id=item_id,
                 price_record_id=record.id,
@@ -109,17 +112,23 @@ async def _refresh_benchmark(
     db: AsyncSession, item_id: UUID, window_days: int | None = None
 ) -> SKUPriceBenchmark | None:
     resolved_window_days = (
-        window_days if window_days is not None else await system_params.get_int(db, "sku.benchmark_window_days")
+        window_days
+        if window_days is not None
+        else await system_params.get_int(db, "sku.benchmark_window_days")
     )
-    since = datetime.now(timezone.utc).date() - timedelta(days=resolved_window_days)
+    since = datetime.now(UTC).date() - timedelta(days=resolved_window_days)
     rows = (
-        await db.execute(
-            select(SKUPriceRecord.price).where(
-                SKUPriceRecord.item_id == item_id,
-                SKUPriceRecord.quotation_date >= since,
+        (
+            await db.execute(
+                select(SKUPriceRecord.price).where(
+                    SKUPriceRecord.item_id == item_id,
+                    SKUPriceRecord.quotation_date >= since,
+                )
             )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     if not rows:
         return None
 
@@ -148,7 +157,7 @@ async def _refresh_benchmark(
             min_price=Decimal(str(mn)).quantize(Decimal("0.0001")),
             max_price=Decimal(str(mx)).quantize(Decimal("0.0001")),
             sample_size=len(prices),
-            last_refreshed_at=datetime.now(timezone.utc),
+            last_refreshed_at=datetime.now(UTC),
         )
         db.add(bm)
         await db.flush()
@@ -159,7 +168,7 @@ async def _refresh_benchmark(
     existing.min_price = Decimal(str(mn)).quantize(Decimal("0.0001"))
     existing.max_price = Decimal(str(mx)).quantize(Decimal("0.0001"))
     existing.sample_size = len(prices)
-    existing.last_refreshed_at = datetime.now(timezone.utc)
+    existing.last_refreshed_at = datetime.now(UTC)
     await db.flush()
     return existing
 
@@ -177,7 +186,9 @@ async def get_benchmark(
     db: AsyncSession, item_id: UUID, window_days: int | None = None
 ) -> SKUPriceBenchmark | None:
     resolved_window_days = (
-        window_days if window_days is not None else await system_params.get_int(db, "sku.benchmark_window_days")
+        window_days
+        if window_days is not None
+        else await system_params.get_int(db, "sku.benchmark_window_days")
     )
     return (
         await db.execute(
@@ -206,7 +217,7 @@ async def acknowledge_anomaly(
         raise HTTPException(404, "anomaly.not_found")
     row.status = "acknowledged"
     row.acknowledged_by_id = actor.id
-    row.acknowledged_at = datetime.now(timezone.utc)
+    row.acknowledged_at = datetime.now(UTC)
     if notes:
         row.notes = notes
     await db.commit()
@@ -220,15 +231,21 @@ async def price_trend(
     resolved_days = (
         days if days is not None else await system_params.get_int(db, "sku.price_trend_window_days")
     )
-    since = datetime.now(timezone.utc).date() - timedelta(days=resolved_days)
+    since = datetime.now(UTC).date() - timedelta(days=resolved_days)
     rows = (
-        await db.execute(
-            select(SKUPriceRecord).where(
-                SKUPriceRecord.item_id == item_id,
-                SKUPriceRecord.quotation_date >= since,
-            ).order_by(SKUPriceRecord.quotation_date)
+        (
+            await db.execute(
+                select(SKUPriceRecord)
+                .where(
+                    SKUPriceRecord.item_id == item_id,
+                    SKUPriceRecord.quotation_date >= since,
+                )
+                .order_by(SKUPriceRecord.quotation_date)
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     return [
         {
             "date": r.quotation_date.isoformat(),

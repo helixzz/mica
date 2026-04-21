@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -40,8 +40,10 @@ async def login(
     locale = detect_locale(request)
     result = await db.execute(select(User).where(User.username == form_data.username))
     user = result.scalar_one_or_none()
-    if user is None or not user.password_hash or not verify_password(
-        form_data.password, user.password_hash
+    if (
+        user is None
+        or not user.password_hash
+        or not verify_password(form_data.password, user.password_hash)
     ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -51,7 +53,7 @@ async def login(
     if not user.is_active:
         raise HTTPException(401, detail=t("auth.user_inactive", locale))
 
-    user.last_login_at = datetime.now(timezone.utc)
+    user.last_login_at = datetime.now(UTC)
     await db.commit()
 
     access_token_ttl_minutes = int(await _access_token_ttl_minutes(db))
@@ -75,14 +77,16 @@ async def login_json(
     locale = detect_locale(request)
     result = await db.execute(select(User).where(User.username == payload.username))
     user = result.scalar_one_or_none()
-    if user is None or not user.password_hash or not verify_password(
-        payload.password, user.password_hash
+    if (
+        user is None
+        or not user.password_hash
+        or not verify_password(payload.password, user.password_hash)
     ):
         raise HTTPException(401, detail=t("auth.invalid_credentials", locale))
     if not user.is_active:
         raise HTTPException(401, detail=t("auth.user_inactive", locale))
 
-    user.last_login_at = datetime.now(timezone.utc)
+    user.last_login_at = datetime.now(UTC)
     await db.commit()
 
     access_token_ttl_minutes = int(await _access_token_ttl_minutes(db))

@@ -10,22 +10,23 @@ from app.models import ApprovalTask
 from app.schemas import ApprovalInstanceOut, ApprovalTaskOut, PRDecisionIn
 from app.services import approval as svc
 
-
 router = APIRouter()
 
 
 @router.get("/approval/pending", response_model=list[ApprovalTaskOut], tags=["approval"])
-async def my_pending(
-    user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]
-):
+async def my_pending(user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]):
     tasks = await svc.list_pending_tasks_for_user(db, user.id)
     return [ApprovalTaskOut.model_validate(t) for t in tasks]
 
 
-@router.get("/approval/instances/by-biz", response_model=ApprovalInstanceOut | None, tags=["approval"])
+@router.get(
+    "/approval/instances/by-biz", response_model=ApprovalInstanceOut | None, tags=["approval"]
+)
 async def get_by_biz(
-    biz_type: str, biz_id: str,
-    user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)],
+    biz_type: str,
+    biz_id: str,
+    user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
 ):
     inst = await svc.get_instance_for_biz(db, biz_type, UUID(biz_id))
     if inst is None:
@@ -33,7 +34,9 @@ async def get_by_biz(
     return ApprovalInstanceOut.model_validate(inst)
 
 
-@router.post("/approval/tasks/{task_id}/action", response_model=ApprovalInstanceOut, tags=["approval"])
+@router.post(
+    "/approval/tasks/{task_id}/action", response_model=ApprovalInstanceOut, tags=["approval"]
+)
 async def act_on_task(
     task_id: UUID,
     payload: PRDecisionIn,
