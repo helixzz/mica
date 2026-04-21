@@ -134,6 +134,7 @@ node_modules/
 
 # 构建产物
 frontend/dist/
+frontend/tsconfig.tsbuildinfo
 frontend/build/
 frontend/.vite/
 frontend/.next/

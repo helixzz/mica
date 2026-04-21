@@ -182,6 +182,18 @@
     "zh-CN": "中文",
     "en-US": "English"
   },
+  "theme": {
+    "light": "Light",
+    "dark": "Dark",
+    "system": "System",
+    "toggle": "Toggle theme"
+  },
+  "layout": {
+    "menu_toggle": "Toggle menu"
+  },
+  "empty": {
+    "default": "No data yet"
+  },
   "progress": {
     "title": "Order Progress",
     "received": "Received",
