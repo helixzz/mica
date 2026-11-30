@@ -24,6 +24,17 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.74.0',
+    date: '2026-11-30',
+    items: [
+      {
+        kind: 'new',
+        zh: '审批规则的每个节点现在支持直接指定具体审批人（无需仅依赖角色），若该用户停用则自动回退到审批角色。',
+        en: 'Approval rule stages can now route directly to a specific user instead of only by role, with automatic role fallback if inactive.',
+      },
+    ],
+  },
+  {
     version: '1.73.9',
     date: '2026-11-30',
     items: [
