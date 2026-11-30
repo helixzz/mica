@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.73.8] — 2026-11-30
+
+### 修复（提交采购申请时未发出飞书审批卡片）
+
+- 修复 `approval._send_assignment_notification` 计算 `waiting_hours` 时对 offset-naive `task.created_at` 与 `datetime.now(UTC)` 直接相减抛出 `TypeError` 导致审批通知被静默吞掉的问题。
+- 在 `_notification_meta` 读取 `instance.tasks` 前增加 SQLAlchemy `inspect().unloaded` 保护，防止异步 session 触发 `MissingGreenlet`。
+
 ## [v1.73.7] — 2026-11-27
 
 ### 修复（飞书长连接消费器独立事件循环）

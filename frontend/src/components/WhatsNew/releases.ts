@@ -24,6 +24,17 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.73.8',
+    date: '2026-11-30',
+    items: [
+      {
+        kind: 'fix',
+        zh: '修复提交采购申请时因时区时间相减异常导致飞书审批卡片未即时发出的问题。',
+        en: 'Fixed a timezone subtraction error that silently prevented immediate Feishu approval cards from being sent on PR submission.',
+      },
+    ],
+  },
+  {
     version: '1.73.7',
     date: '2026-11-27',
     items: [
