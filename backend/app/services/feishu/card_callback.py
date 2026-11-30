@@ -14,7 +14,7 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -26,6 +26,7 @@ from app.schemas import PRDecisionIn
 from app.services import approval as approval_svc
 from app.services import purchase as purchase_svc
 from app.services.feishu import messages as feishu_messages
+from app.services.feishu.client import FeishuClient
 from app.services.system_params import system_params
 
 logger = logging.getLogger("mica.feishu.card_callback")
@@ -64,6 +65,40 @@ async def _resolve_user(
         )
         if user is not None:
             return user
+
+    # Fallback: query Feishu contact API by open_id, match Mica User.email,
+    # and persist feishu_open_id / feishu_union_id so subsequent clicks hit DB directly.
+    if open_id:
+        client = FeishuClient(db)
+        try:
+            feishu_user = await client.get_user_by_open_id(open_id)
+        finally:
+            await client.close()
+        if isinstance(feishu_user, dict):
+            candidates = [
+                str(feishu_user.get(field) or "").strip().lower()
+                for field in ("enterprise_email", "email")
+            ]
+            emails = [e for e in candidates if e]
+            if emails:
+                user = (
+                    (await db.execute(select(User).where(func.lower(User.email).in_(emails))))
+                    .scalars()
+                    .first()
+                )
+                if user is not None:
+                    if not user.feishu_open_id:
+                        user.feishu_open_id = open_id
+                    resolved_union = union_id or str(feishu_user.get("union_id") or "").strip()
+                    if resolved_union and not user.feishu_union_id:
+                        user.feishu_union_id = resolved_union
+                    await db.flush()
+                    logger.info(
+                        "feishu card callback: auto-bound open_id=%s to user=%s via email",
+                        open_id,
+                        user.username,
+                    )
+                    return user
     return None
 
 

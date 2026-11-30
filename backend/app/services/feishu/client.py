@@ -113,6 +113,18 @@ class FeishuClient:
             f"/open-apis/approval/v4/instances/{instance_id}",
         )
 
+    async def get_user_by_open_id(self, open_id: str) -> dict[str, Any] | None:
+        try:
+            data = await self._request(
+                "GET",
+                f"/open-apis/contact/v3/users/{open_id}?user_id_type=open_id",
+            )
+            user = data.get("data", {}).get("user")
+            return user if isinstance(user, dict) else None
+        except FeishuError as e:
+            logger.warning("feishu: get_user_by_open_id failed for %s: %s", open_id, e)
+            return None
+
     async def get_user_by_email(self, email: str) -> dict[str, Any] | None:
         try:
             data = await self._request(
