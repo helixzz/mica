@@ -30,6 +30,7 @@ export function ApprovalRulesTab() {
   const [rules, setRules] = useState<any[]>([])
   const [departments, setDepartments] = useState<Department[]>([])
   const [costCenters, setCostCenters] = useState<{ id: string; label_zh: string; code?: string }[]>([])
+  const [users, setUsers] = useState<{ id: string; username: string; display_name: string; is_active?: boolean }[]>([])
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [editingRule, setEditingRule] = useState<any | null>(null)
   const [form] = Form.useForm()
@@ -54,6 +55,7 @@ export function ApprovalRulesTab() {
     void api.adminListApprovalRules?.()?.then(setRules).catch(() => {})
     void api.departments().then(setDepartments).catch(() => {})
     void api.listCostCenters().then(setCostCenters).catch(() => {})
+    void api.adminListUsers?.()?.then((list) => setUsers(Array.isArray(list) ? (list as any[]) : [])).catch(() => {})
   }, [])
 
   const reloadRules = () => {
@@ -269,6 +271,25 @@ export function ApprovalRulesTab() {
                               rules={[{ required: true }]}
                             >
                               <Select options={roleOptions} />
+                            </Form.Item>
+                            <Form.Item
+                              {...restField}
+                              name={[field.name, 'approver_user_id']}
+                              label={t('admin.approver_user')}
+                              help={t('admin.approver_user_help')}
+                            >
+                              <Select
+                                allowClear
+                                showSearch
+                                optionFilterProp="label"
+                                placeholder={t('admin.approver_user_placeholder')}
+                                options={users
+                                  .filter((u) => u.is_active !== false)
+                                  .map((u) => ({
+                                    value: u.id,
+                                    label: `${u.display_name || u.username} (${u.username})`,
+                                  }))}
+                              />
                             </Form.Item>
                           </>
                         )

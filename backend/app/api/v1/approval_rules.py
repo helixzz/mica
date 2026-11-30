@@ -21,7 +21,7 @@ router = APIRouter(
 
 def _normalize_stages(payload: ApprovalRuleIn) -> list[dict[str, object]]:
     stages = sorted(payload.stages, key=lambda item: (item.order, item.stage_name))
-    return [stage.model_dump() for stage in stages]
+    return [stage.model_dump(mode="json", exclude_none=True) for stage in stages]
 
 
 def _normalize_uuid_list(values: list[UUID] | None) -> list[str] | None:

@@ -1,6 +1,7 @@
 export interface ApprovalRuleStageFormValue {
   stage_name: string
   approver_role: string
+  approver_user_id?: string | null
 }
 
 export interface ApprovalRuleFormValue {
@@ -18,6 +19,7 @@ export interface ApprovalRuleFormValue {
 export interface ApprovalRuleApiStage {
   stage_name: string
   approver_role: string
+  approver_user_id?: string | null
   order?: number
 }
 
@@ -65,6 +67,7 @@ export function mapApprovalRuleToForm(
             .map((stage) => ({
               stage_name: stage.stage_name,
               approver_role: stage.approver_role,
+              ...(stage.approver_user_id ? { approver_user_id: stage.approver_user_id } : {}),
             }))
         : createDefaultApprovalRuleForm(defaultStageName).stages,
   }
@@ -80,6 +83,7 @@ export function mapApprovalRuleFormToPayload(values: ApprovalRuleFormValue) {
     stages: (values.stages || []).map((stage, index) => ({
       stage_name: stage.stage_name,
       approver_role: stage.approver_role,
+      ...(stage.approver_user_id ? { approver_user_id: stage.approver_user_id } : {}),
       order: index + 1,
     })),
   }

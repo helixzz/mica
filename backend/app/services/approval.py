@@ -175,14 +175,29 @@ async def _resolve_stage_assignment(
     target_department_id: UUID | None,
     approver_role: str,
     chain_lookup_enabled: bool = True,
+    approver_user_id: UUID | str | None = None,
 ) -> list[tuple[User, dict[str, object]]]:
-    candidates = await _resolve_user_for_role(
-        db,
-        company_id,
-        target_department_id,
-        approver_role,
-        chain_lookup_enabled,
-    )
+    candidates: list[User] = []
+    if approver_user_id:
+        try:
+            uid = (
+                approver_user_id
+                if isinstance(approver_user_id, UUID)
+                else UUID(str(approver_user_id))
+            )
+            specific_user = await db.get(User, uid)
+            if specific_user is not None and specific_user.is_active:
+                candidates = [specific_user]
+        except ValueError:
+            pass
+    if not candidates:
+        candidates = await _resolve_user_for_role(
+            db,
+            company_id,
+            target_department_id,
+            approver_role,
+            chain_lookup_enabled,
+        )
     assignments: list[tuple[User, dict[str, object]]] = []
     for candidate in candidates:
         delegation = await _resolve_active_delegation(db, candidate)
@@ -518,6 +533,7 @@ async def create_instance_for_pr(
             target_department_id,
             stage_role,
             chain_lookup_enabled,
+            approver_user_id=stage.get("approver_user_id"),
         )
         if index == 1 and preferred_id is not None:
             assignees = _apply_preferred_first_approver(assignees, preferred_id)
@@ -585,6 +601,7 @@ async def validate_preferred_approver_or_raise(
     rule = await _match_rule(db, biz_type, resolved_amount, target_department_id, cost_center_id)
     chain_lookup_enabled = await _read_chain_lookup_flag(db)
 
+    first_user_id: object = None
     if rule is None:
         approval_threshold = await system_params.get_int(db, "approval.amount_threshold_cny")
         first_role = (
@@ -595,6 +612,7 @@ async def validate_preferred_approver_or_raise(
     else:
         sorted_stages = _sort_stages(rule.stages)
         first_role = str(sorted_stages[0]["approver_role"])
+        first_user_id = sorted_stages[0].get("approver_user_id")
 
     candidates = await _resolve_stage_assignment(
         db,
@@ -602,6 +620,7 @@ async def validate_preferred_approver_or_raise(
         target_department_id,
         first_role,
         chain_lookup_enabled,
+        approver_user_id=first_user_id if isinstance(first_user_id, (UUID, str)) else None,
     )
     candidate_ids = {user.id for user, _meta in candidates}
     if preferred_first_approver_id not in candidate_ids:
@@ -663,12 +682,14 @@ async def preview_for_pr(
     preview_stages: list[dict[str, object]] = []
     for stage in stages_dsl:
         stage_role = str(stage["approver_role"])
+        stage_user_id = stage.get("approver_user_id")
         assignees = await _resolve_stage_assignment(
             db,
             company_id,
             target_department_id,
             stage_role,
             chain_lookup_enabled,
+            approver_user_id=stage_user_id if isinstance(stage_user_id, (UUID, str)) else None,
         )
         fallback_to_admin = bool(
             assignees

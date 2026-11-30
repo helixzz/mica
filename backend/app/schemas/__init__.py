@@ -1140,6 +1140,7 @@ class ApprovalRuleStageIn(BaseModel):
     approver_role: Literal[
         "admin", "dept_manager", "procurement_mgr", "finance_auditor", "it_buyer"
     ]
+    approver_user_id: UUID | None = None
     order: int = Field(..., ge=1)
 
 
