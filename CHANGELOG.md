@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.73.9] — 2026-11-30
+
+### 修复（飞书卡片回调自动通过邮箱绑定用户 open_id）
+
+- 在 `feishu.card_callback._resolve_user` 中增加兜底：当 `users.feishu_open_id` 尚未写入时，自动通过 `open_id` 查询飞书通讯录接口获取邮箱、匹配 `User.email` 并回填 `feishu_open_id` / `feishu_union_id`，避免首次点击卡片按钮时提示未绑定。
+
 ## [v1.73.8] — 2026-11-30
 
 ### 修复（提交采购申请时未发出飞书审批卡片）

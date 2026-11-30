@@ -24,6 +24,17 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.73.9',
+    date: '2026-11-30',
+    items: [
+      {
+        kind: 'fix',
+        zh: '飞书卡片审批回调现在支持按邮箱自动关联并回填用户飞书账号，无需预先手动绑定。',
+        en: 'Feishu card approval callbacks now automatically resolve and bind users by email when feishu_open_id is not yet stored.',
+      },
+    ],
+  },
+  {
     version: '1.73.8',
     date: '2026-11-30',
     items: [
