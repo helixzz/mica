@@ -304,13 +304,20 @@ def _notification_meta(
     if required_date_val is None and pr is not None:
         required_date_val = getattr(pr, "expected_delivery_date", None)
 
+    from sqlalchemy import inspect as sa_inspect
+
     prior_approvals: list[str] = []
-    for prev_task in getattr(instance, "tasks", None) or []:
-        if prev_task.stage_order < task.stage_order and prev_task.status == "approved":
-            assignee_obj = getattr(prev_task, "assignee", None)
-            who = getattr(assignee_obj, "display_name", "") or prev_task.stage_name or ""
-            if who:
-                prior_approvals.append(who)
+    try:
+        tasks_loaded = "tasks" not in sa_inspect(instance).unloaded
+    except Exception:
+        tasks_loaded = True
+    if tasks_loaded:
+        for prev_task in getattr(instance, "tasks", None) or []:
+            if prev_task.stage_order < task.stage_order and prev_task.status == "approved":
+                assignee_obj = getattr(prev_task, "assignee", None)
+                who = getattr(assignee_obj, "display_name", "") or prev_task.stage_name or ""
+                if who:
+                    prior_approvals.append(who)
 
     meta: dict[str, object] = {
         "kind": "task",
@@ -376,6 +383,8 @@ async def _send_assignment_notification(
         waiting_hours: float | None = None
         created_at = getattr(task, "created_at", None)
         if created_at is not None:
+            if created_at.tzinfo is None:
+                created_at = created_at.replace(tzinfo=UTC)
             waiting_hours = max(0.0, (datetime.now(UTC) - created_at).total_seconds() / 3600)
         sla_hours = await system_params.get_int_or(db, "approval.sla_hours", 24)
 
