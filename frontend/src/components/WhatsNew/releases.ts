@@ -24,6 +24,22 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.75.0',
+    date: '2026-12-03',
+    items: [
+      {
+        kind: 'new',
+        zh: '正式打通飞书付款审批流：在合同/订单付款计划页或付款总览页可单期或跨合同合并一键发起飞书付款审批，自动生成并上传财务付款申请表与合同/发票附件。',
+        en: 'Integrated native Feishu payment approvals: launch single or consolidated multi-contract approvals directly from payment schedules with auto-generated Excel forms and attachments.',
+      },
+      {
+        kind: 'new',
+        zh: '支持节点级打款同步与回单自动归档：财务在飞书完成打款并上传回单后自动确认付款、更新订单已付金额并归档银行回单，同时支持反向关联已有飞书审批单。',
+        en: 'Added node-level payment confirmation and automatic bank-receipt archiving upon finance payout (including postpaid awaiting-invoice tracking), plus reverse-linking of existing Feishu approvals.',
+      },
+    ],
+  },
+  {
     version: '1.74.0',
     date: '2026-11-30',
     items: [
