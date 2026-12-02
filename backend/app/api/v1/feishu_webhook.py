@@ -72,8 +72,36 @@ async def _handle_approval_callback(
 ) -> None:
     status = parsed.get("status", "")
     instance_id = parsed.get("instance_id", "")
+    event_type = parsed.get("event_type", "approval_instance")
 
-    if status not in ("APPROVED", "REJECTED", "CANCELED"):
+    if not instance_id:
+        return
+
+    # First check if this instance is managed by the structured Feishu payment
+    # approval tracker; if so, run full node-level sync (which handles both
+    # payment-node confirmation and receipt archiving even while PENDING).
+    try:
+        from sqlalchemy import select
+
+        from app.models import FeishuPaymentApproval
+        from app.services.feishu.payment_approval import sync_feishu_approval_instance
+
+        tracked = (
+            await db.execute(
+                select(FeishuPaymentApproval.id).where(
+                    FeishuPaymentApproval.instance_code == instance_id
+                )
+            )
+        ).scalar_one_or_none()
+        if tracked is not None:
+            await sync_feishu_approval_instance(db, instance_id)
+            return
+    except Exception:
+        logger.exception("feishu: tracked approval sync failed for %s", instance_id)
+        await db.rollback()
+        return
+
+    if event_type != "approval_instance" or status not in ("APPROVED", "REJECTED", "CANCELED"):
         return
 
     logger.info(

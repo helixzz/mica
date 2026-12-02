@@ -18,6 +18,7 @@ from app.api.v1 import (
     document_templates,
     documents,
     exports,
+    feishu_payment,
     feishu_webhook,
     flow,
     import_excel,
@@ -74,6 +75,7 @@ api_router.include_router(import_excel.router)
 api_router.include_router(rfq.router)
 api_router.include_router(recycle_bin.router)
 api_router.include_router(document_templates.router)
+api_router.include_router(feishu_payment.router)
 api_router.include_router(feishu_webhook.router)
 api_router.include_router(websocket.router)
 api_router.include_router(supplier_portal.router)

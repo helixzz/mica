@@ -23,13 +23,14 @@ def verify_signature(
 def parse_approval_callback(body: dict[str, Any]) -> dict[str, Any] | None:
     event = body.get("event", {})
     event_type = event.get("type", "")
-    if event_type != "approval_instance":
+    if event_type not in ("approval_instance", "approval_task"):
         return None
 
     instance_code = event.get("approval_code", "")
     instance_id = event.get("instance_code", "")
     status = event.get("status", "")
     return {
+        "event_type": event_type,
         "approval_code": instance_code,
         "instance_id": instance_id,
         "status": status,

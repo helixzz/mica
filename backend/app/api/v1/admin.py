@@ -1143,6 +1143,17 @@ async def test_feishu_connection(
         await client.close()
 
 
+@router.post("/feishu/subscribe-approval", tags=["admin"])
+async def subscribe_feishu_approval(
+    user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict[str, Any]:
+    _ = user
+    from app.services.feishu.payment_approval import subscribe_payment_approval_events
+
+    return await subscribe_payment_approval_events(db)
+
+
 class SchedulerJobOut(BaseModel):
     id: str
     name: str

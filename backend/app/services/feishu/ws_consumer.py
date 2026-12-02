@@ -96,9 +96,33 @@ async def start_feishu_ws_consumer(
             result = {"toast": {"type": "error", "content": "处理超时，请在 Mica 中查看结果"}}
         return _build_p2_response(result)
 
+    def _on_approval_event(data: Any) -> None:
+        event = getattr(data, "event", None)
+        instance_code = ""
+        if isinstance(event, dict):
+            instance_code = str(event.get("instance_code") or "")
+        elif event is not None:
+            instance_code = str(getattr(event, "instance_code", "") or "")
+        if not instance_code:
+            return
+
+        async def _sync() -> None:
+            from app.services.feishu.payment_approval import sync_feishu_approval_instance
+
+            async with session_factory() as session:
+                try:
+                    await sync_feishu_approval_instance(session, instance_code)
+                except Exception:
+                    logger.exception("feishu ws: approval sync failed for %s", instance_code)
+
+        # Dispatch asynchronously without blocking the WS ack (Feishu requires <3s ACK).
+        asyncio.run_coroutine_threadsafe(_sync(), loop)
+
     event_handler = (
         lark.EventDispatcherHandler.builder("", "")
         .register_p2_card_action_trigger(_on_card_action)
+        .register_p1_customized_event("approval_task", _on_approval_event)
+        .register_p1_customized_event("approval_instance", _on_approval_event)
         .build()
     )
     ws_client = lark.ws.Client(

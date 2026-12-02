@@ -297,6 +297,17 @@ def build_scheduler(session_factory: async_sessionmaker[AsyncSession]) -> AsyncI
             except Exception:
                 logger.exception("delivery_retry failed")
 
+    async def _run_feishu_payment_approval_sync():
+        from app.services.feishu.payment_approval import sync_pending_feishu_approvals
+
+        async with session_factory() as db:
+            try:
+                result = await sync_pending_feishu_approvals(db)
+                if result.get("checked"):
+                    logger.info("feishu_payment_sync: %s", result)
+            except Exception:
+                logger.exception("feishu_payment_sync failed")
+
     scheduler.add_job(
         _run_daily_digest,
         CronTrigger(hour=9, minute=0),
@@ -319,6 +330,14 @@ def build_scheduler(session_factory: async_sessionmaker[AsyncSession]) -> AsyncI
         id="notification_delivery_retry",
         name="Retry failed notification deliveries",
         misfire_grace_time=300,
+    )
+
+    scheduler.add_job(
+        _run_feishu_payment_approval_sync,
+        IntervalTrigger(minutes=5),
+        id="feishu_payment_approval_sync",
+        name="Sync pending Feishu payment approvals",
+        misfire_grace_time=120,
     )
 
     scheduler.add_job(

@@ -1858,3 +1858,113 @@ class InsightCache(Base, TimestampMixin):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
     __table_args__ = (Index("ix_insight_cache_expires", "expires_at"),)
+
+
+# ── Feishu Payment Approval Integration ───────────────────────────────
+
+
+class FeishuPaymentStage(StrEnum):
+    IN_REVIEW = "in_review"
+    WAITING_PAPER = "waiting_paper"
+    FINANCE_REVIEW = "finance_review"
+    PAYING = "paying"
+    PAID_PENDING_INVOICE = "paid_pending_invoice"
+    COMPLETED = "completed"
+    REJECTED = "rejected"
+    CANCELED = "canceled"
+
+
+class FeishuPaymentApproval(Base, TimestampMixin):
+    """Tracks a Feishu native payment approval instance linked to one or more schedules."""
+
+    __tablename__ = "feishu_payment_approvals"
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=new_uuid)
+    instance_code: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    serial_number: Mapped[str | None] = mapped_column(String(64), index=True)
+    approval_code: Mapped[str] = mapped_column(String(64), nullable=False)
+    idempotency_uuid: Mapped[str | None] = mapped_column(String(64), unique=True)
+    initiator_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
+    initiator_feishu_user_id: Mapped[str | None] = mapped_column(String(64))
+    reason: Mapped[str | None] = mapped_column(Text)
+    payment_deadline: Mapped[date | None] = mapped_column(Date)
+    feishu_status: Mapped[str] = mapped_column(String(32), default="PENDING", nullable=False)
+    business_stage: Mapped[str] = mapped_column(
+        String(32), default=FeishuPaymentStage.IN_REVIEW.value, nullable=False, index=True
+    )
+    current_node_name: Mapped[str | None] = mapped_column(String(128))
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    source: Mapped[str] = mapped_column(String(16), default="mica", nullable=False)
+    approvers_json: Mapped[dict[str, JSONValue]] = mapped_column(
+        JSONB, default=dict, nullable=False
+    )
+    receipt_document_ids: Mapped[list[str]] = mapped_column(JSONB, default=list, nullable=False)
+    supplement_invoice_document_ids: Mapped[list[str]] = mapped_column(
+        JSONB, default=list, nullable=False
+    )
+    timeline_snapshot: Mapped[list[dict[str, JSONValue]]] = mapped_column(
+        JSONB, default=list, nullable=False
+    )
+    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    sync_error: Mapped[str | None] = mapped_column(Text)
+
+    initiator: Mapped[User | None] = relationship()
+    items: Mapped[list[FeishuPaymentApprovalItem]] = relationship(
+        back_populates="approval",
+        cascade="all, delete-orphan",
+        order_by="FeishuPaymentApprovalItem.row_index",
+    )
+
+
+class FeishuPaymentApprovalItem(Base):
+    """One detail row inside a Feishu payment approval instance."""
+
+    __tablename__ = "feishu_payment_approval_items"
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=new_uuid)
+    approval_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("feishu_payment_approvals.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    row_index: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    payment_schedule_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("payment_schedules.id", ondelete="SET NULL"),
+        index=True,
+    )
+    payment_record_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("payment_records.id", ondelete="SET NULL"),
+        index=True,
+    )
+    contract_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("contracts.id", ondelete="SET NULL"), index=True
+    )
+    po_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("purchase_orders.id", ondelete="SET NULL"), index=True
+    )
+    invoice_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("invoices.id", ondelete="SET NULL")
+    )
+    project_name: Mapped[str | None] = mapped_column(String(255))
+    amount: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), default="CNY", nullable=False)
+    is_foreign: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    fee_attribution: Mapped[str] = mapped_column(String(32), default="non_rd", nullable=False)
+    contract_entity: Mapped[str | None] = mapped_column(String(128))
+    has_invoice: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC), nullable=False
+    )
+
+    approval: Mapped[FeishuPaymentApproval] = relationship(back_populates="items")
+    schedule: Mapped[PaymentSchedule | None] = relationship()
+    payment_record: Mapped[PaymentRecord | None] = relationship()
+    contract: Mapped[Contract | None] = relationship()
+    po: Mapped[PurchaseOrder | None] = relationship()
+    invoice: Mapped[Invoice | None] = relationship()

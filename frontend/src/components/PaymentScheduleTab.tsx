@@ -3,8 +3,10 @@ import {
   DeleteOutlined,
   EditOutlined,
   FileWordOutlined,
+  LinkOutlined,
   PlusOutlined,
   SendOutlined,
+  ThunderboltOutlined,
 } from '@ant-design/icons'
 import {
   Alert,
@@ -27,12 +29,20 @@ import {
   message,
 } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import dayjs from 'dayjs'
 
 import { api, type PaymentScheduleItem, type PaymentScheduleSummary } from '@/api'
+import { feishuPaymentApi, type FeishuPaymentApproval } from '@/api/feishuPayment'
+import {
+  FeishuApprovalDetailDrawer,
+  FeishuApprovalStageTag,
+  FeishuPaymentApprovalModal,
+  LinkFeishuApprovalModal,
+} from '@/components/FeishuPayment'
 import { PaymentExecuteModal, type InvoiceTiming } from '@/components/PaymentExecuteModal'
+import { MonoId } from '@/components/ui/Mono'
 import { extractError } from '@/api/client'
 import { fmtAmount, fmtAmountNode, getCurrencySymbol } from '@/utils/format'
 
@@ -116,6 +126,23 @@ export function PaymentScheduleTab({
     ordered: number
   } | null>(null)
   const [executing, setExecuting] = useState<PaymentScheduleItem | null>(null)
+  const [feishuApprovals, setFeishuApprovals] = useState<FeishuPaymentApproval[]>([])
+  const [selectedScheduleIds, setSelectedScheduleIds] = useState<string[]>([])
+  const [launchScheduleIds, setLaunchScheduleIds] = useState<string[]>([])
+  const [linkScheduleIds, setLinkScheduleIds] = useState<string[]>([])
+  const [detailApproval, setDetailApproval] = useState<FeishuPaymentApproval | null>(null)
+
+  const approvalByScheduleId = useMemo(() => {
+    const map = new Map<string, FeishuPaymentApproval>()
+    for (const appr of feishuApprovals) {
+      for (const item of appr.items) {
+        if (item.payment_schedule_id && !map.has(item.payment_schedule_id)) {
+          map.set(item.payment_schedule_id, appr)
+        }
+      }
+    }
+    return map
+  }, [feishuApprovals])
 
   useEffect(() => {
     let cancelled = false
@@ -160,10 +187,14 @@ export function PaymentScheduleTab({
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const data = contractId
-        ? await api.getPaymentSchedule(contractId)
-        : await api.getPOPaymentSchedule(poId!)
+      const [data, approvals] = await Promise.all([
+        contractId ? api.getPaymentSchedule(contractId) : api.getPOPaymentSchedule(poId!),
+        feishuPaymentApi
+          .listApprovals(contractId ? { contract_id: contractId } : { po_id: poId })
+          .catch(() => [] as FeishuPaymentApproval[]),
+      ])
       setSchedule(data)
+      setFeishuApprovals(approvals)
     } catch {
       setSchedule(null)
     } finally {
@@ -397,50 +428,88 @@ export function PaymentScheduleTab({
       ),
     },
     {
+      title: t('feishu.payment.col_approval'),
+      key: 'feishu_approval',
+      width: 170,
+      render: (_, r) => {
+        const appr = approvalByScheduleId.get(r.id)
+        if (!appr) return <Typography.Text type="secondary">—</Typography.Text>
+        return (
+          <Button
+            type="link"
+            size="small"
+            style={{ padding: 0, height: 'auto' }}
+            onClick={() => setDetailApproval(appr)}
+          >
+            <Space direction="vertical" size={2} align="start">
+              <FeishuApprovalStageTag stage={appr.business_stage} />
+              <MonoId>{appr.serial_number || appr.instance_code.slice(0, 10)}</MonoId>
+            </Space>
+          </Button>
+        )
+      },
+    },
+    {
       title: t('field.actions'),
       key: 'actions',
-      width: 320,
-      render: (_, r) => (
-        <Space size="small" wrap>
-          <Button
-            size="small"
-            icon={<FileWordOutlined />}
-            onClick={() => handleGeneratePaymentForm(r)}
-            title={t('contract.generate_payment_form')}
-          >
-            {t('contract.generate_payment_form_short')}
-          </Button>
-          {canWrite && r.status !== 'paid' && (
+      width: 360,
+      render: (_, r) => {
+        const appr = approvalByScheduleId.get(r.id)
+        const hasActiveApproval =
+          appr !== undefined && !['rejected', 'canceled'].includes(appr.business_stage)
+        return (
+          <Space size="small" wrap>
             <Button
               size="small"
-              icon={<EditOutlined />}
-              onClick={() => handleEdit(r)}
-              title={t('button.edit')}
+              icon={<FileWordOutlined />}
+              onClick={() => handleGeneratePaymentForm(r)}
+              title={t('contract.generate_payment_form')}
             >
-              {t('button.edit')}
+              {t('contract.generate_payment_form_short')}
             </Button>
-          )}
-          {canWrite && r.status !== 'paid' && (
-            <Button
-              size="small"
-              type="primary"
-              icon={<SendOutlined />}
-              onClick={() => handleExecute(r)}
-            >
-              {t('contract.execute')}
-            </Button>
-          )}
-          {canWrite && r.status !== 'paid' && r.status !== 'partially_paid' && (
-            <Button
-              size="small"
-              danger
-              icon={<DeleteOutlined />}
-              onClick={() => handleDelete(r)}
-            />
-          )}
-          {r.status === 'paid' && <CheckCircleOutlined style={{ color: 'var(--color-viz-positive)' }} />}
-        </Space>
-      ),
+            {canWrite && r.status !== 'paid' && !hasActiveApproval && (
+              <Button
+                size="small"
+                icon={<ThunderboltOutlined />}
+                onClick={() => setLaunchScheduleIds([r.id])}
+              >
+                {t('feishu.payment.launch_single')}
+              </Button>
+            )}
+            {canWrite && r.status !== 'paid' && (
+              <Button
+                size="small"
+                icon={<EditOutlined />}
+                onClick={() => handleEdit(r)}
+                title={t('button.edit')}
+              >
+                {t('button.edit')}
+              </Button>
+            )}
+            {canWrite && r.status !== 'paid' && (
+              <Button
+                size="small"
+                type="primary"
+                icon={<SendOutlined />}
+                onClick={() => handleExecute(r)}
+              >
+                {t('contract.execute')}
+              </Button>
+            )}
+            {canWrite && r.status !== 'paid' && r.status !== 'partially_paid' && (
+              <Button
+                size="small"
+                danger
+                icon={<DeleteOutlined />}
+                onClick={() => handleDelete(r)}
+              />
+            )}
+            {r.status === 'paid' && (
+              <CheckCircleOutlined style={{ color: 'var(--color-viz-positive)' }} />
+            )}
+          </Space>
+        )
+      },
     },
   ]
 
@@ -511,17 +580,35 @@ export function PaymentScheduleTab({
         title={t('contract.schedule_details')}
         extra={
           canWrite && (
-            <Button
-              type="primary"
-              icon={<PlusOutlined />}
-              onClick={() => {
-                setEditingItem(null)
-                form.resetFields()
-                setDrawerOpen(true)
-              }}
-            >
-              {t('contract.new_schedule')}
-            </Button>
+            <Space wrap>
+              {selectedScheduleIds.length > 0 && (
+                <>
+                  <Button
+                    icon={<ThunderboltOutlined />}
+                    onClick={() => setLaunchScheduleIds(selectedScheduleIds)}
+                  >
+                    {t('feishu.payment.launch_merged', { count: selectedScheduleIds.length })}
+                  </Button>
+                  <Button
+                    icon={<LinkOutlined />}
+                    onClick={() => setLinkScheduleIds(selectedScheduleIds)}
+                  >
+                    {t('feishu.payment.link_existing')}
+                  </Button>
+                </>
+              )}
+              <Button
+                type="primary"
+                icon={<PlusOutlined />}
+                onClick={() => {
+                  setEditingItem(null)
+                  form.resetFields()
+                  setDrawerOpen(true)
+                }}
+              >
+                {t('contract.new_schedule')}
+              </Button>
+            </Space>
           )
         }
       >
@@ -533,11 +620,60 @@ export function PaymentScheduleTab({
             pagination={false}
             size="small"
             loading={loading}
+            rowSelection={
+              canWrite
+                ? {
+                    selectedRowKeys: selectedScheduleIds,
+                    onChange: (keys) => setSelectedScheduleIds(keys as string[]),
+                    getCheckboxProps: (r) => {
+                      const appr = approvalByScheduleId.get(r.id)
+                      const busy =
+                        appr !== undefined &&
+                        !['rejected', 'canceled'].includes(appr.business_stage)
+                      return { disabled: r.status === 'paid' || busy }
+                    },
+                  }
+                : undefined
+            }
           />
         ) : (
           <Typography.Text type="secondary">{t('contract.no_schedule_hint')}</Typography.Text>
         )}
       </Card>
+
+      <FeishuPaymentApprovalModal
+        open={launchScheduleIds.length > 0}
+        scheduleIds={launchScheduleIds}
+        onClose={() => setLaunchScheduleIds([])}
+        onSubmitted={(created) => {
+          setLaunchScheduleIds([])
+          setSelectedScheduleIds([])
+          setDetailApproval(created)
+          void load()
+        }}
+      />
+
+      <LinkFeishuApprovalModal
+        open={linkScheduleIds.length > 0}
+        scheduleIds={linkScheduleIds}
+        onClose={() => setLinkScheduleIds([])}
+        onLinked={(linked) => {
+          setLinkScheduleIds([])
+          setSelectedScheduleIds([])
+          setDetailApproval(linked)
+          void load()
+        }}
+      />
+
+      <FeishuApprovalDetailDrawer
+        approval={detailApproval}
+        open={detailApproval !== null}
+        onClose={() => setDetailApproval(null)}
+        onUpdated={(updated) => {
+          setDetailApproval(updated)
+          void load()
+        }}
+      />
 
       <PaymentExecuteModal
         open={executing !== null}

@@ -48,6 +48,7 @@ export const FeishuSettingsTab: React.FC = () => {
   const [formKey, setFormKey] = useState(0)
   const [saving, setSaving] = useState(false)
   const [testing, setTesting] = useState(false)
+  const [subscribing, setSubscribing] = useState(false)
   const [enabled, setEnabled] = useState(false)
 
   useEffect(() => {
@@ -88,6 +89,25 @@ export const FeishuSettingsTab: React.FC = () => {
       message.error(`${t('feishu.test_failed', 'Connection failed')}: ${detail}`)
     } finally {
       setTesting(false)
+    }
+  }
+
+  const handleSubscribe = async () => {
+    try {
+      setSubscribing(true)
+      const { data } = await client.post<{ already_subscribed: boolean }>(
+        '/admin/feishu/subscribe-approval',
+      )
+      message.success(
+        data.already_subscribed
+          ? t('feishu.subscribe_already', 'Already subscribed')
+          : t('feishu.subscribe_success', 'Subscribed to approval events'),
+      )
+    } catch (error: any) {
+      const detail = error?.response?.data?.detail || error?.message || 'Unknown error'
+      message.error(`${t('feishu.subscribe_failed', 'Subscribe failed')}: ${detail}`)
+    } finally {
+      setSubscribing(false)
     }
   }
 
@@ -184,12 +204,22 @@ export const FeishuSettingsTab: React.FC = () => {
 
             <Title level={5}>{t('feishu.payment_workflow', 'Payment Workflow')}</Title>
             <Card size="small" style={{ marginBottom: 24 }}>
-              <Form.Item name="payment_workflow" valuePropName="checked" style={{ marginBottom: 0 }}>
-                <ToggleRow
-                  label={t('feishu.payment_workflow_desc', 'Enable Feishu Approval Workflow for Payments')}
-                  desc=""
-                />
-              </Form.Item>
+              <Space direction="vertical" style={{ width: '100%' }}>
+                <Form.Item name="payment_workflow" valuePropName="checked" style={{ marginBottom: 0 }}>
+                  <ToggleRow
+                    label={t('feishu.payment_workflow_desc', 'Enable Feishu Approval Workflow for Payments')}
+                    desc=""
+                  />
+                </Form.Item>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+                  <Text type="secondary" style={{ fontSize: 12 }}>
+                    {t('feishu.subscribe_approval_desc', 'Register event push for payment approval template')}
+                  </Text>
+                  <Button size="small" onClick={handleSubscribe} loading={subscribing} disabled={!enabled}>
+                    {t('feishu.subscribe_approval', 'Subscribe Approval Events')}
+                  </Button>
+                </div>
+              </Space>
             </Card>
 
             <Divider />

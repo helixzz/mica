@@ -128,6 +128,58 @@ async def upload_document(
     return doc
 
 
+async def store_document_bytes(
+    db: AsyncSession,
+    *,
+    content: bytes,
+    filename: str,
+    content_type: str,
+    doc_category: str,
+    uploaded_by_id: UUID | None,
+) -> Document:
+    """Persist raw bytes as a deduplicated local Document row.
+
+    Used by background/integration flows (e.g. archiving Feishu bank payment
+    receipts and supplemental invoices) where there is no FastAPI UploadFile.
+    """
+    content_hash = hashlib.sha256(content).hexdigest()
+    existing = (
+        await db.execute(
+            select(Document).where(
+                Document.content_hash == content_hash,
+                Document.storage_backend == "local",
+                Document.deleted_at.is_(None),
+            )
+        )
+    ).scalar_one_or_none()
+    if existing:
+        return existing
+
+    safe_filename = filename or "attachment.bin"
+    key = _storage_key(content_hash, safe_filename)
+    dest = _uploads_dir() / key
+    dest.parent.mkdir(parents=True, exist_ok=True)
+
+    tmp = dest.with_suffix(dest.suffix + ".tmp")
+    async with aiofiles.open(tmp, "wb") as f:
+        await f.write(content)
+    _ = tmp.rename(dest)
+
+    doc = Document(
+        storage_key=key,
+        storage_backend="local",
+        original_filename=safe_filename,
+        content_type=content_type or "application/octet-stream",
+        file_size=len(content),
+        content_hash=content_hash,
+        doc_category=doc_category,
+        uploaded_by_id=uploaded_by_id,
+    )
+    db.add(doc)
+    await db.flush()
+    return doc
+
+
 async def read_document_bytes(doc: Document) -> bytes:
     path = _uploads_dir() / doc.storage_key
     async with aiofiles.open(path, "rb") as f:
