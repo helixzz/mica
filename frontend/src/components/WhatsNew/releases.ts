@@ -24,6 +24,17 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.75.1',
+    date: '2026-12-03',
+    items: [
+      {
+        kind: 'improvement',
+        zh: '「待付计划（合并提单）」与飞书付款审批详情里的合同/订单编号现在支持鼠标悬浮预览（展示标题、总额与已付进度、收货进度及供应商），点击编号或浮窗按钮可直接在新窗口打开详情页，不再打断多选状态。',
+        en: 'Contract and PO numbers in Unpaid Schedules and Feishu approval drawers now show a hover preview card (title, paid progress, receipt progress, supplier) with one-click new-tab links.',
+      },
+    ],
+  },
+  {
     version: '1.75.0',
     date: '2026-12-03',
     items: [
