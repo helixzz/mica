@@ -14,6 +14,9 @@ from app.models import (
     CostCenter,
     Invoice,
     Item,
+    POItem,
+    PRItem,
+    ProcurementCategory,
     PurchaseOrder,
     PurchaseRequisition,
     Supplier,
@@ -65,14 +68,22 @@ async def test_preview_returns_rich_summaries_and_enforces_scoping(seeded_db_ses
         payee_bank_account="1219888877776666",
         default_invoice_timing="postpaid",
     )
+    cat = ProcurementCategory(
+        id=new_uuid(),
+        code=f"CAT-{str(new_uuid())[:4]}",
+        label_zh="网络硬件",
+        label_en="Network Hardware",
+        sort_order=1,
+    )
     item = Item(
         id=new_uuid(),
         code=f"SKU-{str(new_uuid())[:6]}",
         name="400G 光模块",
         specification="OSFP DR4",
         uom="pcs",
+        category_id=cat.id,
     )
-    db.add_all([company, cc, supplier, item])
+    db.add_all([company, cc, supplier, cat, item])
     await db.flush()
 
     pr = PurchaseRequisition(
@@ -87,6 +98,20 @@ async def test_preview_returns_rich_summaries_and_enforces_scoping(seeded_db_ses
     )
     db.add(pr)
     await db.flush()
+    db.add(
+        PRItem(
+            id=new_uuid(),
+            pr_id=pr.id,
+            line_no=1,
+            item_id=item.id,
+            item_name="400G 光模块",
+            qty=Decimal("50"),
+            uom="pcs",
+            unit_price=Decimal("4800"),
+            amount=Decimal("240000"),
+        )
+    )
+    await db.flush()
 
     po = PurchaseOrder(
         id=new_uuid(),
@@ -100,6 +125,20 @@ async def test_preview_returns_rich_summaries_and_enforces_scoping(seeded_db_ses
         amount_paid=Decimal("120000"),
     )
     db.add(po)
+    await db.flush()
+    db.add(
+        POItem(
+            id=new_uuid(),
+            po_id=po.id,
+            line_no=1,
+            item_id=item.id,
+            item_name="400G 光模块",
+            qty=Decimal("50"),
+            uom="pcs",
+            unit_price=Decimal("4800"),
+            amount=Decimal("240000"),
+        )
+    )
     await db.flush()
 
     contract = Contract(
@@ -139,6 +178,8 @@ async def test_preview_returns_rich_summaries_and_enforces_scoping(seeded_db_ses
     pr_p = await get_entity_preview(db, admin, "pr", pr.id)
     assert pr_p["code"] == pr.pr_number
     assert pr_p["href"] == f"/purchase-requisitions/{pr.id}"
+    assert Decimal(pr_p["total_amount"]) == Decimal("240000")
+    assert pr_p["item_count"] == 1
 
     po_p = await get_entity_preview(db, admin, "po", po.id)
     assert po_p["code"] == po.po_number
@@ -163,6 +204,8 @@ async def test_preview_returns_rich_summaries_and_enforces_scoping(seeded_db_ses
     item_p = await get_entity_preview(db, admin, "item", item.id)
     assert item_p["code"] == item.code
     assert item_p["specification"] == "OSFP DR4"
+    assert item_p["category_name"] == "网络硬件"
+    assert Decimal(item_p["reference_price"]) == Decimal("4800")
 
     # Requester cannot preview other users' PO/Contract/RFQ/Invoice.
     with pytest.raises(HTTPException) as exc_po:

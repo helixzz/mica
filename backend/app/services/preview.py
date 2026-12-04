@@ -70,9 +70,9 @@ async def _preview_pr(db: AsyncSession, user: User, entity_id: UUID) -> dict[str
 
     est_total = sum(
         (
-            (it.qty * it.estimated_unit_price)
+            (it.amount if it.amount else (it.qty * it.unit_price))
             for it in (pr_full.items or [])
-            if it.estimated_unit_price is not None
+            if it.amount or it.unit_price is not None
         ),
         Decimal("0"),
     )
@@ -323,7 +323,7 @@ async def _preview_item(db: AsyncSession, user: User, entity_id: UUID) -> dict[s
         )
     ).scalar_one_or_none()
 
-    cat_name = item.procurement_category.name_zh if item.procurement_category else item.category
+    cat_name = item.procurement_category.label_zh if item.procurement_category else item.category
     return {
         "entity_type": "item",
         "id": str(item.id),
