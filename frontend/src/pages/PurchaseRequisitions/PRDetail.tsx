@@ -2,9 +2,11 @@ import {
   Button,
   Card,
   Descriptions,
+  Input,
   Modal,
   Popover,
   Progress,
+  Result,
   Select,
   Space,
   Table,
@@ -75,6 +77,9 @@ export function PRDetailPage() {
   const navigate = useNavigate()
   const { user } = useAuth()
   const [pr, setPr] = useState<PurchaseRequisition | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [decisionModal, setDecisionModal] = useState<'approve' | 'reject' | 'return' | null>(null)
+  const [decisionComment, setDecisionComment] = useState('')
   const [suppliers, setSuppliers] = useState<Supplier[]>([])
   const [busy, setBusy] = useState(false)
   const [activeTab, setActiveTab] = useState('details')
@@ -108,11 +113,13 @@ export function PRDetailPage() {
 
   const load = async () => {
     if (!id) return
+    setLoadError(null)
     try {
       const prData = await api.getPR(id)
       setPr(prData)
-    } catch {
+    } catch (e) {
       setPr(null)
+      setLoadError(extractError(e).detail || t('error.load_failed'))
     }
     try {
       const d = await api.getPRDownstream(id)
@@ -208,6 +215,18 @@ export function PRDetailPage() {
     }
   }, [pr, user])
 
+  if (loadError) {
+    return (
+      <Result
+        status="warning"
+        title={loadError}
+        extra={
+          <Button onClick={() => navigate('/purchase-requisitions')}>{t('button.back')}</Button>
+        }
+      />
+    )
+  }
+
   if (!pr) return <div>{t('message.loading')}</div>
 
   const isOwnerOrElevated = user?.id === pr.requester_id || user?.role === 'admin' || user?.role === 'procurement_mgr' || user?.role === 'it_buyer'
@@ -230,22 +249,29 @@ export function PRDetailPage() {
     !hasIncompleteItems
 
   const runDecision = (action: 'approve' | 'reject' | 'return') => {
-    Modal.confirm({
-      title: t(`message.confirm_${action}` as 'message.confirm_approve'),
-      onOk: async () => {
-        setBusy(true)
-        try {
-          await api.decidePR(pr.id, action)
-          void message.success(t(`message.${action}_success` as 'message.approve_success'))
-          load()
-        } catch (e) {
-          const err = extractError(e)
-          void message.error(err.detail || t('error.unexpected'))
-        } finally {
-          setBusy(false)
-        }
-      },
-    })
+    setDecisionComment('')
+    setDecisionModal(action)
+  }
+
+  const submitDecision = async () => {
+    if (!decisionModal) return
+    if ((decisionModal === 'reject' || decisionModal === 'return') && !decisionComment.trim()) {
+      void message.warning(t('approvals.comment_placeholder'))
+      return
+    }
+    setBusy(true)
+    try {
+      await api.decidePR(pr.id, decisionModal, decisionComment.trim() || undefined)
+      void message.success(t(`message.${decisionModal}_success` as 'message.approve_success'))
+      setDecisionModal(null)
+      setDecisionComment('')
+      load()
+    } catch (e) {
+      const err = extractError(e)
+      void message.error(err.detail || t('error.unexpected'))
+    } finally {
+      setBusy(false)
+    }
   }
 
   const runSubmit = () => {
@@ -594,19 +620,6 @@ export function PRDetailPage() {
                           align: 'right',
                           render: (v: string, r) => fmtAmountNode(v, r.currency),
                         },
-                        {
-                          title: '',
-                          key: 'action',
-                          width: 120,
-                          render: (_: unknown, r) => (
-                            <Button
-                              size="small"
-                              onClick={() => navigate(`/purchase-orders/${r.id}`)}
-                            >
-                              {t('pr.open_po')}
-                            </Button>
-                          ),
-                        },
                       ]}
                     />
                   </div>
@@ -835,6 +848,29 @@ export function PRDetailPage() {
           void load()
         }}
       />
+      <Modal
+        open={decisionModal !== null}
+        title={
+          decisionModal
+            ? t(`message.confirm_${decisionModal}` as 'message.confirm_approve')
+            : ''
+        }
+        onCancel={() => {
+          setDecisionModal(null)
+          setDecisionComment('')
+        }}
+        onOk={submitDecision}
+        confirmLoading={busy}
+        okButtonProps={{ danger: decisionModal === 'reject' }}
+        destroyOnHidden
+      >
+        <Input.TextArea
+          rows={3}
+          value={decisionComment}
+          onChange={(e) => setDecisionComment(e.target.value)}
+          placeholder={t('approvals.comment_placeholder')}
+        />
+      </Modal>
     </Space>
   )
 }

@@ -8,7 +8,6 @@ import {
   Modal,
   Space,
   Table,
-  Tag,
   Typography,
   message,
 } from 'antd'
@@ -17,18 +16,16 @@ import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router-dom'
 
-import { ResourcePreviewLink } from '@/components/ResourcePreview'
-
-import { api, type ApprovalTask } from '@/api'
-import { fmtAmount } from '@/utils/format'
+import { api, type ApprovalTask, type PurchaseRequisition } from '@/api'
 
 type ApprovalAction = 'approve' | 'reject' | 'return'
+import { ResourcePreviewLink } from '@/components/ResourcePreview'
+import { StatusTag } from '@/components/ui/StatusTag'
+import { fmtAmountNode, fmtDateNode, fmtQtyNode } from '@/utils/format'
 
-/** Hours the task has been waiting; shown so a deep-linked card does not hide urgency. */
 function waitingHours(assignedAt: string): number {
-  const assigned = new Date(assignedAt).getTime()
-  if (Number.isNaN(assigned)) return 0
-  return Math.max(0, (Date.now() - assigned) / 3_600_000)
+  const ms = Date.now() - new Date(assignedAt).getTime()
+  return Math.max(0, ms / 3600_000)
 }
 
 export function ApprovalsPage() {
@@ -36,16 +33,20 @@ export function ApprovalsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const [tasks, setTasks] = useState<ApprovalTask[]>([])
   const [loading, setLoading] = useState(false)
-  const [acting, setActing] = useState(false)
   const [comment, setComment] = useState('')
+  const [acting, setActing] = useState(false)
+  const [prDetail, setPrDetail] = useState<PurchaseRequisition | null>(null)
 
-  const deepLinkId = searchParams.get('task')
+  const deepLinkTaskId = searchParams.get('task')
+  const activeTask = deepLinkTaskId ? tasks.find((row) => row.id === deepLinkTaskId) ?? null : null
+  const deepLinkMissing = Boolean(deepLinkTaskId && !loading && !activeTask)
 
   const load = useCallback(() => {
     setLoading(true)
     api
       .myPendingApprovals()
       .then(setTasks)
+      .catch(() => setTasks([]))
       .finally(() => setLoading(false))
   }, [])
 
@@ -53,8 +54,24 @@ export function ApprovalsPage() {
     load()
   }, [load])
 
-  const activeTask = tasks.find((task) => task.id === deepLinkId) ?? null
-  const deepLinkMissing = Boolean(deepLinkId) && !loading && !activeTask
+  useEffect(() => {
+    if (!activeTask?.biz_id || typeof api.getPR !== 'function') {
+      setPrDetail(null)
+      return
+    }
+    let cancelled = false
+    api
+      .getPR(activeTask.biz_id)
+      .then((pr) => {
+        if (!cancelled) setPrDetail(pr)
+      })
+      .catch(() => {
+        if (!cancelled) setPrDetail(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [activeTask?.biz_id])
 
   const closeTask = () => {
     setComment('')
@@ -97,32 +114,34 @@ export function ApprovalsPage() {
       title: t('field.total_amount'),
       dataIndex: 'biz_amount',
       align: 'right',
-      render: (v: number | null) => (v != null ? fmtAmount(v, 'CNY') : '-'),
+      render: (v: number | null, r: ApprovalTask) =>
+        v != null ? fmtAmountNode(v, r.biz_currency || 'CNY') : '—',
     },
     {
       title: t('field.status'),
       dataIndex: 'status',
-      width: 100,
-      render: (s) => <Tag color="processing">{t(`status.${s}` as 'status.pending')}</Tag>,
+      width: 110,
+      render: (s) => <StatusTag status={s} variant="dot" />,
     },
-    { title: t('field.display_name'), dataIndex: 'stage_name' },
+    { title: t('approvals.stage'), dataIndex: 'stage_name' },
     {
       title: t('field.created_at'),
       dataIndex: 'assigned_at',
-      render: (v: string) => new Date(v).toLocaleString(),
+      render: (v: string) => fmtDateNode(v, true),
     },
     {
       title: '',
       key: 'actions',
-      width: 120,
+      width: 110,
       render: (_, r) => (
         <Button
           size="small"
-          type="primary"
-          onClick={() => setSearchParams((prev) => {
-            prev.set('task', r.id)
-            return prev
-          })}
+          onClick={() =>
+            setSearchParams((prev) => {
+              prev.set('task', r.id)
+              return prev
+            })
+          }
         >
           {t('approvals.review')}
         </Button>
@@ -165,9 +184,9 @@ export function ApprovalsPage() {
 
       <Modal
         open={Boolean(activeTask)}
+        width={680}
         title={t('approvals.task_detail')}
         onCancel={closeTask}
-        destroyOnHidden
         footer={
           <Space>
             <Button onClick={closeTask} disabled={acting}>
@@ -192,22 +211,64 @@ export function ApprovalsPage() {
                 <ResourcePreviewLink
                   type="pr"
                   id={activeTask.biz_id}
-                  label={activeTask.biz_number || '-'}
+                  label={activeTask.biz_number || '—'}
+                  placement="bottomLeft"
                 />
               </Descriptions.Item>
               <Descriptions.Item label={t('field.total_amount')}>
-                {activeTask.biz_amount != null ? fmtAmount(activeTask.biz_amount, 'CNY') : '-'}
+                {activeTask.biz_amount != null
+                  ? fmtAmountNode(activeTask.biz_amount, activeTask.biz_currency || 'CNY')
+                  : '—'}
               </Descriptions.Item>
               <Descriptions.Item label={t('field.title')} span={2}>
-                {activeTask.biz_title || '-'}
+                {activeTask.biz_title || '—'}
               </Descriptions.Item>
               <Descriptions.Item label={t('field.requester')}>
-                {activeTask.submitter_name || '-'}
+                {activeTask.submitter_name || '—'}
               </Descriptions.Item>
-              <Descriptions.Item label={t('field.display_name')}>
+              <Descriptions.Item label={t('approvals.stage')}>
                 {activeTask.stage_name}
               </Descriptions.Item>
+              {prDetail?.business_reason && (
+                <Descriptions.Item label={t('field.business_reason')} span={2}>
+                  <Typography.Paragraph style={{ margin: 0, whiteSpace: 'pre-wrap' }}>
+                    {prDetail.business_reason}
+                  </Typography.Paragraph>
+                </Descriptions.Item>
+              )}
             </Descriptions>
+
+            {prDetail && prDetail.items && prDetail.items.length > 0 && (
+              <Table
+                size="small"
+                rowKey="id"
+                pagination={false}
+                dataSource={prDetail.items}
+                scroll={{ y: 180 }}
+                columns={[
+                  { title: t('field.item_name'), dataIndex: 'item_name', ellipsis: true },
+                  {
+                    title: t('field.qty'),
+                    dataIndex: 'qty',
+                    width: 80,
+                    align: 'right',
+                    render: (v: string, r) => (
+                      <span>
+                        {fmtQtyNode(v)} {r.uom}
+                      </span>
+                    ),
+                  },
+                  {
+                    title: t('field.amount'),
+                    dataIndex: 'amount',
+                    width: 120,
+                    align: 'right',
+                    render: (v: string) => fmtAmountNode(v, prDetail.currency || 'CNY'),
+                  },
+                ]}
+              />
+            )}
+
             <Typography.Text type="secondary">
               {t('approvals.waiting_hours', {
                 hours: waitingHours(activeTask.assigned_at).toFixed(1),

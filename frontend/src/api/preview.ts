@@ -58,12 +58,24 @@ export interface ResourcePreview {
 }
 
 const CACHE_TTL_MS = 60_000
+const FAILURE_COOLDOWN_MS = 15_000
 const cache = new Map<string, { expiresAt: number; data: ResourcePreview }>()
+const failedAt = new Map<string, number>()
 const inflight = new Map<string, Promise<ResourcePreview>>()
 
 export function clearPreviewCache() {
   cache.clear()
+  failedAt.clear()
   inflight.clear()
+}
+
+export function getCachedResourcePreview(
+  type: PreviewEntityType,
+  id: string,
+): ResourcePreview | null {
+  const hit = cache.get(`${type}:${id}`)
+  if (hit && hit.expiresAt > Date.now()) return hit.data
+  return null
 }
 
 export function defaultEntityHref(type: PreviewEntityType, id: string): string {
@@ -88,12 +100,22 @@ export function defaultEntityHref(type: PreviewEntityType, id: string): string {
 export async function fetchResourcePreview(
   type: PreviewEntityType,
   id: string,
+  options?: { force?: boolean },
 ): Promise<ResourcePreview> {
   const key = `${type}:${id}`
   const now = Date.now()
-  const hit = cache.get(key)
-  if (hit && hit.expiresAt > now) {
-    return hit.data
+
+  if (!options?.force) {
+    const hit = cache.get(key)
+    if (hit && hit.expiresAt > now) {
+      return hit.data
+    }
+    const lastFail = failedAt.get(key)
+    if (lastFail && now - lastFail < FAILURE_COOLDOWN_MS) {
+      return Promise.reject(new Error('preview_cooldown'))
+    }
+  } else {
+    failedAt.delete(key)
   }
 
   const pending = inflight.get(key)
@@ -105,7 +127,12 @@ export async function fetchResourcePreview(
     .then(({ client }) => client.get<ResourcePreview>(`/preview/${type}/${id}`))
     .then((r) => {
       cache.set(key, { expiresAt: Date.now() + CACHE_TTL_MS, data: r.data })
+      failedAt.delete(key)
       return r.data
+    })
+    .catch((err) => {
+      failedAt.set(key, Date.now())
+      throw err
     })
     .finally(() => {
       inflight.delete(key)

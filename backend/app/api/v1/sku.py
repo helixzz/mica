@@ -57,6 +57,8 @@ class AnomalyOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
     item_id: UUID
+    item_code: str | None = None
+    item_name: str | None = None
     price_record_id: UUID | None
     baseline_avg_price: Decimal
     observed_price: Decimal
@@ -133,8 +135,25 @@ async def list_anomalies(
     db: Annotated[AsyncSession, Depends(get_db)],
     status: str | None = None,
 ):
+    from sqlalchemy import select
+
+    from app.models import Item
+
     rows = await sku_svc.list_anomalies(db, status)
-    return [AnomalyOut.model_validate(a) for a in rows]
+    item_ids = {a.item_id for a in rows if a.item_id is not None}
+    item_map: dict[UUID, tuple[str, str]] = {}
+    if item_ids:
+        item_rows = (
+            await db.execute(select(Item.id, Item.code, Item.name).where(Item.id.in_(item_ids)))
+        ).all()
+        item_map = {r[0]: (r[1], r[2]) for r in item_rows}
+    out: list[AnomalyOut] = []
+    for a in rows:
+        item = AnomalyOut.model_validate(a)
+        if a.item_id in item_map:
+            item.item_code, item.item_name = item_map[a.item_id]
+        out.append(item)
+    return out
 
 
 @router.post("/sku/anomalies/{anomaly_id}/acknowledge", response_model=AnomalyOut, tags=["sku"])

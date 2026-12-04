@@ -12,13 +12,11 @@ import {
   Drawer,
   Space,
   Table,
-  Tag,
   Timeline,
   Typography,
   message,
 } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
-import dayjs from 'dayjs'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -28,10 +26,14 @@ import {
   type FeishuPaymentApproval,
   type FeishuPaymentApprovalItemOut,
 } from '@/api/feishuPayment'
+import {
+  ResourcePreviewLink,
+  buildInitialEntityPreview,
+} from '@/components/ResourcePreview'
 import { MonoId } from '@/components/ui/Mono'
-import { fmtAmountNode } from '@/utils/format'
+import { StatusTag, type SemanticState } from '@/components/ui/StatusTag'
+import { fmtAmountNode, fmtDateNode } from '@/utils/format'
 
-import { EntityPreviewLink } from './EntityPreviewLink'
 import { FeishuApprovalStageTag } from './FeishuApprovalStageTag'
 
 export interface FeishuApprovalDetailDrawerProps {
@@ -39,6 +41,25 @@ export interface FeishuApprovalDetailDrawerProps {
   open: boolean
   onClose: () => void
   onUpdated?: (approval: FeishuPaymentApproval) => void
+}
+
+const TIMELINE_TYPE_STATE: Record<string, SemanticState> = {
+  START: 'info',
+  PASS: 'success',
+  REJECT: 'error',
+  CANCEL: 'neutral',
+  CC: 'info',
+  TRANSFER: 'progress',
+  ROLLBACK_SELECTED: 'warning',
+}
+
+const TIMELINE_DOT_COLOR: Record<SemanticState, string> = {
+  info: 'var(--color-state-info-500)',
+  progress: 'var(--color-state-progress-500)',
+  success: 'var(--color-state-success-500)',
+  warning: 'var(--color-state-warning-500)',
+  error: 'var(--color-state-error-500)',
+  neutral: 'var(--color-state-neutral-500)',
 }
 
 export function FeishuApprovalDetailDrawer({
@@ -64,10 +85,30 @@ export function FeishuApprovalDetailDrawer({
     }
   }
 
+  const handleOpenDoc = async (documentId: string) => {
+    try {
+      await feishuPaymentApi.openDocument(documentId)
+    } catch (e) {
+      void message.error(extractError(e).detail)
+    }
+  }
+
   const itemColumns: ColumnsType<FeishuPaymentApprovalItemOut> = [
     {
       title: t('feishu.payment.col_contract_or_po'),
-      render: (_, r) => <EntityPreviewLink entity={r} currency={r.currency} />,
+      render: (_, r) => {
+        const preview = buildInitialEntityPreview(r, r.currency)
+        if (!preview) return <Typography.Text type="secondary">—</Typography.Text>
+        return (
+          <ResourcePreviewLink
+            type={preview.type}
+            id={preview.id}
+            label={preview.label}
+            initialData={preview.initialData}
+            placement="bottomLeft"
+          />
+        )
+      },
     },
     {
       title: t('feishu.payment.project_name'),
@@ -85,13 +126,11 @@ export function FeishuApprovalDetailDrawer({
     },
   ]
 
-  const fmtDt = (iso?: string | null) => (iso ? dayjs(iso).format('YYYY-MM-DD HH:mm') : '—')
-
   return (
     <Drawer
       open={open}
       onClose={onClose}
-      width={680}
+      width={720}
       title={t('feishu.payment.detail_drawer_title')}
       extra={
         approval && (
@@ -103,41 +142,70 @@ export function FeishuApprovalDetailDrawer({
     >
       {approval && (
         <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+          {/* Summary anchor strip */}
+          <div
+            style={{
+              background: 'var(--color-bg-subtle)',
+              border: '1px solid var(--color-border-hairline)',
+              borderRadius: 'var(--radius-md)',
+              padding: '12px 16px',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 12,
+              flexWrap: 'wrap',
+            }}
+          >
+            <Space direction="vertical" size={4}>
+              <Space size={8} wrap>
+                <MonoId>{approval.serial_number || approval.instance_code}</MonoId>
+                <FeishuApprovalStageTag stage={approval.business_stage} />
+                <StatusTag state="neutral">
+                  {t(`feishu.payment.source_${approval.source}` as 'feishu.payment.source_mica')}
+                </StatusTag>
+              </Space>
+              {approval.current_node_name && (
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  {t('feishu.payment.current_node')}: {approval.current_node_name}
+                </Typography.Text>
+              )}
+            </Space>
+            <Space direction="vertical" size={2} align="end">
+              {Object.entries(approval.totals_by_currency).map(([cur, amt]) => (
+                <Typography.Text key={cur} strong style={{ fontSize: 16 }}>
+                  {fmtAmountNode(amt, cur)}
+                </Typography.Text>
+              ))}
+            </Space>
+          </div>
+
+          {approval.business_stage === 'paid_pending_invoice' && (
+            <Alert
+              type="warning"
+              showIcon
+              message={t('feishu.payment.pending_invoice_banner')}
+            />
+          )}
+
           {approval.sync_error && (
             <Alert type="warning" showIcon message={approval.sync_error} />
           )}
 
           <Descriptions column={2} size="small" bordered>
-            <Descriptions.Item label={t('feishu.payment.serial_number')}>
-              {approval.serial_number ? (
-                <MonoId>{approval.serial_number}</MonoId>
-              ) : (
-                <MonoId>{approval.instance_code}</MonoId>
-              )}
-            </Descriptions.Item>
-            <Descriptions.Item label={t('field.status')}>
-              <Space size={4}>
-                <FeishuApprovalStageTag stage={approval.business_stage} />
-                <Tag>{t(`feishu.payment.source_${approval.source}` as 'feishu.payment.source_mica')}</Tag>
-              </Space>
-            </Descriptions.Item>
-            <Descriptions.Item label={t('feishu.payment.current_node')}>
-              {approval.current_node_name || '—'}
-            </Descriptions.Item>
             <Descriptions.Item label={t('feishu.payment.initiator')}>
               {approval.initiator_name || '—'}
             </Descriptions.Item>
+            <Descriptions.Item label={t('feishu.payment.deadline')}>
+              {approval.payment_deadline ? fmtDateNode(approval.payment_deadline) : '—'}
+            </Descriptions.Item>
             <Descriptions.Item label={t('feishu.payment.paid_at')}>
-              {fmtDt(approval.paid_at)}
+              {approval.paid_at ? fmtDateNode(approval.paid_at, true) : '—'}
             </Descriptions.Item>
             <Descriptions.Item label={t('feishu.payment.completed_at')}>
-              {fmtDt(approval.completed_at)}
+              {approval.completed_at ? fmtDateNode(approval.completed_at, true) : '—'}
             </Descriptions.Item>
-            <Descriptions.Item label={t('feishu.payment.deadline')}>
-              {approval.payment_deadline || '—'}
-            </Descriptions.Item>
-            <Descriptions.Item label={t('feishu.payment.last_synced_at')}>
-              {fmtDt(approval.last_synced_at)}
+            <Descriptions.Item label={t('feishu.payment.last_synced_at')} span={2}>
+              {approval.last_synced_at ? fmtDateNode(approval.last_synced_at, true) : '—'}
             </Descriptions.Item>
             <Descriptions.Item label={t('feishu.payment.reason')} span={2}>
               <Typography.Paragraph style={{ margin: 0, whiteSpace: 'pre-wrap' }}>
@@ -176,7 +244,7 @@ export function FeishuApprovalDetailDrawer({
                     key={doc.document_id}
                     size="small"
                     icon={<DownloadOutlined />}
-                    onClick={() => void feishuPaymentApi.openDocument(doc.document_id)}
+                    onClick={() => void handleOpenDoc(doc.document_id)}
                   >
                     {doc.filename}
                   </Button>
@@ -201,7 +269,7 @@ export function FeishuApprovalDetailDrawer({
                     key={doc.document_id}
                     size="small"
                     icon={<DownloadOutlined />}
-                    onClick={() => void feishuPaymentApi.openDocument(doc.document_id)}
+                    onClick={() => void handleOpenDoc(doc.document_id)}
                   >
                     {doc.filename}
                   </Button>
@@ -213,40 +281,51 @@ export function FeishuApprovalDetailDrawer({
           {approval.timeline.length > 0 && (
             <Card size="small" title={t('feishu.payment.timeline_section')}>
               <Timeline
-                items={approval.timeline.map((entry, idx) => ({
-                  key: `${entry.time || idx}-${idx}`,
-                  color:
-                    entry.type === 'REJECT' || entry.type === 'CANCEL'
-                      ? 'red'
-                      : entry.type === 'PASS'
-                        ? 'green'
-                        : 'blue',
-                  children: (
-                    <div>
-                      <Space size={6} wrap>
-                        <Tag>{entry.type}</Tag>
-                        <Typography.Text strong>{entry.user || '—'}</Typography.Text>
-                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                          {fmtDt(entry.time)}
-                        </Typography.Text>
-                      </Space>
-                      {entry.comment && (
-                        <Typography.Paragraph style={{ margin: '2px 0 0', fontSize: 12 }}>
-                          {entry.comment}
-                        </Typography.Paragraph>
-                      )}
-                      {entry.files.length > 0 && (
-                        <div style={{ marginTop: 4 }}>
-                          {entry.files.map((f, fIdx) => (
-                            <Tag key={fIdx} icon={<PaperClipOutlined />}>
-                              {f.title}
-                            </Tag>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  ),
-                }))}
+                items={approval.timeline.map((entry, idx) => {
+                  const st = TIMELINE_TYPE_STATE[entry.type] || 'neutral'
+                  return {
+                    key: `${entry.time || idx}-${idx}`,
+                    color: TIMELINE_DOT_COLOR[st],
+                    children: (
+                      <div>
+                        <Space size={8} wrap>
+                          <StatusTag state={st}>
+                            {t(
+                              `feishu.payment.timeline_type.${entry.type}` as 'feishu.payment.timeline_type.PASS',
+                              entry.type,
+                            )}
+                          </StatusTag>
+                          <Typography.Text strong>{entry.user || '—'}</Typography.Text>
+                          {entry.time && (
+                            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                              {fmtDateNode(entry.time, true)}
+                            </Typography.Text>
+                          )}
+                        </Space>
+                        {entry.comment && (
+                          <Typography.Paragraph style={{ margin: '2px 0 0', fontSize: 12 }}>
+                            {entry.comment}
+                          </Typography.Paragraph>
+                        )}
+                        {entry.files.length > 0 && (
+                          <div style={{ marginTop: 4 }}>
+                            <Space size={6} wrap>
+                              {entry.files.map((f, fIdx) => (
+                                <Typography.Text
+                                  key={fIdx}
+                                  type="secondary"
+                                  style={{ fontSize: 12 }}
+                                >
+                                  <PaperClipOutlined /> {f.title}
+                                </Typography.Text>
+                              ))}
+                            </Space>
+                          </div>
+                        )}
+                      </div>
+                    ),
+                  }
+                })}
               />
             </Card>
           )}

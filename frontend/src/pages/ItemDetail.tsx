@@ -68,7 +68,7 @@ export default function ItemDetailPage() {
     <Space direction="vertical" size="large" style={{ width: '100%' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between' }}>
         <Typography.Title level={3} style={{ margin: 0 }}>{item.name}</Typography.Title>
-        <Button onClick={() => navigate('/sku')}>{t('supplier.back_to_sku')}</Button>
+        <Button onClick={() => navigate('/items')}>{t('button.back')}</Button>
       </div>
       <Card>
         <Descriptions bordered size="small" column={2}>
@@ -94,7 +94,7 @@ export default function ItemDetailPage() {
           ) : (
             <Space size="large" wrap>
               <Statistic
-                title={t('forecast.trend_up')}
+                title={t('forecast.title')}
                 value={trendConfig[forecast.trend].label}
                 prefix={
                   <span style={{ color: trendConfig[forecast.trend].color }}>

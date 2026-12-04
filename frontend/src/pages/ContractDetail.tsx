@@ -21,6 +21,7 @@ import {
   Dropdown,
   Empty,
   Modal,
+  Result,
   Row,
   Space,
   Table,
@@ -48,6 +49,7 @@ import { DeliveryPlanModal } from '@/components/DeliveryPlanModal'
 import { DocumentPreview } from '@/components/DocumentPreview'
 import { PaymentScheduleTab } from '@/components/PaymentScheduleTab'
 import { ResourcePreviewLink } from '@/components/ResourcePreview'
+import { StatusTag } from '@/components/ui/StatusTag'
 import { ShipmentActions } from '@/components/ShipmentActions'
 import { ActivityTimeline } from '@/components/ActivityTimeline'
 import { fmtAmount, fmtAmountNode } from '@/utils/format'
@@ -59,6 +61,7 @@ export function ContractDetailPage() {
   const navigate = useNavigate()
   const user = useAuth((s) => s.user)
   const [contract, setContract] = useState<Contract | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [attachments, setAttachments] = useState<ContractAttachment[]>([])
   const [uploading, setUploading] = useState(false)
   const [versions, setVersions] = useState<ContractVersion[]>([])
@@ -138,11 +141,13 @@ export function ContractDetailPage() {
 
   const load = useCallback(async () => {
     if (!id) return
+    setLoadError(null)
     try {
       const fetched = await api.getContract(id)
       setContract(fetched)
-    } catch {
+    } catch (e) {
       setContract(null)
+      setLoadError(extractError(e).detail || t('error.load_failed'))
     }
     try {
       const att = await api.listContractAttachments(id)
@@ -276,6 +281,16 @@ export function ContractDetailPage() {
     })
   }
 
+  if (loadError) {
+    return (
+      <Result
+        status="warning"
+        title={loadError}
+        extra={<Button onClick={() => navigate('/contracts')}>{t('button.back')}</Button>}
+      />
+    )
+  }
+
   if (!contract) return <div>{t('message.loading')}</div>
 
   const tabItems: { key: string; label: React.ReactNode; children: React.ReactNode }[] = [
@@ -313,28 +328,13 @@ export function ContractDetailPage() {
                   {
                     title: t('field.po_status'),
                     dataIndex: 'status',
-                    render: (value: string) => (
-                      <Tag>{t(`status.${value}` as 'status.confirmed')}</Tag>
-                    ),
+                    render: (value: string) => <StatusTag status={value} variant="dot" />,
                   },
                   {
                     title: t('field.total_amount'),
                     align: 'right',
                     render: (_: unknown, row: NonNullable<Contract['linked_pos']>[number]) =>
-                      fmtAmount(row.total_amount, row.currency),
-                  },
-                  {
-                    title: t('common.actions'),
-                    width: 120,
-                    render: (_: unknown, row: NonNullable<Contract['linked_pos']>[number]) => (
-                      <Button
-                        size="small"
-                        icon={<EyeOutlined />}
-                        onClick={() => navigate(`/purchase-orders/${row.id}`)}
-                      >
-                        {t('contract.view_po')}
-                      </Button>
-                    ),
+                      fmtAmountNode(row.total_amount, row.currency),
                   },
                 ]}
               />
@@ -399,58 +399,60 @@ export function ContractDetailPage() {
                           </Tag>
                           <Tag>{a.role}</Tag>
                         </Space>
-                        <Space style={{ width: '100%' }}>
+                        <Space wrap size={6} style={{ width: '100%' }}>
                           <Button
                             size="small"
                             icon={<EyeOutlined />}
                             onClick={() => openPreview(a.document_id, a.original_filename)}
-                            block
                           >
                             {t('common.preview')}
                           </Button>
                           <Button
                             size="small"
-                            icon={<RobotOutlined />}
-                            onClick={() => handleExtractContract(a.document_id)}
-                            loading={extractingId === a.document_id}
-                            block
-                          >
-                            {t('contract.extract_create')}
-                          </Button>
-                          <Button
-                            size="small"
                             icon={<DownloadOutlined />}
                             onClick={() => download(a.document_id, a.original_filename)}
-                            block
                           >
                             {t('common.download')}
                           </Button>
-                          <Button
-                            size="small"
-                            danger
-                            icon={<DeleteOutlined />}
-                            onClick={() => {
-                              Modal.confirm({
-                                title: t('contract.confirm_delete_doc_title'),
-                                content: t('contract.confirm_delete_doc_body', { name: a.original_filename }),
-                                okText: t('button.delete'),
-                                okType: 'danger',
-                                cancelText: t('button.cancel'),
-                                onOk: async () => {
-                                  try {
-                                    await api.deleteContractDocument(id!, a.document_id)
-                                    void message.success(t('common.deleted'))
-                                    load()
-                                  } catch (e) {
-                                    void message.error(extractError(e).detail)
-                                  }
-                                },
-                              })
-                            }}
-                            block
-                          >
-                            {t('button.delete')}
-                          </Button>
+                          {canWrite && (
+                            <Button
+                              size="small"
+                              icon={<RobotOutlined />}
+                              onClick={() => handleExtractContract(a.document_id)}
+                              loading={extractingId === a.document_id}
+                            >
+                              {t('contract.extract_create')}
+                            </Button>
+                          )}
+                          {canWrite && (
+                            <Button
+                              size="small"
+                              danger
+                              icon={<DeleteOutlined />}
+                              onClick={() => {
+                                Modal.confirm({
+                                  title: t('contract.confirm_delete_doc_title'),
+                                  content: t('contract.confirm_delete_doc_body', {
+                                    name: a.original_filename,
+                                  }),
+                                  okText: t('button.delete'),
+                                  okType: 'danger',
+                                  cancelText: t('button.cancel'),
+                                  onOk: async () => {
+                                    try {
+                                      await api.deleteContractDocument(id!, a.document_id)
+                                      void message.success(t('common.deleted'))
+                                      load()
+                                    } catch (e) {
+                                      void message.error(extractError(e).detail)
+                                    }
+                                  },
+                                })
+                              }}
+                            >
+                              {t('button.delete')}
+                            </Button>
+                          )}
                         </Space>
                       </Space>
                     </Card>
@@ -471,11 +473,13 @@ export function ContractDetailPage() {
       label: t('delivery_plan.title'),
       children: (
         <Card>
-          <div style={{ marginBottom: 12, textAlign: 'right' }}>
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => setDeliveryPlanOpen(true)}>
-              {t('delivery_plan.new_plan')}
-            </Button>
-          </div>
+          {canWrite && (
+            <div style={{ marginBottom: 12, textAlign: 'right' }}>
+              <Button type="primary" icon={<PlusOutlined />} onClick={() => setDeliveryPlanOpen(true)}>
+                {t('delivery_plan.new_plan')}
+              </Button>
+            </div>
+          )}
           <Table
             rowKey="id"
             dataSource={deliveryPlans}

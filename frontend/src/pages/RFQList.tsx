@@ -65,7 +65,9 @@ export default function RFQListPage() {
           {
             title: t('rfq.number'),
             dataIndex: 'rfq_number',
-            render: (v: string, r: any) => <ResourcePreviewLink type="rfq" id={r.id} label={v} />,
+            render: (v: string, r: any) => (
+              <ResourcePreviewLink type="rfq" variant="primary" id={r.id} label={v} />
+            ),
           },
           { title: t('field.title'), dataIndex: 'title' },
           { title: t('field.status'), dataIndex: 'status', render: (v: string) => <span className={statusStateClass[v] ?? 'tag-state tag-state--neutral'}>{v}</span> },

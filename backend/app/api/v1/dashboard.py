@@ -407,7 +407,9 @@ class AnalyticsOut(BaseModel):
 
 
 class InvoiceMatchSummaryOut(BaseModel):
+    po_id: str
     po_number: str
+    currency: str = "CNY"
     total_amount: float
     amount_invoiced: float
     qty_ordered: float
@@ -425,7 +427,9 @@ async def invoice_match_summary(
 
     stmt = (
         select(
+            PurchaseOrder.id,
             PurchaseOrder.po_number,
+            PurchaseOrder.currency,
             PurchaseOrder.total_amount,
             PurchaseOrder.amount_invoiced,
             func.coalesce(func.sum(POItem.qty), 0).label("qty_ordered"),
@@ -447,6 +451,7 @@ async def invoice_match_summary(
         .group_by(
             PurchaseOrder.id,
             PurchaseOrder.po_number,
+            PurchaseOrder.currency,
             PurchaseOrder.total_amount,
             PurchaseOrder.amount_invoiced,
             PurchaseOrder.created_at,
@@ -473,7 +478,9 @@ async def invoice_match_summary(
 
         results.append(
             InvoiceMatchSummaryOut(
+                po_id=str(row.id),
                 po_number=row.po_number,
+                currency=row.currency or "CNY",
                 total_amount=float(row.total_amount),
                 amount_invoiced=float(row.amount_invoiced),
                 qty_ordered=qty_ordered,
@@ -487,8 +494,11 @@ async def invoice_match_summary(
 
 class PaymentCalendarItemOut(BaseModel):
     id: str
+    po_id: str | None = None
     po_number: str | None
+    contract_id: str | None = None
     contract_number: str | None
+    currency: str = "CNY"
     installment_no: int
     amount: float
     due_date: date
@@ -509,8 +519,11 @@ async def payment_calendar(
     stmt = (
         select(
             PaymentSchedule.id,
+            PaymentSchedule.po_id,
             PurchaseOrder.po_number,
+            PaymentSchedule.contract_id,
             Contract.contract_number,
+            func.coalesce(Contract.currency, PurchaseOrder.currency, "CNY").label("currency"),
             PaymentSchedule.installment_no,
             PaymentSchedule.planned_amount,
             PaymentSchedule.planned_date,
@@ -547,8 +560,11 @@ async def payment_calendar(
         results.append(
             PaymentCalendarItemOut(
                 id=str(row.id),
+                po_id=str(row.po_id) if row.po_id else None,
                 po_number=row.po_number,
+                contract_id=str(row.contract_id) if row.contract_id else None,
                 contract_number=row.contract_number,
+                currency=str(row.currency or "CNY"),
                 installment_no=row.installment_no,
                 amount=float(row.planned_amount),
                 due_date=row.planned_date,

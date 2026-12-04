@@ -149,7 +149,7 @@ export function ContractsPage() {
     {
       title: t('field.contract_number'),
       dataIndex: 'contract_number',
-      render: (v, r) => <ResourcePreviewLink type="contract" id={r.id} label={v} />,
+      render: (v, r) => <ResourcePreviewLink type="contract" variant="primary" id={r.id} label={v} />,
     },
     { title: t('field.title'), dataIndex: 'title' },
     {

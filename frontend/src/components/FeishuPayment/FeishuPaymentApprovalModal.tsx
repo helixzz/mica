@@ -1,4 +1,6 @@
 import {
+  ExclamationCircleOutlined,
+  ExportOutlined,
   FileExcelOutlined,
   FileTextOutlined,
   PaperClipOutlined,
@@ -10,6 +12,7 @@ import {
   Card,
   Checkbox,
   Col,
+  Collapse,
   DatePicker,
   Divider,
   Input,
@@ -27,7 +30,7 @@ import {
   message,
 } from 'antd'
 import dayjs from 'dayjs'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { api } from '@/api'
@@ -40,6 +43,8 @@ import {
   type FeishuPaymentApproval,
 } from '@/api/feishuPayment'
 import { MonoId } from '@/components/ui/Mono'
+import { StatusTag } from '@/components/ui/StatusTag'
+import { fmtAmountNode } from '@/utils/format'
 
 interface EditableRow extends FeishuDraftItem {
   selected_contract_doc_ids: string[]
@@ -57,6 +62,20 @@ export interface FeishuPaymentApprovalModalProps {
   onSubmitted: (approval: FeishuPaymentApproval) => void
 }
 
+function getBlockingWarnings(row: EditableRow, supportedCurrencies: string[]): string[] {
+  const blockers: string[] = []
+  if (row.active_approval_id || row.warnings.some((w) => w.startsWith('active_approval:'))) {
+    blockers.push('active_approval')
+  }
+  if (row.warnings.includes('already_paid')) {
+    blockers.push('already_paid')
+  }
+  if (!supportedCurrencies.includes(row.currency)) {
+    blockers.push('unsupported_currency')
+  }
+  return blockers
+}
+
 export function FeishuPaymentApprovalModal({
   open,
   scheduleIds,
@@ -71,12 +90,15 @@ export function FeishuPaymentApprovalModal({
   const [deadline, setDeadline] = useState<dayjs.Dayjs>(dayjs())
   const [nodeApprovers, setNodeApprovers] = useState<Record<string, string[]>>({})
   const [rows, setRows] = useState<EditableRow[]>([])
+  const [expandedKeys, setExpandedKeys] = useState<string[]>([])
+  const [rowErrors, setRowErrors] = useState<Record<string, string>>({})
   const [uploadingKey, setUploadingKey] = useState<string | null>(null)
 
   useEffect(() => {
     if (!open || scheduleIds.length === 0) return
     let cancelled = false
     setLoading(true)
+    setRowErrors({})
     feishuPaymentApi
       .prepareDraft(scheduleIds)
       .then((draft) => {
@@ -85,17 +107,32 @@ export function FeishuPaymentApprovalModal({
         setReason(draft.reason)
         setDeadline(draft.payment_deadline ? dayjs(draft.payment_deadline) : dayjs())
         setNodeApprovers(draft.metadata.default_approvers || {})
-        setRows(
-          draft.items.map((it) => ({
-            ...it,
-            selected_contract_doc_ids: [...it.default_contract_document_ids],
-            selected_invoice_id: it.default_invoice_id || null,
-            selected_invoice_doc_ids: [...it.default_invoice_document_ids],
-            other_docs: [],
-            custom_payment_form_doc: null,
-            sync_attachments_to_contract: true,
-          })),
-        )
+        const editableRows: EditableRow[] = draft.items.map((it) => ({
+          ...it,
+          selected_contract_doc_ids: [...it.default_contract_document_ids],
+          selected_invoice_id: it.default_invoice_id || null,
+          selected_invoice_doc_ids: [...it.default_invoice_document_ids],
+          other_docs: [],
+          custom_payment_form_doc: null,
+          sync_attachments_to_contract: true,
+        }))
+        setRows(editableRows)
+        // Expand single row, or first row + any row with warnings/missing required fields.
+        if (editableRows.length === 1) {
+          setExpandedKeys([editableRows[0].schedule_id])
+        } else {
+          const initialOpen = editableRows
+            .filter(
+              (r, idx) =>
+                idx === 0 ||
+                r.warnings.length > 0 ||
+                !r.entity_supported ||
+                r.selected_contract_doc_ids.length === 0 ||
+                !r.payee_bank_account,
+            )
+            .map((r) => r.schedule_id)
+          setExpandedKeys(initialOpen)
+        }
       })
       .catch((e) => {
         if (!cancelled) {
@@ -112,8 +149,35 @@ export function FeishuPaymentApprovalModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, scheduleIds.join(',')])
 
+  const supportedCurrencies = useMemo(
+    () => metadata?.currencies || ['CNY', 'USD', 'HKD'],
+    [metadata],
+  )
+
+  const totalsByCurrency = useMemo(() => {
+    const map: Record<string, number> = {}
+    for (const r of rows) {
+      const cur = r.currency || 'CNY'
+      map[cur] = (map[cur] || 0) + (Number(r.amount) || 0)
+    }
+    return map
+  }, [rows])
+
+  const hasAnyBlocker = useMemo(
+    () => rows.some((r) => getBlockingWarnings(r, supportedCurrencies).length > 0),
+    [rows, supportedCurrencies],
+  )
+
   const updateRow = (index: number, patch: Partial<EditableRow>) => {
     setRows((prev) => prev.map((r, i) => (i === index ? { ...r, ...patch } : r)))
+    const sid = rows[index]?.schedule_id
+    if (sid && rowErrors[sid]) {
+      setRowErrors((prev) => {
+        const next = { ...prev }
+        delete next[sid]
+        return next
+      })
+    }
   }
 
   const handleUpload = async (
@@ -152,7 +216,6 @@ export function FeishuPaymentApprovalModal({
             return {
               ...r,
               has_invoice: true,
-              other_docs: r.other_docs,
               selected_invoice_doc_ids: Array.from(
                 new Set([...r.selected_invoice_doc_ids, brief.document_id]),
               ),
@@ -196,24 +259,44 @@ export function FeishuPaymentApprovalModal({
         return
       }
     }
+
+    const errors: Record<string, string> = {}
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i]
-      if (!r.contract_entity) {
-        void message.warning(t('feishu.payment.validation_entity_required', { index: i + 1 }))
-        return
+      const blockers = getBlockingWarnings(r, supportedCurrencies)
+      if (blockers.includes('unsupported_currency')) {
+        errors[r.schedule_id] = t('feishu.payment.warning_unsupported_currency', {
+          currency: r.currency,
+        })
+      } else if (blockers.includes('active_approval')) {
+        errors[r.schedule_id] = t('feishu.payment.warning_active_approval')
+      } else if (blockers.includes('already_paid')) {
+        errors[r.schedule_id] = t('feishu.payment.warning_already_paid')
+      } else if (!r.contract_entity) {
+        errors[r.schedule_id] = t('feishu.payment.validation_entity_required', { index: i + 1 })
+      } else if (!r.payee_name.trim() || !r.payee_bank.trim() || !r.payee_bank_account.trim()) {
+        errors[r.schedule_id] = t('feishu.payment.validation_bank_required', { index: i + 1 })
+      } else if (!r.auto_generate_payment_form && !r.custom_payment_form_doc) {
+        errors[r.schedule_id] = t('feishu.payment.validation_payment_form_required', {
+          index: i + 1,
+        })
+      } else if (r.selected_contract_doc_ids.length === 0) {
+        errors[r.schedule_id] = t('feishu.payment.validation_contract_doc_required', {
+          index: i + 1,
+        })
+      } else if (r.has_invoice && r.selected_invoice_doc_ids.length === 0) {
+        errors[r.schedule_id] = t('feishu.payment.validation_invoice_doc_required', {
+          index: i + 1,
+        })
       }
-      if (!r.auto_generate_payment_form && !r.custom_payment_form_doc) {
-        void message.warning(t('feishu.payment.validation_payment_form_required', { index: i + 1 }))
-        return
-      }
-      if (r.selected_contract_doc_ids.length === 0) {
-        void message.warning(t('feishu.payment.validation_contract_doc_required', { index: i + 1 }))
-        return
-      }
-      if (r.has_invoice && r.selected_invoice_doc_ids.length === 0) {
-        void message.warning(t('feishu.payment.validation_invoice_doc_required', { index: i + 1 }))
-        return
-      }
+    }
+
+    if (Object.keys(errors).length > 0) {
+      setRowErrors(errors)
+      setExpandedKeys((prev) => Array.from(new Set([...prev, ...Object.keys(errors)])))
+      const firstErr = Object.values(errors)[0]
+      void message.warning(firstErr)
+      return
     }
 
     setSubmitting(true)
@@ -230,7 +313,7 @@ export function FeishuPaymentApprovalModal({
           contract_entity: r.contract_entity,
           contract_number: r.contract_number.trim(),
           amount: r.amount,
-          currency: r.currency,
+          currency: r.currency as 'CNY' | 'USD' | 'HKD',
           payee_name: r.payee_name.trim(),
           payee_bank: r.payee_bank.trim(),
           payee_bank_account: r.payee_bank_account.trim(),
@@ -270,21 +353,508 @@ export function FeishuPaymentApprovalModal({
     return Array.from(map.values())
   }
 
+  const renderWarningAlerts = (row: EditableRow) => {
+    const alerts: { key: string; type: 'error' | 'warning'; msg: string; supplierId?: string | null }[] = []
+
+    if (row.active_approval_id || row.warnings.some((w) => w.startsWith('active_approval:'))) {
+      alerts.push({
+        key: 'active_approval',
+        type: 'error',
+        msg: t('feishu.payment.warning_active_approval'),
+      })
+    }
+    if (row.warnings.includes('already_paid')) {
+      alerts.push({
+        key: 'already_paid',
+        type: 'error',
+        msg: t('feishu.payment.warning_already_paid'),
+      })
+    }
+    if (!supportedCurrencies.includes(row.currency)) {
+      alerts.push({
+        key: 'unsupported_currency',
+        type: 'error',
+        msg: t('feishu.payment.warning_unsupported_currency', { currency: row.currency }),
+      })
+    }
+    if (!row.entity_supported && row.raw_company_name) {
+      alerts.push({
+        key: 'unsupported_entity',
+        type: 'warning',
+        msg: t('feishu.payment.entity_unsupported', { entity: row.raw_company_name }),
+      })
+    }
+    if (!row.payee_bank || !row.payee_bank_account) {
+      alerts.push({
+        key: 'missing_bank',
+        type: 'warning',
+        msg: t('feishu.payment.warning_missing_bank'),
+        supplierId: row.supplier_id,
+      })
+    }
+    if (row.selected_contract_doc_ids.length === 0) {
+      alerts.push({
+        key: 'missing_contract',
+        type: 'warning',
+        msg: t('feishu.payment.warning_missing_contract'),
+      })
+    }
+    return alerts
+  }
+
+  const renderRowBody = (row: EditableRow, idx: number) => {
+    const invoiceDocs = allInvoiceDocsForRow(row)
+    const alerts = renderWarningAlerts(row)
+    const errText = rowErrors[row.schedule_id]
+    return (
+      <Space direction="vertical" size="small" style={{ width: '100%' }}>
+        {errText && <Alert type="error" showIcon message={errText} />}
+        {alerts.map((al) => (
+          <Alert
+            key={al.key}
+            type={al.type}
+            showIcon
+            message={al.msg}
+            action={
+              al.supplierId ? (
+                <Button
+                  size="small"
+                  type="link"
+                  icon={<ExportOutlined />}
+                  href={`/suppliers/${al.supplierId}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {t('feishu.payment.go_edit_supplier')}
+                </Button>
+              ) : undefined
+            }
+          />
+        ))}
+
+        <Row gutter={[12, 10]}>
+          <Col xs={24} md={12}>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              {t('feishu.payment.project_name')} <span style={{ color: 'var(--color-state-error-500)' }}>*</span>
+            </Typography.Text>
+            <Input
+              value={row.project_name}
+              onChange={(e) => updateRow(idx, { project_name: e.target.value })}
+            />
+          </Col>
+          <Col xs={24} md={12}>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              {t('feishu.payment.contract_entity')} <span style={{ color: 'var(--color-state-error-500)' }}>*</span>
+            </Typography.Text>
+            <Select
+              style={{ width: '100%' }}
+              value={row.contract_entity || undefined}
+              onChange={(val) => updateRow(idx, { contract_entity: val })}
+              options={(metadata?.entities || []).map((e) => ({ value: e, label: e }))}
+            />
+          </Col>
+          <Col xs={12} md={6}>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              {t('feishu.payment.purchase_region')} <span style={{ color: 'var(--color-state-error-500)' }}>*</span>
+            </Typography.Text>
+            <div>
+              <Radio.Group
+                size="small"
+                value={row.is_foreign}
+                onChange={(e) => updateRow(idx, { is_foreign: e.target.value })}
+              >
+                <Radio.Button value={false}>{t('feishu.payment.domestic')}</Radio.Button>
+                <Radio.Button value={true}>{t('feishu.payment.foreign')}</Radio.Button>
+              </Radio.Group>
+            </div>
+          </Col>
+          <Col xs={12} md={6}>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              {t('feishu.payment.fee_attribution')} <span style={{ color: 'var(--color-state-error-500)' }}>*</span>
+            </Typography.Text>
+            <div>
+              <Radio.Group
+                size="small"
+                value={row.fee_attribution}
+                onChange={(e) => updateRow(idx, { fee_attribution: e.target.value })}
+              >
+                <Radio.Button value="non_rd">{t('feishu.payment.fee_non_rd')}</Radio.Button>
+                <Radio.Button value="rd">{t('feishu.payment.fee_rd')}</Radio.Button>
+              </Radio.Group>
+            </div>
+          </Col>
+          <Col xs={12} md={6}>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              {t('feishu.payment.amount')} <span style={{ color: 'var(--color-state-error-500)' }}>*</span>
+            </Typography.Text>
+            <InputNumber
+              style={{ width: '100%' }}
+              min={0.01}
+              precision={2}
+              value={Number(row.amount)}
+              onChange={(v) => updateRow(idx, { amount: String(v ?? 0) })}
+            />
+          </Col>
+          <Col xs={12} md={6}>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              {t('feishu.payment.currency')} <span style={{ color: 'var(--color-state-error-500)' }}>*</span>
+            </Typography.Text>
+            <Select
+              style={{ width: '100%' }}
+              status={!supportedCurrencies.includes(row.currency) ? 'error' : undefined}
+              value={row.currency}
+              onChange={(val) => updateRow(idx, { currency: val })}
+              options={Array.from(new Set([...supportedCurrencies, row.currency])).map((c) => ({
+                value: c,
+                label: supportedCurrencies.includes(c) ? c : `${c} (unsupported)`,
+              }))}
+            />
+          </Col>
+          <Col xs={24} md={8}>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              {t('feishu.payment.payee_name')} <span style={{ color: 'var(--color-state-error-500)' }}>*</span>
+            </Typography.Text>
+            <Input
+              status={!row.payee_name.trim() ? 'warning' : undefined}
+              value={row.payee_name}
+              onChange={(e) => updateRow(idx, { payee_name: e.target.value })}
+            />
+          </Col>
+          <Col xs={24} md={8}>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              {t('feishu.payment.payee_bank')} <span style={{ color: 'var(--color-state-error-500)' }}>*</span>
+            </Typography.Text>
+            <Input
+              status={!row.payee_bank.trim() ? 'warning' : undefined}
+              value={row.payee_bank}
+              onChange={(e) => updateRow(idx, { payee_bank: e.target.value })}
+            />
+          </Col>
+          <Col xs={24} md={8}>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              {t('feishu.payment.payee_bank_account')} <span style={{ color: 'var(--color-state-error-500)' }}>*</span>
+            </Typography.Text>
+            <Input
+              status={!row.payee_bank_account.trim() ? 'warning' : undefined}
+              value={row.payee_bank_account}
+              onChange={(e) => updateRow(idx, { payee_bank_account: e.target.value })}
+            />
+          </Col>
+
+          {row.is_foreign && (
+            <>
+              <Col xs={24} md={8}>
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  {t('feishu.payment.swift')}
+                </Typography.Text>
+                <Input
+                  value={row.swift}
+                  onChange={(e) => updateRow(idx, { swift: e.target.value })}
+                />
+              </Col>
+              <Col xs={24} md={8}>
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  {t('feishu.payment.routing_number')}
+                </Typography.Text>
+                <Input
+                  value={row.routing_number}
+                  onChange={(e) => updateRow(idx, { routing_number: e.target.value })}
+                />
+              </Col>
+              <Col xs={24} md={8}>
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  {t('feishu.payment.bank_address')}
+                </Typography.Text>
+                <Input
+                  value={row.address}
+                  onChange={(e) => updateRow(idx, { address: e.target.value })}
+                />
+              </Col>
+            </>
+          )}
+
+          <Col xs={24} md={12}>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              {t('feishu.payment.has_invoice')} <span style={{ color: 'var(--color-state-error-500)' }}>*</span>
+            </Typography.Text>
+            <div>
+              <Radio.Group
+                value={row.has_invoice}
+                onChange={(e) => updateRow(idx, { has_invoice: e.target.value })}
+              >
+                <Radio value={true}>{t('feishu.payment.invoice_included')}</Radio>
+                <Radio value={false}>{t('feishu.payment.invoice_later')}</Radio>
+              </Radio.Group>
+            </div>
+          </Col>
+          <Col xs={24} md={12}>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              {t('feishu.payment.notes')}
+            </Typography.Text>
+            <Input
+              value={row.notes}
+              onChange={(e) => updateRow(idx, { notes: e.target.value })}
+            />
+          </Col>
+        </Row>
+
+        <Divider style={{ margin: '8px 0' }} />
+        <Typography.Text strong style={{ fontSize: 13 }}>
+          <PaperClipOutlined /> {t('feishu.payment.attachments_section')}
+        </Typography.Text>
+
+        <Row gutter={[12, 10]}>
+          <Col xs={24} md={12}>
+            <div style={{ marginBottom: 4 }}>
+              <FileExcelOutlined />{' '}
+              <Typography.Text strong style={{ fontSize: 12 }}>
+                {t('feishu.payment.payment_form_label')}
+              </Typography.Text>
+            </div>
+            <Space direction="vertical" size={4} style={{ width: '100%' }}>
+              <Space>
+                <Switch
+                  size="small"
+                  checked={row.auto_generate_payment_form}
+                  disabled={!metadata?.has_payment_form_template}
+                  onChange={(checked) => updateRow(idx, { auto_generate_payment_form: checked })}
+                />
+                <Typography.Text style={{ fontSize: 12 }}>
+                  {t('feishu.payment.auto_gen_payment_form')}
+                </Typography.Text>
+              </Space>
+              {!row.auto_generate_payment_form && (
+                <Upload
+                  beforeUpload={(file) => {
+                    void handleUpload(idx, 'payment_form', file)
+                    return false
+                  }}
+                  showUploadList={false}
+                >
+                  <Button
+                    size="small"
+                    icon={<UploadOutlined />}
+                    loading={uploadingKey === `${idx}:payment_form`}
+                  >
+                    {row.custom_payment_form_doc
+                      ? row.custom_payment_form_doc.filename
+                      : t('feishu.payment.upload_payment_form')}
+                  </Button>
+                </Upload>
+              )}
+            </Space>
+          </Col>
+
+          <Col xs={24} md={12}>
+            <div style={{ marginBottom: 4 }}>
+              <FileTextOutlined />{' '}
+              <Typography.Text strong style={{ fontSize: 12 }}>
+                {t('feishu.payment.contract_files_label')}
+              </Typography.Text>
+            </div>
+            <Space direction="vertical" size={4} style={{ width: '100%' }}>
+              {row.contract_documents.length > 0 && (
+                <Checkbox.Group
+                  value={row.selected_contract_doc_ids}
+                  onChange={(vals) =>
+                    updateRow(idx, { selected_contract_doc_ids: vals as string[] })
+                  }
+                >
+                  <Space direction="vertical" size={2}>
+                    {row.contract_documents.map((doc) => (
+                      <Checkbox key={doc.document_id} value={doc.document_id}>
+                        <Typography.Text style={{ fontSize: 12 }}>{doc.filename}</Typography.Text>
+                      </Checkbox>
+                    ))}
+                  </Space>
+                </Checkbox.Group>
+              )}
+              <Space wrap>
+                <Upload
+                  beforeUpload={(file) => {
+                    void handleUpload(idx, 'contract', file)
+                    return false
+                  }}
+                  showUploadList={false}
+                >
+                  <Button
+                    size="small"
+                    icon={<UploadOutlined />}
+                    loading={uploadingKey === `${idx}:contract`}
+                  >
+                    {t('feishu.payment.upload_contract_file')}
+                  </Button>
+                </Upload>
+                {row.contract_id && (
+                  <Checkbox
+                    checked={row.sync_attachments_to_contract}
+                    onChange={(e) =>
+                      updateRow(idx, { sync_attachments_to_contract: e.target.checked })
+                    }
+                  >
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      {t('feishu.payment.sync_to_contract')}
+                    </Typography.Text>
+                  </Checkbox>
+                )}
+              </Space>
+            </Space>
+          </Col>
+
+          {row.has_invoice && (
+            <Col xs={24} md={12}>
+              <div style={{ marginBottom: 4 }}>
+                <Typography.Text strong style={{ fontSize: 12 }}>
+                  {t('feishu.payment.invoice_files_label')}
+                </Typography.Text>
+              </div>
+              <Space direction="vertical" size={4} style={{ width: '100%' }}>
+                {row.invoice_candidates.filter((ic) => !ic.invoice_id.startsWith('uploaded-'))
+                  .length > 0 && (
+                  <Select
+                    allowClear
+                    size="small"
+                    style={{ width: '100%' }}
+                    placeholder={t('feishu.payment.select_existing_invoice')}
+                    value={row.selected_invoice_id || undefined}
+                    onChange={(invId) => {
+                      const found = row.invoice_candidates.find((ic) => ic.invoice_id === invId)
+                      updateRow(idx, {
+                        selected_invoice_id: invId || null,
+                        selected_invoice_doc_ids: found
+                          ? found.documents.map((d) => d.document_id)
+                          : row.selected_invoice_doc_ids,
+                      })
+                    }}
+                    options={row.invoice_candidates
+                      .filter((ic) => !ic.invoice_id.startsWith('uploaded-'))
+                      .map((ic) => ({
+                        value: ic.invoice_id,
+                        label: `${ic.invoice_number} (${ic.currency} ${ic.total_amount})`,
+                      }))}
+                  />
+                )}
+                {invoiceDocs.length > 0 && (
+                  <Checkbox.Group
+                    value={row.selected_invoice_doc_ids}
+                    onChange={(vals) =>
+                      updateRow(idx, { selected_invoice_doc_ids: vals as string[] })
+                    }
+                  >
+                    <Space direction="vertical" size={2}>
+                      {invoiceDocs.map((doc) => (
+                        <Checkbox key={doc.document_id} value={doc.document_id}>
+                          <Typography.Text style={{ fontSize: 12 }}>{doc.filename}</Typography.Text>
+                        </Checkbox>
+                      ))}
+                    </Space>
+                  </Checkbox.Group>
+                )}
+                <Upload
+                  beforeUpload={(file) => {
+                    void handleUpload(idx, 'invoice', file)
+                    return false
+                  }}
+                  showUploadList={false}
+                >
+                  <Button
+                    size="small"
+                    icon={<UploadOutlined />}
+                    loading={uploadingKey === `${idx}:invoice`}
+                  >
+                    {t('feishu.payment.upload_invoice_file')}
+                  </Button>
+                </Upload>
+              </Space>
+            </Col>
+          )}
+
+          <Col xs={24} md={12}>
+            <div style={{ marginBottom: 4 }}>
+              <Typography.Text strong style={{ fontSize: 12 }}>
+                {t('feishu.payment.other_files_label')}
+              </Typography.Text>
+            </div>
+            <Space direction="vertical" size={4} style={{ width: '100%' }}>
+              {row.other_docs.map((doc) => (
+                <Tag
+                  key={doc.document_id}
+                  closable
+                  onClose={() =>
+                    updateRow(idx, {
+                      other_docs: row.other_docs.filter((d) => d.document_id !== doc.document_id),
+                    })
+                  }
+                >
+                  {doc.filename}
+                </Tag>
+              ))}
+              <Upload
+                beforeUpload={(file) => {
+                  void handleUpload(idx, 'other', file)
+                  return false
+                }}
+                showUploadList={false}
+              >
+                <Button
+                  size="small"
+                  icon={<UploadOutlined />}
+                  loading={uploadingKey === `${idx}:other`}
+                >
+                  {t('feishu.payment.upload_other_file')}
+                </Button>
+              </Upload>
+            </Space>
+          </Col>
+        </Row>
+      </Space>
+    )
+  }
+
   return (
     <Modal
       open={open}
       onCancel={onClose}
-      onOk={handleSubmit}
-      okText={t('feishu.payment.submit_btn')}
-      cancelText={t('button.cancel')}
-      confirmLoading={submitting}
-      okButtonProps={{ disabled: loading || !metadata?.initiator_bound }}
       width={920}
-      destroyOnClose
+      destroyOnHidden
+      styles={{ body: { maxHeight: 'calc(100vh - 220px)', overflowY: 'auto', paddingRight: 4 } }}
       title={
         rows.length > 1
           ? t('feishu.payment.modal_title_merged', { count: rows.length })
           : t('feishu.payment.modal_title')
+      }
+      footer={
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 12,
+            flexWrap: 'wrap',
+          }}
+        >
+          <Space size={10} wrap>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              {t('feishu.payment.summary_count', { count: rows.length })}
+            </Typography.Text>
+            {Object.entries(totalsByCurrency).map(([cur, amt]) => (
+              <Typography.Text key={cur} strong>
+                {fmtAmountNode(String(amt), cur)}
+              </Typography.Text>
+            ))}
+          </Space>
+          <Space>
+            <Button onClick={onClose}>{t('button.cancel')}</Button>
+            <Button
+              type="primary"
+              loading={submitting}
+              disabled={loading || !metadata?.initiator_bound || hasAnyBlocker}
+              onClick={handleSubmit}
+            >
+              {t('feishu.payment.submit_btn')}
+            </Button>
+          </Space>
+        </div>
       }
     >
       {loading ? (
@@ -300,7 +870,9 @@ export function FeishuPaymentApprovalModal({
           <Card size="small">
             <Row gutter={[16, 12]}>
               <Col span={16}>
-                <Typography.Text strong>{t('feishu.payment.reason')} *</Typography.Text>
+                <Typography.Text strong>
+                  {t('feishu.payment.reason')} <span style={{ color: 'var(--color-state-error-500)' }}>*</span>
+                </Typography.Text>
                 <Input.TextArea
                   rows={3}
                   value={reason}
@@ -310,7 +882,9 @@ export function FeishuPaymentApprovalModal({
                 />
               </Col>
               <Col span={8}>
-                <Typography.Text strong>{t('feishu.payment.deadline')} *</Typography.Text>
+                <Typography.Text strong>
+                  {t('feishu.payment.deadline')} <span style={{ color: 'var(--color-state-error-500)' }}>*</span>
+                </Typography.Text>
                 <DatePicker
                   value={deadline}
                   onChange={(d) => d && setDeadline(d)}
@@ -326,7 +900,7 @@ export function FeishuPaymentApprovalModal({
                   {metadata.selectable_nodes.map((node) => (
                     <Col xs={24} md={12} key={node.node_id}>
                       <Typography.Text strong>
-                        {node.name} *{' '}
+                        {node.name} <span style={{ color: 'var(--color-state-error-500)' }}>*</span>{' '}
                         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                           ({node.node_type})
                         </Typography.Text>
@@ -357,428 +931,46 @@ export function FeishuPaymentApprovalModal({
             )}
           </Card>
 
-          {rows.map((row, idx) => {
-            const invoiceDocs = allInvoiceDocsForRow(row)
-            return (
-              <Card
-                key={row.schedule_id}
-                size="small"
-                title={
-                  <Space wrap>
-                    <span>
+          <Collapse
+            activeKey={expandedKeys}
+            onChange={(keys) => setExpandedKeys(Array.isArray(keys) ? (keys as string[]) : [String(keys)])}
+            items={rows.map((row, idx) => {
+              const alerts = renderWarningAlerts(row)
+              const hasErr = Boolean(rowErrors[row.schedule_id]) || alerts.some((a) => a.type === 'error')
+              const hasWarn = alerts.some((a) => a.type === 'warning')
+              return {
+                key: row.schedule_id,
+                label: (
+                  <Space wrap size={8}>
+                    <Typography.Text strong>
                       {t('feishu.payment.detail_row_title', {
                         index: idx + 1,
                         installment: row.installment_no,
                         label: row.schedule_label,
                       })}
-                    </span>
+                    </Typography.Text>
                     {row.contract_number && <MonoId>{row.contract_number}</MonoId>}
                     <MonoId>{row.po_number}</MonoId>
-                    {row.pr_number && <Tag>{row.pr_number}</Tag>}
+                    {row.pr_number && (
+                      <Tag style={{ marginInlineEnd: 0 }}>
+                        <MonoId>{row.pr_number}</MonoId>
+                      </Tag>
+                    )}
+                    {hasErr && (
+                      <StatusTag state="error">
+                        <ExclamationCircleOutlined /> {t('feishu.payment.row_needs_fix')}
+                      </StatusTag>
+                    )}
+                    {!hasErr && hasWarn && (
+                      <StatusTag state="warning">{t('feishu.payment.row_has_warning')}</StatusTag>
+                    )}
                   </Space>
-                }
-              >
-                <Space direction="vertical" size="small" style={{ width: '100%' }}>
-                  {!row.entity_supported && row.raw_company_name && (
-                    <Alert
-                      type="warning"
-                      showIcon
-                      message={t('feishu.payment.entity_unsupported', {
-                        entity: row.raw_company_name,
-                      })}
-                    />
-                  )}
-
-                  <Row gutter={[12, 10]}>
-                    <Col xs={24} md={12}>
-                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                        {t('feishu.payment.project_name')} *
-                      </Typography.Text>
-                      <Input
-                        value={row.project_name}
-                        onChange={(e) => updateRow(idx, { project_name: e.target.value })}
-                      />
-                    </Col>
-                    <Col xs={24} md={12}>
-                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                        {t('feishu.payment.contract_entity')} *
-                      </Typography.Text>
-                      <Select
-                        style={{ width: '100%' }}
-                        value={row.contract_entity || undefined}
-                        onChange={(val) => updateRow(idx, { contract_entity: val })}
-                        options={(metadata?.entities || []).map((e) => ({ value: e, label: e }))}
-                      />
-                    </Col>
-                    <Col xs={12} md={6}>
-                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                        {t('feishu.payment.purchase_region')} *
-                      </Typography.Text>
-                      <div>
-                        <Radio.Group
-                          size="small"
-                          value={row.is_foreign}
-                          onChange={(e) => updateRow(idx, { is_foreign: e.target.value })}
-                        >
-                          <Radio.Button value={false}>{t('feishu.payment.domestic')}</Radio.Button>
-                          <Radio.Button value={true}>{t('feishu.payment.foreign')}</Radio.Button>
-                        </Radio.Group>
-                      </div>
-                    </Col>
-                    <Col xs={12} md={6}>
-                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                        {t('feishu.payment.fee_attribution')} *
-                      </Typography.Text>
-                      <div>
-                        <Radio.Group
-                          size="small"
-                          value={row.fee_attribution}
-                          onChange={(e) => updateRow(idx, { fee_attribution: e.target.value })}
-                        >
-                          <Radio.Button value="non_rd">{t('feishu.payment.fee_non_rd')}</Radio.Button>
-                          <Radio.Button value="rd">{t('feishu.payment.fee_rd')}</Radio.Button>
-                        </Radio.Group>
-                      </div>
-                    </Col>
-                    <Col xs={12} md={6}>
-                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                        {t('feishu.payment.amount')} *
-                      </Typography.Text>
-                      <InputNumber
-                        style={{ width: '100%' }}
-                        min={0.01}
-                        precision={2}
-                        value={Number(row.amount)}
-                        onChange={(v) => updateRow(idx, { amount: String(v ?? 0) })}
-                      />
-                    </Col>
-                    <Col xs={12} md={6}>
-                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                        {t('feishu.payment.currency')} *
-                      </Typography.Text>
-                      <Select
-                        style={{ width: '100%' }}
-                        value={row.currency}
-                        onChange={(val) => updateRow(idx, { currency: val })}
-                        options={(metadata?.currencies || ['CNY', 'USD', 'HKD']).map((c) => ({
-                          value: c,
-                          label: c,
-                        }))}
-                      />
-                    </Col>
-                    <Col xs={24} md={8}>
-                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                        {t('feishu.payment.payee_name')}
-                      </Typography.Text>
-                      <Input
-                        value={row.payee_name}
-                        onChange={(e) => updateRow(idx, { payee_name: e.target.value })}
-                      />
-                    </Col>
-                    <Col xs={24} md={8}>
-                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                        {t('feishu.payment.payee_bank')}
-                      </Typography.Text>
-                      <Input
-                        value={row.payee_bank}
-                        onChange={(e) => updateRow(idx, { payee_bank: e.target.value })}
-                      />
-                    </Col>
-                    <Col xs={24} md={8}>
-                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                        {t('feishu.payment.payee_bank_account')}
-                      </Typography.Text>
-                      <Input
-                        value={row.payee_bank_account}
-                        onChange={(e) => updateRow(idx, { payee_bank_account: e.target.value })}
-                      />
-                    </Col>
-
-                    {row.is_foreign && (
-                      <>
-                        <Col xs={24} md={8}>
-                          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                            {t('feishu.payment.swift')}
-                          </Typography.Text>
-                          <Input
-                            value={row.swift}
-                            onChange={(e) => updateRow(idx, { swift: e.target.value })}
-                          />
-                        </Col>
-                        <Col xs={24} md={8}>
-                          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                            {t('feishu.payment.routing_number')}
-                          </Typography.Text>
-                          <Input
-                            value={row.routing_number}
-                            onChange={(e) => updateRow(idx, { routing_number: e.target.value })}
-                          />
-                        </Col>
-                        <Col xs={24} md={8}>
-                          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                            {t('feishu.payment.bank_address')}
-                          </Typography.Text>
-                          <Input
-                            value={row.address}
-                            onChange={(e) => updateRow(idx, { address: e.target.value })}
-                          />
-                        </Col>
-                      </>
-                    )}
-
-                    <Col xs={24} md={12}>
-                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                        {t('feishu.payment.has_invoice')} *
-                      </Typography.Text>
-                      <div>
-                        <Radio.Group
-                          value={row.has_invoice}
-                          onChange={(e) => updateRow(idx, { has_invoice: e.target.value })}
-                        >
-                          <Radio value={true}>{t('feishu.payment.invoice_included')}</Radio>
-                          <Radio value={false}>{t('feishu.payment.invoice_later')}</Radio>
-                        </Radio.Group>
-                      </div>
-                    </Col>
-                    <Col xs={24} md={12}>
-                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                        {t('feishu.payment.notes')}
-                      </Typography.Text>
-                      <Input
-                        value={row.notes}
-                        onChange={(e) => updateRow(idx, { notes: e.target.value })}
-                      />
-                    </Col>
-                  </Row>
-
-                  <Divider style={{ margin: '8px 0' }} />
-                  <Typography.Text strong style={{ fontSize: 13 }}>
-                    <PaperClipOutlined /> {t('feishu.payment.attachments_section')}
-                  </Typography.Text>
-
-                  <Row gutter={[12, 10]}>
-                    {/* Payment Application Form (.xlsx) */}
-                    <Col xs={24} md={12}>
-                      <div style={{ marginBottom: 4 }}>
-                        <FileExcelOutlined />{' '}
-                        <Typography.Text strong style={{ fontSize: 12 }}>
-                          {t('feishu.payment.payment_form_label')}
-                        </Typography.Text>
-                      </div>
-                      <Space direction="vertical" size={4} style={{ width: '100%' }}>
-                        <Space>
-                          <Switch
-                            size="small"
-                            checked={row.auto_generate_payment_form}
-                            disabled={!metadata?.has_payment_form_template}
-                            onChange={(checked) =>
-                              updateRow(idx, { auto_generate_payment_form: checked })
-                            }
-                          />
-                          <Typography.Text style={{ fontSize: 12 }}>
-                            {t('feishu.payment.auto_gen_payment_form')}
-                          </Typography.Text>
-                        </Space>
-                        {!row.auto_generate_payment_form && (
-                          <Upload
-                            beforeUpload={(file) => {
-                              void handleUpload(idx, 'payment_form', file)
-                              return false
-                            }}
-                            showUploadList={false}
-                          >
-                            <Button
-                              size="small"
-                              icon={<UploadOutlined />}
-                              loading={uploadingKey === `${idx}:payment_form`}
-                            >
-                              {row.custom_payment_form_doc
-                                ? row.custom_payment_form_doc.filename
-                                : t('feishu.payment.upload_payment_form')}
-                            </Button>
-                          </Upload>
-                        )}
-                      </Space>
-                    </Col>
-
-                    {/* Contract Files */}
-                    <Col xs={24} md={12}>
-                      <div style={{ marginBottom: 4 }}>
-                        <FileTextOutlined />{' '}
-                        <Typography.Text strong style={{ fontSize: 12 }}>
-                          {t('feishu.payment.contract_files_label')}
-                        </Typography.Text>
-                      </div>
-                      <Space direction="vertical" size={4} style={{ width: '100%' }}>
-                        {row.contract_documents.length > 0 && (
-                          <Checkbox.Group
-                            value={row.selected_contract_doc_ids}
-                            onChange={(vals) =>
-                              updateRow(idx, { selected_contract_doc_ids: vals as string[] })
-                            }
-                          >
-                            <Space direction="vertical" size={2}>
-                              {row.contract_documents.map((doc) => (
-                                <Checkbox key={doc.document_id} value={doc.document_id}>
-                                  <Typography.Text style={{ fontSize: 12 }}>
-                                    {doc.filename}
-                                  </Typography.Text>
-                                </Checkbox>
-                              ))}
-                            </Space>
-                          </Checkbox.Group>
-                        )}
-                        <Space wrap>
-                          <Upload
-                            beforeUpload={(file) => {
-                              void handleUpload(idx, 'contract', file)
-                              return false
-                            }}
-                            showUploadList={false}
-                          >
-                            <Button
-                              size="small"
-                              icon={<UploadOutlined />}
-                              loading={uploadingKey === `${idx}:contract`}
-                            >
-                              {t('feishu.payment.upload_contract_file')}
-                            </Button>
-                          </Upload>
-                          {row.contract_id && (
-                            <Checkbox
-                              checked={row.sync_attachments_to_contract}
-                              onChange={(e) =>
-                                updateRow(idx, { sync_attachments_to_contract: e.target.checked })
-                              }
-                            >
-                              <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-                                {t('feishu.payment.sync_to_contract')}
-                              </Typography.Text>
-                            </Checkbox>
-                          )}
-                        </Space>
-                      </Space>
-                    </Col>
-
-                    {/* Invoice Files (conditional) */}
-                    {row.has_invoice && (
-                      <Col xs={24} md={12}>
-                        <div style={{ marginBottom: 4 }}>
-                          <Typography.Text strong style={{ fontSize: 12 }}>
-                            {t('feishu.payment.invoice_files_label')}
-                          </Typography.Text>
-                        </div>
-                        <Space direction="vertical" size={4} style={{ width: '100%' }}>
-                          {row.invoice_candidates.filter(
-                            (ic) => !ic.invoice_id.startsWith('uploaded-'),
-                          ).length > 0 && (
-                            <Select
-                              allowClear
-                              size="small"
-                              style={{ width: '100%' }}
-                              placeholder={t('feishu.payment.select_existing_invoice')}
-                              value={row.selected_invoice_id || undefined}
-                              onChange={(invId) => {
-                                const found = row.invoice_candidates.find(
-                                  (ic) => ic.invoice_id === invId,
-                                )
-                                updateRow(idx, {
-                                  selected_invoice_id: invId || null,
-                                  selected_invoice_doc_ids: found
-                                    ? found.documents.map((d) => d.document_id)
-                                    : row.selected_invoice_doc_ids,
-                                })
-                              }}
-                              options={row.invoice_candidates
-                                .filter((ic) => !ic.invoice_id.startsWith('uploaded-'))
-                                .map((ic) => ({
-                                  value: ic.invoice_id,
-                                  label: `${ic.invoice_number} (${ic.currency} ${ic.total_amount})`,
-                                }))}
-                            />
-                          )}
-                          {invoiceDocs.length > 0 && (
-                            <Checkbox.Group
-                              value={row.selected_invoice_doc_ids}
-                              onChange={(vals) =>
-                                updateRow(idx, { selected_invoice_doc_ids: vals as string[] })
-                              }
-                            >
-                              <Space direction="vertical" size={2}>
-                                {invoiceDocs.map((doc) => (
-                                  <Checkbox key={doc.document_id} value={doc.document_id}>
-                                    <Typography.Text style={{ fontSize: 12 }}>
-                                      {doc.filename}
-                                    </Typography.Text>
-                                  </Checkbox>
-                                ))}
-                              </Space>
-                            </Checkbox.Group>
-                          )}
-                          <Upload
-                            beforeUpload={(file) => {
-                              void handleUpload(idx, 'invoice', file)
-                              return false
-                            }}
-                            showUploadList={false}
-                          >
-                            <Button
-                              size="small"
-                              icon={<UploadOutlined />}
-                              loading={uploadingKey === `${idx}:invoice`}
-                            >
-                              {t('feishu.payment.upload_invoice_file')}
-                            </Button>
-                          </Upload>
-                        </Space>
-                      </Col>
-                    )}
-
-                    {/* Other Files */}
-                    <Col xs={24} md={12}>
-                      <div style={{ marginBottom: 4 }}>
-                        <Typography.Text strong style={{ fontSize: 12 }}>
-                          {t('feishu.payment.other_files_label')}
-                        </Typography.Text>
-                      </div>
-                      <Space direction="vertical" size={4} style={{ width: '100%' }}>
-                        {row.other_docs.map((doc) => (
-                          <Tag
-                            key={doc.document_id}
-                            closable
-                            onClose={() =>
-                              updateRow(idx, {
-                                other_docs: row.other_docs.filter(
-                                  (d) => d.document_id !== doc.document_id,
-                                ),
-                              })
-                            }
-                          >
-                            {doc.filename}
-                          </Tag>
-                        ))}
-                        <Upload
-                          beforeUpload={(file) => {
-                            void handleUpload(idx, 'other', file)
-                            return false
-                          }}
-                          showUploadList={false}
-                        >
-                          <Button
-                            size="small"
-                            icon={<UploadOutlined />}
-                            loading={uploadingKey === `${idx}:other`}
-                          >
-                            {t('feishu.payment.upload_other_file')}
-                          </Button>
-                        </Upload>
-                      </Space>
-                    </Col>
-                  </Row>
-                </Space>
-              </Card>
-            )
-          })}
+                ),
+                extra: fmtAmountNode(row.amount, row.currency),
+                children: renderRowBody(row, idx),
+              }
+            })}
+          />
         </Space>
       )}
     </Modal>

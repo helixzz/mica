@@ -27,8 +27,8 @@ export const Section: React.FC<SectionProps> = ({
       style={{
         marginBottom: isCompact ? token.marginMD : token.marginLG,
         backgroundColor: token.colorBgContainer,
+        border: `1px solid ${token.colorBorderSecondary}`,
         borderRadius: token.borderRadiusLG,
-        boxShadow: token.boxShadowTertiary,
       }}
       styles={{ body: { padding: isCompact ? token.paddingMD : token.paddingLG } }}
     >

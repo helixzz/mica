@@ -1729,6 +1729,30 @@
       "preview_receipt_progress": "Receipt Progress",
       "preview_open_contract": "Open Contract",
       "preview_open_po": "Open PO",
+      "summary_count": "{{count}} item(s)",
+      "row_needs_fix": "Action Required",
+      "row_has_warning": "Needs Info",
+      "warning_active_approval": "This schedule already has an active Feishu payment approval.",
+      "warning_already_paid": "This schedule is already marked as paid.",
+      "warning_unsupported_currency": "The Feishu payment template only supports CNY / USD / HKD. Currency \"{{currency}}\" cannot be submitted here.",
+      "warning_missing_bank": "Beneficiary bank name or account number is missing for this supplier.",
+      "warning_missing_contract": "No contract scan is stored in Mica yet. Upload a contract file below before submitting.",
+      "go_edit_supplier": "Edit Supplier",
+      "validation_bank_required": "Row #{{index}}: beneficiary name, bank, and account number are required",
+      "pending_invoice_banner": "Finance has completed payout and uploaded the receipt. Awaiting supplemental invoice upload in Feishu; you can also link the invoice under Payment Records.",
+      "manual_execute": "Record Manual Payment (Offline)",
+      "locked_during_approval": "Locked while Feishu approval ({{number}}) is in progress. Withdraw the approval first before editing or recording offline.",
+      "attach_mode_existing": "Link Existing Invoice",
+      "attach_mode_upload": "Upload New Invoice",
+      "timeline_type": {
+        "START": "Submitted",
+        "PASS": "Approved / Handled",
+        "REJECT": "Rejected",
+        "CANCEL": "Canceled",
+        "CC": "CC",
+        "TRANSFER": "Transferred",
+        "ROLLBACK_SELECTED": "Returned"
+      },
       "stage": {
         "in_review": "In Review",
         "waiting_paper": "Waiting Paper Docs",
@@ -1937,6 +1961,7 @@
     "rfq_quote": "Quoted (legacy)"
   },
   "approvals": {
+    "stage": "Stage",
     "review": "Review",
     "reject": "Reject",
     "task_detail": "Approval task",

@@ -1,5 +1,5 @@
 import { DeleteOutlined, DownloadOutlined, EditOutlined, PlusOutlined, SplitCellsOutlined } from '@ant-design/icons'
-import { Button, Card, Col, DatePicker, Input, Popconfirm, Progress, Row, Select, Space, Table, Tag, Tooltip, Typography, theme } from 'antd'
+import { Button, Card, Col, DatePicker, Input, Popconfirm, Progress, Row, Select, Space, Table, Tag, Tooltip, Typography, message, theme } from 'antd'
 import dayjs from 'dayjs'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -39,8 +39,12 @@ export function DeliveryPlansPage() {
   }>({})
 
   useEffect(() => {
-    loadData()
-    loadOptions()
+    void loadOptions()
+  }, [])
+
+  useEffect(() => {
+    void loadData()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filters])
 
   const loadOptions = async () => {
@@ -94,14 +98,23 @@ export function DeliveryPlansPage() {
   const handleDelete = async (id: string) => {
     try {
       await api.deleteDeliveryPlan(id)
-      loadData()
-    } catch (err: any) {
-      console.error(err)
+      void loadData()
+    } catch (err: unknown) {
+      const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail
+      void message.error(detail || t('error.delete_failed'))
     }
   }
 
   const handleSplit = (plan: DeliveryPlan) => {
-    setEditingPlan(undefined)
+    // Seed a new split batch with the parent plan's PO/contract/item context.
+    setEditingPlan({
+      ...plan,
+      id: '',
+      plan_name: `${plan.plan_name} (2)`,
+      planned_qty: Math.max(1, Math.floor((plan.planned_qty - plan.actual_qty) / 2) || 1),
+      actual_qty: 0,
+      status: 'planned',
+    })
     setModalOpen(true)
   }
 

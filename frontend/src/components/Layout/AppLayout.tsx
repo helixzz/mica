@@ -2,29 +2,34 @@ import React, { useEffect, useState } from 'react';
 import {
   ApartmentOutlined,
   AuditOutlined,
-  BankOutlined,
   BarChartOutlined,
   CarOutlined,
+  CreditCardOutlined,
   DashboardOutlined,
   DatabaseOutlined,
   DesktopOutlined,
   DollarOutlined,
   FileTextOutlined,
   KeyOutlined,
+  LineChartOutlined,
   LogoutOutlined,
   MoonOutlined,
+  ScheduleOutlined,
   SettingOutlined,
+  ShopOutlined,
   SolutionOutlined,
   SunOutlined,
+  TagOutlined,
   MenuOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
 } from '@ant-design/icons';
-import { Avatar, Dropdown, Layout, Menu, Space, Tag, Typography, theme, Button, Drawer } from 'antd';
+import { Avatar, Dropdown, Layout, Menu, Space, Typography, theme, Button, Drawer } from 'antd';
 import { useTranslation } from 'react-i18next';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 
 import { LanguageSwitcher } from '../LanguageSwitcher';
+import { StatusTag } from '@/components/ui/StatusTag';
 import { useAuth } from '@/auth/useAuth';
 import logoOtter from '@/assets/logo-otter.png';
 import logoOtter2x from '@/assets/logo-otter@2x.png';
@@ -135,16 +140,16 @@ export function AppLayout() {
     { key: '/approvals', icon: <AuditOutlined />, label: <Link to="/approvals" onClick={() => setMobileMenuOpen(false)}>{t('nav.approvals')}</Link> },
     { key: '/purchase-requisitions', icon: <SolutionOutlined />, label: <Link to="/purchase-requisitions" onClick={() => setMobileMenuOpen(false)}>{t('nav.purchase_requisitions')}</Link> },
     { key: '/purchase-orders', icon: <FileTextOutlined />, label: <Link to="/purchase-orders" onClick={() => setMobileMenuOpen(false)}>{t('nav.purchase_orders')}</Link> },
-    { key: '/delivery-plans', icon: <CarOutlined />, label: <Link to="/delivery-plans" onClick={() => setMobileMenuOpen(false)}>{t('nav.delivery_plans')}</Link> },
+    { key: '/delivery-plans', icon: <ScheduleOutlined />, label: <Link to="/delivery-plans" onClick={() => setMobileMenuOpen(false)}>{t('nav.delivery_plans')}</Link> },
     { key: '/shipments', icon: <CarOutlined />, label: <Link to="/shipments" onClick={() => setMobileMenuOpen(false)}>{t('nav.shipments')}</Link> },
     ...(isRequester ? [] : [
       { key: '/contracts', icon: <ApartmentOutlined />, label: <Link to="/contracts" onClick={() => setMobileMenuOpen(false)}>{t('nav.contracts')}</Link> },
-      { key: '/payments', icon: <BankOutlined />, label: <Link to="/payments" onClick={() => setMobileMenuOpen(false)}>{t('nav.payments')}</Link> },
+      { key: '/payments', icon: <CreditCardOutlined />, label: <Link to="/payments" onClick={() => setMobileMenuOpen(false)}>{t('nav.payments')}</Link> },
       { key: '/invoices', icon: <DollarOutlined />, label: <Link to="/invoices" onClick={() => setMobileMenuOpen(false)}>{t('nav.invoices')}</Link> },
-      { key: '/sku', icon: <BarChartOutlined />, label: <Link to="/sku" onClick={() => setMobileMenuOpen(false)}>{t('nav.sku')}</Link> },
+      { key: '/sku', icon: <LineChartOutlined />, label: <Link to="/sku" onClick={() => setMobileMenuOpen(false)}>{t('nav.sku')}</Link> },
       { key: '/items', icon: <DatabaseOutlined />, label: <Link to="/items" onClick={() => setMobileMenuOpen(false)}>{t('nav.items')}</Link> },
-      { key: '/rfqs', icon: <SolutionOutlined />, label: <Link to="/rfqs" onClick={() => setMobileMenuOpen(false)}>{t('nav.rfqs')}</Link> },
-      { key: '/suppliers', icon: <BankOutlined />, label: <Link to="/suppliers" onClick={() => setMobileMenuOpen(false)}>{t('nav.suppliers')}</Link> },
+      { key: '/rfqs', icon: <TagOutlined />, label: <Link to="/rfqs" onClick={() => setMobileMenuOpen(false)}>{t('nav.rfqs')}</Link> },
+      { key: '/suppliers', icon: <ShopOutlined />, label: <Link to="/suppliers" onClick={() => setMobileMenuOpen(false)}>{t('nav.suppliers')}</Link> },
     ]),
     { key: '/settings', icon: <KeyOutlined />, label: <Link to="/settings/api-tokens" onClick={() => setMobileMenuOpen(false)}>{t('nav.api_tokens')}</Link> },
     ...(user?.role === 'admin'
@@ -172,8 +177,8 @@ export function AppLayout() {
           <Text
             className="logo-text"
             style={{
-              fontSize: 20,
-              fontWeight: 700,
+              fontSize: 18,
+              fontWeight: 600,
               color: token.colorText,
               letterSpacing: '-0.02em',
             }}
@@ -198,7 +203,6 @@ export function AppLayout() {
           position: 'sticky',
           top: 0,
           zIndex: token.zIndexPopupBase,
-          boxShadow: token.boxShadowTertiary,
         }}
       >
         <div className="header-logo" style={{ display: 'flex', alignItems: 'center', width: isMobile ? 'auto' : (collapsed ? 80 : 220), flexShrink: 0, transition: 'width 0.2s' }}>
@@ -257,7 +261,7 @@ export function AppLayout() {
                   {user.display_name.slice(0, 1).toUpperCase()}
                 </Avatar>
                 <span className="user-name" style={{ color: token.colorText, fontWeight: 500, marginInlineEnd: token.marginXXS }}>{user.display_name}</span>
-                <Tag color="processing" style={{ margin: 0, border: 'none' }}>{roleTag}</Tag>
+                <StatusTag state="info">{roleTag}</StatusTag>
               </Space>
             </Dropdown>
           )}

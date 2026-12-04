@@ -272,10 +272,36 @@ async def list_shipments(
     po_id: UUID | None = None,
     contract_id: UUID | None = None,
 ):
-    return [
-        ShipmentOut.model_validate(s)
-        for s in await flow.list_shipments(db, po_id=po_id, contract_id=contract_id, actor=user)
-    ]
+    shipments = await flow.list_shipments(db, po_id=po_id, contract_id=contract_id, actor=user)
+    po_ids = {s.po_id for s in shipments if s.po_id is not None}
+    contract_ids = {s.contract_id for s in shipments if s.contract_id is not None}
+    po_map: dict[UUID, str] = {}
+    if po_ids:
+        from app.models import PurchaseOrder
+
+        po_rows = (
+            await db.execute(
+                select(PurchaseOrder.id, PurchaseOrder.po_number).where(
+                    PurchaseOrder.id.in_(po_ids)
+                )
+            )
+        ).all()
+        po_map = {row[0]: row[1] for row in po_rows}
+    contract_map: dict[UUID, str] = {}
+    if contract_ids:
+        c_rows = (
+            await db.execute(
+                select(Contract.id, Contract.contract_number).where(Contract.id.in_(contract_ids))
+            )
+        ).all()
+        contract_map = {row[0]: row[1] for row in c_rows}
+    out: list[ShipmentOut] = []
+    for s in shipments:
+        data = ShipmentOut.model_validate(s)
+        data.po_number = po_map.get(s.po_id)
+        data.contract_number = contract_map.get(s.contract_id) if s.contract_id else None
+        out.append(data)
+    return out
 
 
 @router.post("/shipments/items/{shipment_item_id}/serials", tags=["flow"])
@@ -534,6 +560,19 @@ async def list_payments(
     po_id: UUID | None = None,
 ):
     payments = await flow.list_payments(db, po_id, actor=user)
+    po_ids = {p.po_id for p in payments if p.po_id is not None}
+    po_map: dict[UUID, str] = {}
+    if po_ids:
+        from app.models import PurchaseOrder
+
+        po_rows = (
+            await db.execute(
+                select(PurchaseOrder.id, PurchaseOrder.po_number).where(
+                    PurchaseOrder.id.in_(po_ids)
+                )
+            )
+        ).all()
+        po_map = {row[0]: row[1] for row in po_rows}
     contract_ids = {p.contract_id for p in payments if p.contract_id is not None}
     contract_map: dict[UUID, str] = {}
     if contract_ids:
@@ -546,6 +585,7 @@ async def list_payments(
     out: list[PaymentListOut] = []
     for p in payments:
         data = PaymentListOut.model_validate(p)
+        data.po_number = po_map.get(p.po_id)
         data.contract_number = (
             contract_map.get(p.contract_id) if p.contract_id is not None else None
         )

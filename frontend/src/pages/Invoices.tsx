@@ -8,6 +8,7 @@ import { api, type InvoiceListRow } from '@/api'
 import { useAuth } from '@/auth/useAuth'
 import { ExportDrawer, canExport } from '@/components/Export'
 import { ResourcePreviewLink } from '@/components/ResourcePreview'
+import { MonoId } from '@/components/ui/Mono'
 import { useTablePagination } from '@/hooks/useTablePagination'
 import { fmtAmountNode } from '@/utils/format'
 
@@ -39,12 +40,14 @@ export function InvoicesPage() {
     {
       title: t('field.internal_number'),
       dataIndex: 'internal_number',
-      render: (v, r) => <ResourcePreviewLink type="invoice" id={r.id} label={v} />,
+      render: (v, r) => (
+        <ResourcePreviewLink type="invoice" variant="primary" id={r.id} label={v} />
+      ),
     },
     {
       title: t('field.invoice_number'),
       dataIndex: 'invoice_number',
-      render: (v: string, r) => <ResourcePreviewLink type="invoice" id={r.id} label={v} />,
+      render: (v: string) => <MonoId>{v}</MonoId>,
     },
     { title: t('field.invoice_date'), dataIndex: 'invoice_date' },
     { title: t('field.subtotal'), dataIndex: 'subtotal', align: 'right', render: (v: string, r) => fmtAmountNode(v, r.currency) },

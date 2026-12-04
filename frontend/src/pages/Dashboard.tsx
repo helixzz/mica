@@ -3,6 +3,7 @@ import { memo, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router-dom'
 import { ResourcePreviewLink } from '@/components/ResourcePreview'
+import { StatusTag } from '@/components/ui/StatusTag'
 import {
   AppstoreOutlined,
   AuditOutlined,
@@ -58,7 +59,7 @@ import { StatCard, Section, EmptyState } from '@/components/ui'
 import { PaymentTracker } from '@/components/PaymentForecastChart'
 import { InvoiceTracker } from '@/components/InvoiceTrackerChart'
 import { PendingCollectionCard } from '@/components/PendingCollectionCard'
-import { fmtAmount, fmtAmountNode } from '@/utils/format'
+import { fmtAmount, fmtAmountNode, fmtDateNode } from '@/utils/format'
 import { MonoId } from '@/components/ui/Mono'
 
 const { Text } = Typography
@@ -70,6 +71,15 @@ interface SortableItemProps {
   onToggle: (id: string, checked: boolean) => void
 }
 
+function LiveClock() {
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 1000)
+    return () => clearInterval(timer)
+  }, [])
+  return <>{now.toLocaleString()}</>
+}
+
 function SortableItem({ id, title, visible, onToggle }: SortableItemProps) {
   const { attributes, listeners, setNodeRef, transform, transition } = useSortable({ id })
 
@@ -78,8 +88,8 @@ function SortableItem({ id, title, visible, onToggle }: SortableItemProps) {
     transition,
     padding: '12px 16px',
     marginBottom: 8,
-    backgroundColor: 'var(--color-bg-container)',
-    border: '1px solid var(--color-border)',
+    backgroundColor: 'var(--color-bg-elevated)',
+    border: '1px solid var(--color-border-hairline)',
     borderRadius: 8,
     display: 'flex',
     alignItems: 'center',
@@ -121,7 +131,6 @@ export function DashboardPage() {
   const [invoiceMatch, setInvoiceMatch] = useState<InvoiceMatchSummary[]>([])
   const [paymentCalendar, setPaymentCalendar] = useState<PaymentCalendarItem[]>([])
   const [deviationRate, setDeviationRate] = useState<DeviationRate | null>(null)
-  const [currentTime, setCurrentTime] = useState(new Date())
   const [customizeVisible, setCustomizeVisible] = useState(false)
   const [showWelcome, setShowWelcome] = useState(() => !localStorage.getItem('mica.welcome_dismissed'))
 
@@ -187,11 +196,6 @@ export function DashboardPage() {
   const isSectionVisible = (id: string) => {
     return layout.find((item) => item.id === id)?.visible ?? true
   }
-
-  useEffect(() => {
-    const timer = setInterval(() => setCurrentTime(new Date()), 1000)
-    return () => clearInterval(timer)
-  }, [])
 
   useEffect(() => {
     setLoading(true)
@@ -478,9 +482,20 @@ export function DashboardPage() {
                           renderItem={(item) => (
                             <List.Item style={{ paddingBlock: 6 }}>
                               <Space size="small" wrap style={{ width: '100%' }}>
-                                <Text>{t('dashboard.anomaly_item', { id: item.item_id })}</Text>
+                                <ResourcePreviewLink
+                                  type="item"
+                                  id={item.item_id}
+                                  label={item.item_code || item.item_name || item.item_id.slice(0, 8)}
+                                />
+                                {item.item_name && item.item_code && (
+                                  <Text type="secondary" ellipsis style={{ maxWidth: 160 }}>
+                                    {item.item_name}
+                                  </Text>
+                                )}
                                 <span className="tag-state tag-state--error">{item.deviation_pct}%</span>
-                                <Text type="secondary" style={{ fontSize: 12 }}>{item.observed_price}</Text>
+                                <Text type="secondary" style={{ fontSize: 12 }}>
+                                  {fmtAmountNode(item.observed_price, 'CNY')}
+                                </Text>
                               </Space>
                             </List.Item>
                           )}
@@ -651,7 +666,17 @@ export function DashboardPage() {
               pagination={false}
               size="small"
               columns={[
-                { title: t('field.po_number'), dataIndex: 'po_number', key: 'po_number', render: (v: string) => <MonoId>{v}</MonoId> },
+                {
+                  title: t('field.po_number'),
+                  dataIndex: 'po_number',
+                  key: 'po_number',
+                  render: (v: string, r: InvoiceMatchSummary) =>
+                    r.po_id ? (
+                      <ResourcePreviewLink type="po" id={r.po_id} label={v} />
+                    ) : (
+                      <MonoId>{v}</MonoId>
+                    ),
+                },
                 { title: t('dashboard.qty_ordered'), dataIndex: 'qty_ordered', key: 'qty_ordered' },
                 { title: t('dashboard.qty_received'), dataIndex: 'qty_received', key: 'qty_received' },
                 { title: t('dashboard.qty_invoiced'), dataIndex: 'qty_invoiced', key: 'qty_invoiced' },
@@ -659,11 +684,7 @@ export function DashboardPage() {
                   title: t('dashboard.match_status'),
                   dataIndex: 'match_status',
                   key: 'match_status',
-                  render: (v: string) => (
-                    <Tag color={v === 'matched' ? 'green' : v === 'partial' ? 'orange' : 'red'}>
-                      {t(`status.${v}`)}
-                    </Tag>
-                  ),
+                  render: (v: string) => <StatusTag status={v} variant="dot" />,
                 },
               ]}
             />
@@ -690,10 +711,28 @@ export function DashboardPage() {
                   <List.Item style={{ paddingBlock: 6 }}>
                     <Space size="small" style={{ width: '100%', justifyContent: 'space-between', flexWrap: 'wrap' }}>
                       <Space size="small" wrap>
-                        <Text strong>{fmtAmount(item.amount, 'CNY')}</Text>
-                        <span className={stateClass}>{new Date(item.due_date).toLocaleDateString(i18n.language)}</span>
-                        {item.po_number && <Text type="secondary" style={{ fontSize: 12 }}>{t('dashboard.payment_po_label')}<MonoId>{item.po_number}</MonoId></Text>}
-                        {item.contract_number && <Text type="secondary" style={{ fontSize: 12 }}>{t('dashboard.payment_contract_label')}<MonoId>{item.contract_number}</MonoId></Text>}
+                        <Text strong>{fmtAmountNode(item.amount, item.currency || 'CNY')}</Text>
+                        <span className={stateClass}>{fmtDateNode(item.due_date)}</span>
+                        {item.po_number && (
+                          <Space size={4}>
+                            <Text type="secondary" style={{ fontSize: 12 }}>{t('dashboard.payment_po_label')}</Text>
+                            {item.po_id ? (
+                              <ResourcePreviewLink type="po" id={item.po_id} label={item.po_number} />
+                            ) : (
+                              <MonoId>{item.po_number}</MonoId>
+                            )}
+                          </Space>
+                        )}
+                        {item.contract_number && (
+                          <Space size={4}>
+                            <Text type="secondary" style={{ fontSize: 12 }}>{t('dashboard.payment_contract_label')}</Text>
+                            {item.contract_id ? (
+                              <ResourcePreviewLink type="contract" id={item.contract_id} label={item.contract_number} />
+                            ) : (
+                              <MonoId>{item.contract_number}</MonoId>
+                            )}
+                          </Space>
+                        )}
                       </Space>
                       <Text type="secondary" style={{ fontSize: 12 }}>{t('dashboard.payment_installment_label')}{item.installment_no}</Text>
                     </Space>
@@ -842,39 +881,6 @@ export function DashboardPage() {
     }
   }
 
-  if (showWelcome) {
-    return (
-      <Space direction="vertical" size="large" style={{ width: '100%', paddingTop: 60, paddingBottom: token.paddingXL }}>
-        <Card
-          style={{ maxWidth: 600, margin: '0 auto' }}
-          title={<Typography.Title level={3} style={{ margin: 0 }}>{t('welcome.title')}</Typography.Title>}
-        >
-          <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-            <Text>
-              {t('welcome.role_label')}: <Tag color="blue">{t(`role.${role}`)}</Tag>
-            </Text>
-            <Space wrap>
-              <Button type="primary" onClick={() => navigate('/purchase-requisitions/new')}>
-                {t('welcome.create_pr')}
-              </Button>
-              <Button onClick={() => navigate('/dashboard')}>
-                {t('welcome.view_dashboard')}
-              </Button>
-              <Button
-                onClick={() => {
-                  setShowWelcome(false)
-                  localStorage.setItem('mica.welcome_dismissed', '1')
-                }}
-              >
-                {t('welcome.got_it')}
-              </Button>
-            </Space>
-          </Space>
-        </Card>
-      </Space>
-    )
-  }
-
   const { primaryAction, dropdownItems } = useMemo(() => {
     type Action = {
       key: string
@@ -949,6 +955,39 @@ export function DashboardPage() {
     }
   }, [role, isRequester, isItBuyer, isProcurementMgr, isFinanceAuditor, isDeptManager, pending.length, myPrs.length, navigate, t])
 
+  if (showWelcome) {
+    return (
+      <Space direction="vertical" size="large" style={{ width: '100%', paddingTop: 60, paddingBottom: token.paddingXL }}>
+        <Card
+          style={{ maxWidth: 600, margin: '0 auto' }}
+          title={<Typography.Title level={3} style={{ margin: 0 }}>{t('welcome.title')}</Typography.Title>}
+        >
+          <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+            <Text>
+              {t('welcome.role_label')}: <StatusTag state="info">{t(`role.${role}`)}</StatusTag>
+            </Text>
+            <Space wrap>
+              <Button type="primary" onClick={() => navigate('/purchase-requisitions/new')}>
+                {t('welcome.create_pr')}
+              </Button>
+              <Button onClick={() => navigate('/dashboard')}>
+                {t('welcome.view_dashboard')}
+              </Button>
+              <Button
+                onClick={() => {
+                  setShowWelcome(false)
+                  localStorage.setItem('mica.welcome_dismissed', '1')
+                }}
+              >
+                {t('welcome.got_it')}
+              </Button>
+            </Space>
+          </Space>
+        </Card>
+      </Space>
+    )
+  }
+
   return (
     <Space direction="vertical" size="middle" style={{ width: '100%', paddingBottom: token.paddingLG }}>
       <div
@@ -968,7 +1007,7 @@ export function DashboardPage() {
           {!isMobile && (
             <Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
               <ClockCircleOutlined style={{ marginRight: 4 }} />
-              {currentTime.toLocaleString()}
+              <LiveClock />
             </Text>
           )}
         </Space>

@@ -348,6 +348,9 @@ async def _seed_feishu_params(db) -> None:
                 )
             )
     await db.flush()
+    from app.services.system_params import system_params
+
+    system_params._cache.clear()
 
 
 async def _seed_contract_schedule_graph(db, *, buyer: User):

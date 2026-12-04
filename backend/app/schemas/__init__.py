@@ -519,8 +519,10 @@ class POOut(BaseModel):
     id: UUID
     po_number: str
     pr_id: UUID
+    pr_number: str | None = None
     pr_title: str | None = None
     supplier_id: UUID
+    supplier_name: str | None = None
     company_id: UUID
     # "Our purchasing entity" — inherited from the requisition at creation time.
     company_name: str | None = None
@@ -545,19 +547,41 @@ class POOut(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _fill_company_name(cls, value):
-        """The company name sits on the relationship, not on the order row.
-
-        Rewriting to a dict keeps ``from_attributes`` working for every other
-        field while letting ``company_name`` come from the joined company.
+        """Pull company_name, pr_number, and supplier_name from already-loaded relations
+        without triggering async lazy loads.
         """
         if isinstance(value, dict):
             return value
-        # Company carries name_zh / name_en, never a bare "name".
-        name = getattr(getattr(value, "company", None), "name_zh", None)
-        if name is None:
+        from sqlalchemy import inspect as sa_inspect
+
+        try:
+            unloaded = sa_inspect(value).unloaded
+        except Exception:
+            unloaded = set()
+
+        company_name = (
+            getattr(getattr(value, "company", None), "name_zh", None)
+            if "company" not in unloaded
+            else None
+        )
+        pr_number = (
+            getattr(getattr(value, "pr", None), "pr_number", None) if "pr" not in unloaded else None
+        )
+        supplier_name = (
+            getattr(getattr(value, "supplier", None), "name", None)
+            if "supplier" not in unloaded
+            else None
+        )
+        if company_name is None and pr_number is None and supplier_name is None:
             return value
-        data = {field: getattr(value, field, None) for field in cls.model_fields}
-        data["company_name"] = name
+        data = {
+            field: getattr(value, field, None)
+            for field in cls.model_fields
+            if field not in ("company_name", "pr_number", "supplier_name")
+        }
+        data["company_name"] = company_name
+        data["pr_number"] = pr_number
+        data["supplier_name"] = supplier_name
         return data
 
 
@@ -835,7 +859,9 @@ class ShipmentOut(BaseModel):
     id: UUID
     shipment_number: str
     po_id: UUID
+    po_number: str | None = None
     contract_id: UUID | None = None
+    contract_number: str | None = None
     batch_no: int
     is_default: bool
     status: str
@@ -962,6 +988,7 @@ class PaymentOut(BaseModel):
 
 
 class PaymentListOut(PaymentOut):
+    po_number: str | None = None
     contract_number: str | None = None
 
 
@@ -1115,6 +1142,7 @@ class ApprovalTaskOut(BaseModel):
     biz_number: str | None = None
     biz_title: str | None = None
     biz_amount: Decimal | None = None
+    biz_currency: str | None = None
     submitter_name: str | None = None
 
 

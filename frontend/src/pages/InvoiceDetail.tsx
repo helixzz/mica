@@ -21,6 +21,10 @@ import dayjs, { type Dayjs } from 'dayjs'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useParams } from 'react-router-dom'
 
+import { ResourcePreviewLink } from '@/components/ResourcePreview'
+import { StatusTag } from '@/components/ui/StatusTag'
+import { fmtDateNode } from '@/utils/format'
+
 import { api, type Invoice } from '@/api'
 import { extractError } from '@/api/client'
 import { fmtAmount, fmtAmountNode, fmtQty, fmtQtyNode } from '@/utils/format'
@@ -135,13 +139,11 @@ export function InvoiceDetailPage() {
           <Typography.Title level={3} style={{ margin: 0 }}>
             <MonoId>{inv.internal_number}</MonoId> · <MonoId>{inv.invoice_number}</MonoId>
           </Typography.Title>
-          <Tag color={statusColor[inv.status] || 'default'}>
-            {t(`status.${inv.status}` as 'status.draft')}
-          </Tag>
+          <StatusTag status={inv.status} />
           {inv.is_fully_matched ? (
-            <CheckCircleTwoTone twoToneColor="#2F8F69" style={{ fontSize: 20 }} />
+            <CheckCircleTwoTone twoToneColor="var(--color-state-success-500)" style={{ fontSize: 18 }} />
           ) : (
-            <WarningTwoTone twoToneColor="#C97B3F" style={{ fontSize: 20 }} />
+            <WarningTwoTone twoToneColor="var(--color-state-warning-500)" style={{ fontSize: 18 }} />
           )}
         </Space>
         <Space>
@@ -152,19 +154,31 @@ export function InvoiceDetailPage() {
 
       <Card>
         <Descriptions bordered size="small" column={3}>
-          <Descriptions.Item label={t('field.invoice_date')}>{inv.invoice_date}</Descriptions.Item>
-          <Descriptions.Item label={t('field.due_date')}>{inv.due_date || '-'}</Descriptions.Item>
-          <Descriptions.Item label={t('field.tax_number')}>{inv.tax_number || '-'}</Descriptions.Item>
+          <Descriptions.Item label={t('field.supplier')}>
+            <ResourcePreviewLink
+              type="supplier"
+              id={inv.supplier_id}
+              label={inv.supplier_id.slice(0, 8)}
+              mono={false}
+            />
+          </Descriptions.Item>
+          <Descriptions.Item label={t('field.invoice_date')}>
+            {fmtDateNode(inv.invoice_date)}
+          </Descriptions.Item>
+          <Descriptions.Item label={t('field.due_date')}>
+            {inv.due_date ? fmtDateNode(inv.due_date) : '—'}
+          </Descriptions.Item>
+          <Descriptions.Item label={t('field.tax_number')}>
+            {inv.tax_number ? <MonoId>{inv.tax_number}</MonoId> : '—'}
+          </Descriptions.Item>
           <Descriptions.Item label={t('field.subtotal')}>
-            {fmtAmount(inv.subtotal, inv.currency)}
+            {fmtAmountNode(inv.subtotal, inv.currency)}
           </Descriptions.Item>
           <Descriptions.Item label={t('field.tax_amount')}>
-            {fmtAmount(inv.tax_amount, inv.currency)}
+            {fmtAmountNode(inv.tax_amount, inv.currency)}
           </Descriptions.Item>
           <Descriptions.Item label={t('field.total_amount')}>
-            <strong>
-              {fmtAmount(inv.total_amount, inv.currency)}
-            </strong>
+            <strong>{fmtAmountNode(inv.total_amount, inv.currency)}</strong>
           </Descriptions.Item>
           {inv.notes && (
             <Descriptions.Item label={t('field.notes')} span={3}>

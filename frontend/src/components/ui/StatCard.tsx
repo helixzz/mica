@@ -79,10 +79,9 @@ export const StatCard: React.FC<StatCardProps> = ({
       style={{
         height: '100%',
         backgroundColor: token.colorBgContainer,
-        borderInlineStart: isAccent ? `3px solid ${token.colorPrimary}` : 'none',
-        transition: `all ${token.motionDurationMid} ${token.motionEaseInOut}`,
-        transform: isHovered ? 'translateY(-2px)' : 'none',
-        boxShadow: isHovered ? token.boxShadowSecondary : token.boxShadowTertiary,
+        border: `1px solid ${isHovered ? 'var(--color-border-strong)' : token.colorBorderSecondary}`,
+        borderInlineStart: isAccent ? `3px solid ${token.colorPrimary}` : undefined,
+        transition: `border-color ${token.motionDurationFast} ${token.motionEaseInOut}`,
       }}
       styles={{ body: { padding: cardPadding } }}
     >

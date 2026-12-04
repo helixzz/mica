@@ -79,7 +79,7 @@ export function PRListPage() {
     {
       title: t('field.pr_number'),
       dataIndex: 'pr_number',
-      render: (v, row) => <ResourcePreviewLink type="pr" id={row.id} label={v} />,
+      render: (v, row) => <ResourcePreviewLink type="pr" variant="primary" id={row.id} label={v} />,
       ...getColumnSearchProps('pr_number'),
     },
     {

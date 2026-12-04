@@ -1,27 +1,50 @@
-import { ExportOutlined } from '@ant-design/icons'
+import { ExportOutlined, ReloadOutlined } from '@ant-design/icons'
 import { Button, Divider, Popover, Progress, Skeleton, Space, Tag, Typography } from 'antd'
 import type { TooltipPlacement } from 'antd/es/tooltip'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router-dom'
 
 import {
   defaultEntityHref,
   fetchResourcePreview,
+  getCachedResourcePreview,
   type PreviewEntityType,
   type ResourcePreview,
 } from '@/api/preview'
-import { MonoId } from '@/components/ui/Mono'
-import { fmtAmountNode, fmtQtyNode } from '@/utils/format'
+import { MonoId, MonoNum } from '@/components/ui/Mono'
+import { StatusTag } from '@/components/ui/StatusTag'
+import { fmtAmountNode, fmtDateNode, fmtQtyNode } from '@/utils/format'
 
 export interface ResourcePreviewLinkProps {
   type: PreviewEntityType
   id?: string | null
   label?: string | null
+  /**
+   * - `primary`: Main entity identifier column in its own list page. Uses SPA
+   *   in-tab `<Link>` navigation, zero visual noise (no dashed line / icon),
+   *   and disables hover preview by default unless `preview` is explicitly true.
+   * - `reference` (default): Cross-entity reference link. Opens in a new tab
+   *   so filters/selections are preserved, with hover/focus preview and a quiet
+   *   hover-revealed external icon.
+   */
+  variant?: 'primary' | 'reference'
+  /** Override whether hover/focus preview popover is enabled. */
+  preview?: boolean
+  /** Pre-loaded preview payload (skips API fetch and skeleton completely). */
+  initialData?: ResourcePreview | null
   mono?: boolean
   showIcon?: boolean
   openInNewTab?: boolean
   placement?: TooltipPlacement
   children?: ReactNode
+}
+
+function isTouchOnlyDevice(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false
+  }
+  return window.matchMedia('(hover: none)').matches
 }
 
 function RowField({ label, value }: { label: string; value?: ReactNode }) {
@@ -42,16 +65,34 @@ export function ResourcePreviewLink({
   type,
   id,
   label,
+  variant = 'reference',
+  preview,
+  initialData = null,
   mono,
-  showIcon = true,
-  openInNewTab = true,
+  showIcon,
+  openInNewTab,
   placement = 'rightTop',
   children,
 }: ResourcePreviewLinkProps) {
   const { t } = useTranslation()
-  const [data, setData] = useState<ResourcePreview | null>(null)
+  const mountedRef = useRef(true)
+  const [data, setData] = useState<ResourcePreview | null>(initialData)
   const [loading, setLoading] = useState(false)
   const [failed, setFailed] = useState(false)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
+  useEffect(() => {
+    if (initialData) {
+      setData(initialData)
+      setFailed(false)
+    }
+  }, [initialData])
 
   if (!id) {
     if (children) return <>{children}</>
@@ -66,24 +107,78 @@ export function ResourcePreviewLink({
     )
   }
 
+  const isPrimary = variant === 'primary'
+  const resolvedOpenNewTab = openInNewTab ?? !isPrimary
+  const resolvedPreview = (preview ?? !isPrimary) && !isTouchOnlyDevice()
+  const resolvedShowIcon = showIcon ?? (!isPrimary && resolvedOpenNewTab)
   const useMono = mono ?? type !== 'supplier'
   const href = defaultEntityHref(type, id)
   const displayLabel = label || id.slice(0, 8)
 
-  const handleOpenChange = (visible: boolean) => {
-    if (!visible || data || loading) return
+  const loadPreview = (force = false) => {
+    if (initialData && !force) return
+    if (!force) {
+      const cached = getCachedResourcePreview(type, id)
+      if (cached) {
+        setData(cached)
+        setFailed(false)
+        return
+      }
+    }
     setLoading(true)
     setFailed(false)
-    fetchResourcePreview(type, id)
-      .then((res) => setData(res))
-      .catch(() => setFailed(true))
-      .finally(() => setLoading(false))
+    fetchResourcePreview(type, id, { force })
+      .then((res) => {
+        if (mountedRef.current) {
+          setData(res)
+          setFailed(false)
+        }
+      })
+      .catch(() => {
+        if (mountedRef.current) setFailed(true)
+      })
+      .finally(() => {
+        if (mountedRef.current) setLoading(false)
+      })
+  }
+
+  const handleOpenChange = (visible: boolean) => {
+    if (!visible || loading || initialData) return
+    loadPreview(false)
+  }
+
+  const linkClass = `mica-resource-link mica-resource-link--${variant}`
+  const innerContent = (
+    <>
+      {children ?? (useMono ? <MonoId>{displayLabel}</MonoId> : <span>{displayLabel}</span>)}
+      {resolvedShowIcon && <ExportOutlined className="mica-resource-link__ext" />}
+    </>
+  )
+
+  const anchor = resolvedOpenNewTab ? (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={linkClass}
+      onClick={(e) => e.stopPropagation()}
+    >
+      {innerContent}
+    </a>
+  ) : (
+    <Link to={href} className={linkClass} onClick={(e) => e.stopPropagation()}>
+      {innerContent}
+    </Link>
+  )
+
+  if (!resolvedPreview) {
+    return anchor
   }
 
   const renderCardContent = () => {
     if (loading) {
       return (
-        <div style={{ width: 310, padding: '4px 0' }}>
+        <div style={{ width: 320, minHeight: 168, padding: '4px 0' }}>
           <Skeleton active title={{ width: '70%' }} paragraph={{ rows: 3 }} />
         </div>
       )
@@ -91,21 +186,25 @@ export function ResourcePreviewLink({
 
     if (failed || !data) {
       return (
-        <div style={{ width: 260 }}>
+        <div style={{ width: 320 }}>
           <Space direction="vertical" size={8} style={{ width: '100%' }}>
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
               {t('preview.unavailable')}
             </Typography.Text>
-            <Button
-              size="small"
-              type="primary"
-              icon={<ExportOutlined />}
-              href={href}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              {t(`preview.open_${type}` as 'preview.open_contract')}
-            </Button>
+            <Space size={8}>
+              <Button
+                size="small"
+                icon={<ExportOutlined />}
+                href={href}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {t(`preview.open_${type}` as 'preview.open_contract')}
+              </Button>
+              <Button size="small" type="text" icon={<ReloadOutlined />} onClick={() => loadPreview(true)}>
+                {t('button.refresh')}
+              </Button>
+            </Space>
           </Space>
         </div>
       )
@@ -138,9 +237,9 @@ export function ResourcePreviewLink({
               {data.title || data.code}
             </Typography.Text>
             {data.status && (
-              <Tag style={{ marginInlineEnd: 0, flexShrink: 0 }}>
-                {t(`status.${data.status}` as 'status.active', data.status)}
-              </Tag>
+              <span style={{ flexShrink: 0 }}>
+                <StatusTag status={data.status} />
+              </span>
             )}
           </div>
 
@@ -173,8 +272,8 @@ export function ResourcePreviewLink({
           {totalNum > 0 && (
             <div
               style={{
-                background: 'var(--color-bg-subtle, #f7f6f5)',
-                borderRadius: 6,
+                background: 'var(--color-bg-subtle)',
+                borderRadius: 'var(--radius-md)',
                 padding: '8px 10px',
               }}
             >
@@ -227,15 +326,27 @@ export function ResourcePreviewLink({
             <RowField label={t('preview.department')} value={data.department_name} />
             <RowField label={t('preview.cost_center')} value={data.cost_center} />
             {data.item_count !== null && data.item_count !== undefined && (
-              <RowField label={t('preview.item_count')} value={String(data.item_count)} />
+              <RowField label={t('preview.item_count')} value={<MonoNum>{data.item_count}</MonoNum>} />
             )}
-            <RowField label={t('preview.signed_date')} value={data.signed_date} />
-            <RowField label={t('preview.expiry_date')} value={data.expiry_date} />
-            <RowField label={t('preview.invoice_date')} value={data.invoice_date} />
-            <RowField label={t('preview.due_date')} value={data.due_date} />
+            <RowField
+              label={t('preview.signed_date')}
+              value={data.signed_date ? fmtDateNode(data.signed_date) : null}
+            />
+            <RowField
+              label={t('preview.expiry_date')}
+              value={data.expiry_date ? fmtDateNode(data.expiry_date) : null}
+            />
+            <RowField
+              label={t('preview.invoice_date')}
+              value={data.invoice_date ? fmtDateNode(data.invoice_date) : null}
+            />
+            <RowField
+              label={t('preview.due_date')}
+              value={data.due_date ? fmtDateNode(data.due_date) : null}
+            />
             <RowField
               label={t('preview.expected_delivery')}
-              value={data.expected_delivery_date}
+              value={data.expected_delivery_date ? fmtDateNode(data.expected_delivery_date) : null}
             />
             {qtyOrdered > 0 && (
               <RowField
@@ -248,8 +359,14 @@ export function ResourcePreviewLink({
               />
             )}
             <RowField label={t('preview.contact')} value={data.contact_name} />
-            <RowField label={t('preview.phone')} value={data.contact_phone} />
-            <RowField label={t('preview.tax_number')} value={data.tax_number} />
+            <RowField
+              label={t('preview.phone')}
+              value={data.contact_phone ? <MonoNum>{data.contact_phone}</MonoNum> : null}
+            />
+            <RowField
+              label={t('preview.tax_number')}
+              value={data.tax_number ? <MonoId>{data.tax_number}</MonoId> : null}
+            />
             <RowField label={t('preview.bank')} value={data.payee_bank} />
             <RowField
               label={t('preview.bank_account')}
@@ -266,9 +383,12 @@ export function ResourcePreviewLink({
               />
             )}
             {data.quote_count !== null && data.quote_count !== undefined && (
-              <RowField label={t('preview.quote_count')} value={String(data.quote_count)} />
+              <RowField label={t('preview.quote_count')} value={<MonoNum>{data.quote_count}</MonoNum>} />
             )}
-            <RowField label={t('preview.deadline')} value={data.deadline} />
+            <RowField
+              label={t('preview.deadline')}
+              value={data.deadline ? fmtDateNode(data.deadline) : null}
+            />
             <RowField label={t('preview.category')} value={data.category_name} />
             <RowField label={t('preview.specification')} value={data.specification} />
             <RowField label={t('preview.uom')} value={data.uom} />
@@ -285,7 +405,6 @@ export function ResourcePreviewLink({
           <Space wrap size={8}>
             <Button
               size="small"
-              type="primary"
               icon={<ExportOutlined />}
               href={data.href || href}
               target="_blank"
@@ -335,33 +454,13 @@ export function ResourcePreviewLink({
   return (
     <Popover
       content={renderCardContent}
-      trigger="hover"
+      trigger={['hover', 'focus']}
       placement={placement}
-      mouseEnterDelay={0.25}
+      mouseEnterDelay={0.28}
       mouseLeaveDelay={0.15}
       onOpenChange={handleOpenChange}
     >
-      <a
-        href={href}
-        target={openInNewTab ? '_blank' : undefined}
-        rel={openInNewTab ? 'noopener noreferrer' : undefined}
-        onClick={(e) => e.stopPropagation()}
-        style={{
-          color: 'inherit',
-          textDecoration: 'underline',
-          textDecorationStyle: 'dashed',
-          textUnderlineOffset: 3,
-          textDecorationColor: 'var(--color-border-strong, #b8b2aa)',
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: 4,
-        }}
-      >
-        {children ?? (useMono ? <MonoId>{displayLabel}</MonoId> : <span>{displayLabel}</span>)}
-        {showIcon && (
-          <ExportOutlined style={{ fontSize: 11, color: 'var(--color-text-tertiary)' }} />
-        )}
-      </a>
+      {anchor}
     </Popover>
   )
 }

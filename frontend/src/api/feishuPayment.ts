@@ -61,7 +61,9 @@ export interface FeishuDraftItem {
   raw_company_name: string
   entity_supported: boolean
   amount: string
-  currency: 'CNY' | 'USD' | 'HKD'
+  currency: string
+  currency_supported?: boolean
+  supplier_id?: string | null
   payee_name: string
   payee_bank: string
   payee_bank_account: string

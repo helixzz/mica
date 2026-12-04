@@ -170,7 +170,9 @@ export default function ItemsPage() {
                   dataIndex: 'code',
                   width: 170,
                   sorter: (a, b) => a.code.localeCompare(b.code),
-                  render: (v: string, r: Item) => <ResourcePreviewLink type="item" id={r.id} label={v} />,
+                  render: (v: string, r: Item) => (
+                    <ResourcePreviewLink type="item" variant="primary" id={r.id} label={v} />
+                  ),
                 },
                 { title: t('field.item_name'), dataIndex: 'name', width: 260, sorter: (a, b) => a.name.localeCompare(b.name) },
                 {

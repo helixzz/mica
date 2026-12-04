@@ -1734,6 +1734,30 @@
       "preview_receipt_progress": "收货进度",
       "preview_open_contract": "新窗口打开合同",
       "preview_open_po": "新窗口打开订单",
+      "summary_count": "共 {{count}} 笔明细",
+      "row_needs_fix": "需处理",
+      "row_has_warning": "待完善",
+      "warning_active_approval": "该期付款计划已有进行中的飞书审批单，不可重复发起。",
+      "warning_already_paid": "该期付款计划已标记为已付款，请勿重复发起审批。",
+      "warning_unsupported_currency": "飞书付款审批模板仅支持 CNY / USD / HKD，当前币种「{{currency}}」不支持直接提交，请改走线下付款流程或核对合同币种。",
+      "warning_missing_bank": "该供应商尚未维护完整的收款开户行或银行账号，请补充后再提交。",
+      "warning_missing_contract": "该合同在 Mica 中暂无合同扫描件，请在此处直接上传合同附件。",
+      "go_edit_supplier": "去维护供应商",
+      "validation_bank_required": "明细 #{{index}} 请填写完整的收款单位、开户行与银行账号",
+      "pending_invoice_banner": "财务已完成打款并上传回单，当前正等待补交发票。在飞书完成补票后，也可在「付款记录」页关联对应发票完成闭环。",
+      "manual_execute": "手工登记已付款（不走飞书）",
+      "locked_during_approval": "飞书审批进行中（{{number}}），编辑/直接执行/删除已锁定，如需修改请先撤回飞书审批。",
+      "attach_mode_existing": "关联已有发票",
+      "attach_mode_upload": "上传新建发票",
+      "timeline_type": {
+        "START": "发起申请",
+        "PASS": "同意/办理",
+        "REJECT": "拒绝",
+        "CANCEL": "撤回",
+        "CC": "抄送",
+        "TRANSFER": "转交",
+        "ROLLBACK_SELECTED": "退回"
+      },
       "stage": {
         "in_review": "审批中",
         "waiting_paper": "待交纸质材料",
@@ -1937,6 +1961,7 @@
     "rfq_quote": "询价报价（历史）"
   },
   "approvals": {
+    "stage": "审批环节",
     "review": "审批",
     "reject": "驳回",
     "task_detail": "审批详情",

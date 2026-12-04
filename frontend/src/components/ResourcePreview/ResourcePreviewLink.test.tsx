@@ -68,4 +68,42 @@ describe('ResourcePreviewLink', () => {
     const fallbackBtn = screen.getByRole('link', { name: /preview\.open_pr/ })
     expect(fallbackBtn).toHaveAttribute('href', '/purchase-requisitions/pr-9')
   })
+
+  it('renders primary list links as in-tab SPA links with zero hover fetch', () => {
+    const getSpy = vi.spyOn(client, 'get')
+    renderWithProviders(
+      <ResourcePreviewLink type="contract" variant="primary" id="c-99" label="ACME-2026-099" />,
+    )
+
+    const link = screen.getByRole('link', { name: /ACME-2026-099/ })
+    expect(link).toHaveAttribute('href', '/contracts/c-99')
+    expect(link).not.toHaveAttribute('target', '_blank')
+    fireEvent.mouseEnter(link)
+    expect(getSpy).not.toHaveBeenCalled()
+  })
+
+  it('uses initialData without issuing any API request', async () => {
+    const getSpy = vi.spyOn(client, 'get')
+    renderWithProviders(
+      <ResourcePreviewLink
+        type="contract"
+        id="c-1"
+        label="ACME-2026-001"
+        initialData={{
+          entity_type: 'contract',
+          id: 'c-1',
+          code: 'ACME-2026-001',
+          title: 'Preloaded Contract Title',
+          status: 'active',
+          href: '/contracts/c-1',
+          currency: 'CNY',
+          total_amount: '100000',
+        }}
+      />,
+    )
+
+    fireEvent.mouseEnter(screen.getByRole('link', { name: /ACME-2026-001/ }))
+    expect(await screen.findByText('Preloaded Contract Title')).toBeInTheDocument()
+    expect(getSpy).not.toHaveBeenCalled()
+  })
 })

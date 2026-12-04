@@ -4,6 +4,7 @@ import {
   EditOutlined,
   FileWordOutlined,
   LinkOutlined,
+  MoreOutlined,
   PlusOutlined,
   SendOutlined,
   ThunderboltOutlined,
@@ -15,6 +16,7 @@ import {
   Col,
   DatePicker,
   Drawer,
+  Dropdown,
   Form,
   Input,
   InputNumber,
@@ -25,9 +27,11 @@ import {
   Statistic,
   Table,
   Tag,
+  Tooltip,
   Typography,
   message,
 } from 'antd'
+import type { MenuProps } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -43,19 +47,12 @@ import {
 } from '@/components/FeishuPayment'
 import { PaymentExecuteModal, type InvoiceTiming } from '@/components/PaymentExecuteModal'
 import { MonoId } from '@/components/ui/Mono'
+import { StatusTag as UnifiedStatusTag } from '@/components/ui/StatusTag'
 import { extractError } from '@/api/client'
-import { fmtAmount, fmtAmountNode, getCurrencySymbol } from '@/utils/format'
+import { fmtAmount, fmtAmountNode, fmtDateNode, getCurrencySymbol } from '@/utils/format'
 
 function StatusTag({ status }: { status: string }) {
-  const { t } = useTranslation()
-  const colorMap: Record<string, string> = {
-    planned: 'default',
-    due: 'warning',
-    paid: 'success',
-    partially_paid: 'processing',
-    cancelled: 'error',
-  }
-  return <Tag color={colorMap[status] || 'default'}>{t(`status.${status}` as 'status.pending')}</Tag>
+  return <UnifiedStatusTag status={status} variant="dot" />
 }
 
 interface ScheduleTemplate {
@@ -412,6 +409,7 @@ export function PaymentScheduleTab({
       title: t('contract.planned_date'),
       dataIndex: 'planned_date',
       width: 120,
+      render: (v: string | null) => (v ? fmtDateNode(v) : '—'),
     },
     {
       title: t('contract.trigger_type'),
@@ -442,7 +440,7 @@ export function PaymentScheduleTab({
             onClick={() => setDetailApproval(appr)}
           >
             <Space direction="vertical" size={2} align="start">
-              <FeishuApprovalStageTag stage={appr.business_stage} />
+              <FeishuApprovalStageTag stage={appr.business_stage} variant="dot" />
               <MonoId>{appr.serial_number || appr.instance_code.slice(0, 10)}</MonoId>
             </Space>
           </Button>
@@ -452,22 +450,69 @@ export function PaymentScheduleTab({
     {
       title: t('field.actions'),
       key: 'actions',
-      width: 360,
+      width: 210,
       render: (_, r) => {
         const appr = approvalByScheduleId.get(r.id)
         const hasActiveApproval =
           appr !== undefined && !['rejected', 'canceled'].includes(appr.business_stage)
+        const lockedHint = hasActiveApproval
+          ? t('feishu.payment.locked_during_approval', {
+              number: appr.serial_number || appr.instance_code.slice(0, 10),
+            })
+          : undefined
+
+        const menuItems: MenuProps['items'] = [
+          {
+            key: 'payment_form',
+            icon: <FileWordOutlined />,
+            label: t('contract.generate_payment_form'),
+            onClick: () => void handleGeneratePaymentForm(r),
+          },
+        ]
+
+        if (canWrite && r.status !== 'paid') {
+          if (!hasActiveApproval) {
+            menuItems.push({
+              key: 'link_feishu',
+              icon: <LinkOutlined />,
+              label: t('feishu.payment.link_existing'),
+              onClick: () => setLinkScheduleIds([r.id]),
+            })
+          }
+          menuItems.push(
+            {
+              key: 'manual_execute',
+              icon: <SendOutlined />,
+              label: t('feishu.payment.manual_execute'),
+              disabled: hasActiveApproval,
+              onClick: () => handleExecute(r),
+            },
+            {
+              key: 'edit',
+              icon: <EditOutlined />,
+              label: t('button.edit'),
+              disabled: hasActiveApproval,
+              onClick: () => handleEdit(r),
+            },
+          )
+          if (r.status !== 'partially_paid') {
+            menuItems.push(
+              { type: 'divider' },
+              {
+                key: 'delete',
+                icon: <DeleteOutlined />,
+                label: t('button.delete'),
+                danger: true,
+                disabled: hasActiveApproval,
+                onClick: () => handleDelete(r),
+              },
+            )
+          }
+        }
+
         return (
-          <Space size="small" wrap>
-            <Button
-              size="small"
-              icon={<FileWordOutlined />}
-              onClick={() => handleGeneratePaymentForm(r)}
-              title={t('contract.generate_payment_form')}
-            >
-              {t('contract.generate_payment_form_short')}
-            </Button>
-            {canWrite && r.status !== 'paid' && !hasActiveApproval && (
+          <Space size={6}>
+            {canWrite && r.status !== 'paid' && !hasActiveApproval ? (
               <Button
                 size="small"
                 icon={<ThunderboltOutlined />}
@@ -475,35 +520,20 @@ export function PaymentScheduleTab({
               >
                 {t('feishu.payment.launch_single')}
               </Button>
-            )}
-            {canWrite && r.status !== 'paid' && (
+            ) : (
               <Button
                 size="small"
-                icon={<EditOutlined />}
-                onClick={() => handleEdit(r)}
-                title={t('button.edit')}
+                icon={<FileWordOutlined />}
+                onClick={() => void handleGeneratePaymentForm(r)}
               >
-                {t('button.edit')}
+                {t('contract.generate_payment_form_short')}
               </Button>
             )}
-            {canWrite && r.status !== 'paid' && (
-              <Button
-                size="small"
-                type="primary"
-                icon={<SendOutlined />}
-                onClick={() => handleExecute(r)}
-              >
-                {t('contract.execute')}
-              </Button>
-            )}
-            {canWrite && r.status !== 'paid' && r.status !== 'partially_paid' && (
-              <Button
-                size="small"
-                danger
-                icon={<DeleteOutlined />}
-                onClick={() => handleDelete(r)}
-              />
-            )}
+            <Tooltip title={lockedHint}>
+              <Dropdown menu={{ items: menuItems }} trigger={['click']}>
+                <Button size="small" icon={<MoreOutlined />} aria-label={t('field.actions')} />
+              </Dropdown>
+            </Tooltip>
             {r.status === 'paid' && (
               <CheckCircleOutlined style={{ color: 'var(--color-viz-positive)' }} />
             )}

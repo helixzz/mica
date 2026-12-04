@@ -134,14 +134,20 @@ export function ShipmentsPage() {
       width: 170,
       render: (_: unknown, r: Shipment) => {
         if (r.contract_id) {
-          return <ResourcePreviewLink type="contract" id={r.contract_id} label={r.contract_id.slice(0, 8)} />
+          return (
+            <ResourcePreviewLink
+              type="contract"
+              id={r.contract_id}
+              label={r.contract_number || r.po_number || r.contract_id.slice(0, 8)}
+            />
+          )
         }
         const po = poList.find((p) => p.id === r.po_id)
         return (
           <ResourcePreviewLink
             type="po"
             id={r.po_id}
-            label={po?.po_number || r.po_id.slice(0, 8)}
+            label={r.po_number || po?.po_number || r.po_id.slice(0, 8)}
           />
         )
       },

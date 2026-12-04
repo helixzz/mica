@@ -50,8 +50,8 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
   return (
     <div
       style={{
-        padding: `${token.paddingLG}px ${token.paddingXL}px`,
-        backgroundColor: token.colorBgContainer,
+        padding: `0 0 ${token.paddingMD}px`,
+        backgroundColor: 'transparent',
         borderBottom: `1px solid ${token.colorBorderSecondary}`,
         marginBottom: token.marginLG,
       }}

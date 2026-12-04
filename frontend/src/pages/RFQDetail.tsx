@@ -55,10 +55,11 @@ export default function RFQDetailPage() {
   if (!rfq) return <div>{t('message.loading')}</div>
 
   const supplierMap = Object.fromEntries(suppliers.map((s) => [s.id, s.name]))
-  const canSend = rfq.status === 'draft'
-  const canQuote = rfq.status === 'sent' || rfq.status === 'quoting'
-  const canAward = rfq.status === 'quoting' || rfq.status === 'evaluation'
-  const canEdit = ['admin', 'it_buyer', 'procurement_mgr'].includes(user?.role ?? '') && !['awarded', 'closed', 'cancelled'].includes(rfq.status)
+  const canManageRfq = ['admin', 'it_buyer', 'procurement_mgr'].includes(user?.role ?? '')
+  const canSend = canManageRfq && rfq.status === 'draft'
+  const canQuote = canManageRfq && (rfq.status === 'sent' || rfq.status === 'quoting')
+  const canAward = canManageRfq && (rfq.status === 'quoting' || rfq.status === 'evaluation')
+  const canEdit = canManageRfq && !['awarded', 'closed', 'cancelled'].includes(rfq.status)
 
   const doSend = async () => {
     setSending(true)
@@ -204,7 +205,9 @@ export default function RFQDetailPage() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <Space>
           <Typography.Title level={3} style={{ margin: 0 }}><MonoId>{rfq.rfq_number}</MonoId></Typography.Title>
-          <span className={statusStateClass[rfq.status] ?? 'tag-state tag-state--neutral'}>{rfq.status}</span>
+          <span className={statusStateClass[rfq.status] ?? 'tag-state tag-state--neutral'}>
+            {String(t(`status.${rfq.status}` as 'status.draft', rfq.status))}
+          </span>
         </Space>
         <Space>
           <Button onClick={() => navigate('/rfqs')}>{t('button.back')}</Button>

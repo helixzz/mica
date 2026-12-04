@@ -7,24 +7,25 @@ import {
 } from '@ant-design/icons'
 import {
   Alert,
+  Badge,
   Button,
   Input,
   InputNumber,
   Modal,
+  Radio,
+  Select,
   Space,
   Table,
   Tabs,
-  Tag,
   Typography,
   Upload,
   message,
 } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
-import dayjs from 'dayjs'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { api, type PaymentRecord } from '@/api'
+import { api, type InvoiceListRow, type PaymentRecord } from '@/api'
 import { extractError } from '@/api/client'
 import {
   feishuPaymentApi,
@@ -33,17 +34,20 @@ import {
 } from '@/api/feishuPayment'
 import { useAuth } from '@/auth/useAuth'
 import { ExportDrawer, canExport } from '@/components/Export'
-import { ResourcePreviewLink } from '@/components/ResourcePreview'
 import {
-  EntityPreviewLink,
   FeishuApprovalDetailDrawer,
   FeishuApprovalStageTag,
   FeishuPaymentApprovalModal,
   LinkFeishuApprovalModal,
 } from '@/components/FeishuPayment'
+import {
+  ResourcePreviewLink,
+  buildInitialEntityPreview,
+} from '@/components/ResourcePreview'
 import { MonoId } from '@/components/ui/Mono'
+import { StatusTag } from '@/components/ui/StatusTag'
 import { useTablePagination } from '@/hooks/useTablePagination'
-import { fmtAmountNode } from '@/utils/format'
+import { fmtAmountNode, fmtDateNode } from '@/utils/format'
 
 export function PaymentsPage() {
   const { t } = useTranslation()
@@ -53,7 +57,12 @@ export function PaymentsPage() {
   const [loading, setLoading] = useState(false)
   const { pagination } = useTablePagination()
   const [exportOpen, setExportOpen] = useState(false)
+
+  // Attach invoice modal (supports both linking existing invoice & uploading a new one)
   const [attaching, setAttaching] = useState<PaymentRecord | null>(null)
+  const [attachMode, setAttachMode] = useState<'existing' | 'upload'>('existing')
+  const [existingInvoices, setExistingInvoices] = useState<InvoiceListRow[]>([])
+  const [selectedExistingInvoiceId, setSelectedExistingInvoiceId] = useState<string | null>(null)
   const [attachFile, setAttachFile] = useState<File | null>(null)
   const [attachNumber, setAttachNumber] = useState('')
   const [attachAmount, setAttachAmount] = useState<number | null>(null)
@@ -118,6 +127,24 @@ export function PaymentsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  const activeApprovalCount = useMemo(
+    () =>
+      approvals.filter((a) => !['completed', 'rejected', 'canceled'].includes(a.business_stage))
+        .length,
+    [approvals],
+  )
+
+  const selectedTotals = useMemo(() => {
+    const selectedSet = new Set(selectedScheduleIds)
+    const totals: Record<string, number> = {}
+    for (const s of eligible) {
+      if (!selectedSet.has(s.schedule_id)) continue
+      const cur = s.currency || 'CNY'
+      totals[cur] = (totals[cur] || 0) + (Number(s.planned_amount) || 0)
+    }
+    return totals
+  }, [eligible, selectedScheduleIds])
+
   const handleSyncAll = async () => {
     setSyncingAll(true)
     try {
@@ -135,6 +162,68 @@ export function PaymentsPage() {
     }
   }
 
+  const openAttach = async (payment: PaymentRecord) => {
+    setAttaching(payment)
+    setAttachFile(null)
+    setAttachNumber('')
+    setAttachAmount(Number(payment.amount))
+    setSelectedExistingInvoiceId(null)
+    try {
+      const invs = await api.listInvoices()
+      const usable = invs.filter((i) => i.status !== 'cancelled')
+      setExistingInvoices(usable)
+      setAttachMode(usable.length > 0 ? 'existing' : 'upload')
+    } catch {
+      setExistingInvoices([])
+      setAttachMode('upload')
+    }
+  }
+
+  const submitAttach = async () => {
+    if (!attaching) return
+    setAttachingBusy(true)
+    try {
+      if (attachMode === 'existing') {
+        if (!selectedExistingInvoiceId) {
+          void message.warning(t('feishu.payment.select_existing_invoice'))
+          setAttachingBusy(false)
+          return
+        }
+        await api.attachPaymentInvoice(attaching.id, selectedExistingInvoiceId)
+      } else {
+        if (!attachFile || !attachNumber) {
+          void message.warning(t('pay.attach_required'))
+          setAttachingBusy(false)
+          return
+        }
+        const po = await api.getPO(attaching.po_id)
+        const document = await api.uploadDocument(attachFile, 'invoice')
+        const created = await api.createInvoice({
+          supplier_id: po.supplier_id,
+          invoice_number: attachNumber,
+          invoice_date: new Date().toISOString().slice(0, 10),
+          attachment_document_ids: [document.id],
+          lines: [
+            {
+              line_type: 'note',
+              item_name: t('pay.execution_line'),
+              qty: 1,
+              unit_price: attachAmount ?? Number(attaching.amount),
+            },
+          ],
+        })
+        await api.attachPaymentInvoice(attaching.id, created.invoice.id)
+      }
+      void message.success(t('pay.invoice_attached'))
+      setAttaching(null)
+      loadRecords()
+    } catch (e) {
+      void message.error(extractError(e).detail)
+    } finally {
+      setAttachingBusy(false)
+    }
+  }
+
   const columns: ColumnsType<PaymentRecord> = [
     {
       title: t('field.payment_number'),
@@ -144,19 +233,23 @@ export function PaymentsPage() {
     {
       title: t('feishu.payment.col_contract_or_po'),
       key: 'contract_or_po',
-      width: 170,
+      width: 175,
       render: (_, r) =>
         r.contract_id ? (
           <ResourcePreviewLink
             type="contract"
             id={r.contract_id}
-            label={r.contract_number || r.contract_id.slice(0, 8)}
+            label={r.contract_number || r.po_number || r.contract_id.slice(0, 8)}
           />
         ) : (
-          <ResourcePreviewLink type="po" id={r.po_id} label={r.po_id.slice(0, 8)} />
+          <ResourcePreviewLink
+            type="po"
+            id={r.po_id}
+            label={r.po_number || r.po_id.slice(0, 8)}
+          />
         ),
     },
-    { title: t('field.installment_no'), dataIndex: 'installment_no' },
+    { title: t('field.installment_no'), dataIndex: 'installment_no', width: 72 },
     {
       title: t('field.amount'),
       align: 'right',
@@ -166,52 +259,67 @@ export function PaymentsPage() {
       title: t('field.status'),
       dataIndex: 'status',
       filters: [
-        { text: 'pending', value: 'pending' },
-        { text: 'confirmed', value: 'confirmed' },
-        { text: 'cancelled', value: 'cancelled' },
+        { text: t('status.pending'), value: 'pending' },
+        { text: t('status.confirmed'), value: 'confirmed' },
+        { text: t('status.cancelled'), value: 'cancelled' },
       ],
       onFilter: (value: unknown, record: PaymentRecord) => record.status === value,
-      render: (s: string) => {
-        const cls =
-          s === 'confirmed'
-            ? 'tag-state--success'
-            : s === 'cancelled'
-              ? 'tag-state--error'
-              : 'tag-state--warning'
-        return <span className={`tag-state ${cls}`}>{t(`status.${s}` as 'status.pending')}</span>
-      },
+      render: (s: string) => <StatusTag status={s} variant="dot" />,
     },
-    { title: t('field.due_date'), dataIndex: 'due_date' },
-    { title: t('field.payment_date'), dataIndex: 'payment_date' },
-    { title: t('field.transaction_ref'), dataIndex: 'transaction_ref' },
+    {
+      title: t('field.due_date'),
+      dataIndex: 'due_date',
+      render: (v: string | null) => (v ? fmtDateNode(v) : '—'),
+    },
+    {
+      title: t('field.payment_date'),
+      dataIndex: 'payment_date',
+      render: (v: string | null) => (v ? fmtDateNode(v) : '—'),
+    },
+    {
+      title: t('field.transaction_ref'),
+      dataIndex: 'transaction_ref',
+      render: (v: string | null) => (v ? <MonoId>{v}</MonoId> : '—'),
+    },
     {
       title: t('pay.invoice_timing'),
       key: 'invoice_timing',
       render: (_: unknown, r: PaymentRecord) => {
-        if (!r.invoice_timing) return <span className="muted">—</span>
-        if (r.invoice_id) return <Tag color="success">{t('pay.invoice_settled')}</Tag>
+        if (!r.invoice_timing) return <Typography.Text type="secondary">—</Typography.Text>
+        if (r.invoice_id) {
+          return (
+            <ResourcePreviewLink
+              type="invoice"
+              id={r.invoice_id}
+              label={t('pay.invoice_settled')}
+              mono={false}
+            >
+              <StatusTag state="success">{t('pay.invoice_settled')}</StatusTag>
+            </ResourcePreviewLink>
+          )
+        }
         const days = r.invoice_due_date
           ? Math.ceil((new Date(r.invoice_due_date).getTime() - Date.now()) / 86400000)
           : null
         const overdue = days !== null && days < 0
         return (
-          <>
-            <Space size={4}>
-              <Tag color={overdue ? 'error' : 'warning'}>{t('pay.outstanding_invoice')}</Tag>
-              {days !== null && (
-                <Typography.Text type={overdue ? 'danger' : 'secondary'} style={{ fontSize: 12 }}>
-                  {overdue
-                    ? t('pay.invoice_overdue', { days: Math.abs(days) })
-                    : t('pay.invoice_due_in', { days })}
-                </Typography.Text>
-              )}
-            </Space>
-            {!r.invoice_id && (
-              <Button size="small" type="link" onClick={() => openAttach(r)}>
+          <Space size={6} wrap>
+            <StatusTag state={overdue ? 'error' : 'warning'}>
+              {t('pay.outstanding_invoice')}
+            </StatusTag>
+            {days !== null && (
+              <Typography.Text type={overdue ? 'danger' : 'secondary'} style={{ fontSize: 12 }}>
+                {overdue
+                  ? t('pay.invoice_overdue', { days: Math.abs(days) })
+                  : t('pay.invoice_due_in', { days })}
+              </Typography.Text>
+            )}
+            {canManageFeishuPayment && (
+              <Button size="small" type="link" style={{ padding: 0 }} onClick={() => void openAttach(r)}>
                 {t('pay.attach_invoice')}
               </Button>
             )}
-          </>
+          </Space>
         )
       },
     },
@@ -220,7 +328,7 @@ export function PaymentsPage() {
   const approvalColumns: ColumnsType<FeishuPaymentApproval> = [
     {
       title: t('feishu.payment.serial_number'),
-      width: 150,
+      width: 155,
       render: (_, r) => (
         <Button type="link" size="small" style={{ padding: 0 }} onClick={() => setDetailApproval(r)}>
           <MonoId>{r.serial_number || r.instance_code.slice(0, 12)}</MonoId>
@@ -246,12 +354,12 @@ export function PaymentsPage() {
     },
     {
       title: t('field.status'),
-      width: 160,
+      width: 170,
       render: (_, r) => (
         <Space direction="vertical" size={2}>
-          <FeishuApprovalStageTag stage={r.business_stage} />
+          <FeishuApprovalStageTag stage={r.business_stage} variant="dot" />
           {r.current_node_name && (
-            <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
               {r.current_node_name}
             </Typography.Text>
           )}
@@ -266,15 +374,15 @@ export function PaymentsPage() {
     },
     {
       title: t('feishu.payment.paid_at'),
-      width: 140,
-      render: (_, r) => (r.paid_at ? dayjs(r.paid_at).format('YYYY-MM-DD HH:mm') : '—'),
+      width: 155,
+      render: (_, r) => (r.paid_at ? fmtDateNode(r.paid_at, true) : '—'),
     },
     {
       title: t('feishu.payment.receipt_section'),
       width: 110,
       render: (_, r) =>
         r.receipt_documents.length > 0 ? (
-          <Tag color="success">{r.receipt_documents.length}</Tag>
+          <StatusTag state="success">{r.receipt_documents.length}</StatusTag>
         ) : (
           <Typography.Text type="secondary">—</Typography.Text>
         ),
@@ -285,7 +393,18 @@ export function PaymentsPage() {
     {
       title: t('feishu.payment.col_contract_or_po'),
       width: 190,
-      render: (_, r) => <EntityPreviewLink entity={r} currency={r.currency} />,
+      render: (_, r) => {
+        const preview = buildInitialEntityPreview(r, r.currency)
+        if (!preview) return <Typography.Text type="secondary">—</Typography.Text>
+        return (
+          <ResourcePreviewLink
+            type={preview.type}
+            id={preview.id}
+            label={preview.label}
+            initialData={preview.initialData}
+          />
+        )
+      },
     },
     {
       title: t('field.supplier'),
@@ -311,50 +430,9 @@ export function PaymentsPage() {
       title: t('contract.planned_date'),
       dataIndex: 'planned_date',
       width: 120,
-      render: (v?: string | null) => v || '—',
+      render: (v?: string | null) => (v ? fmtDateNode(v) : '—'),
     },
   ]
-
-  const openAttach = (payment: PaymentRecord) => {
-    setAttaching(payment)
-    setAttachFile(null)
-    setAttachNumber('')
-    setAttachAmount(Number(payment.amount))
-  }
-
-  const submitAttach = async () => {
-    if (!attaching || !attachFile || !attachNumber) {
-      void message.warning(t('pay.attach_required'))
-      return
-    }
-    setAttachingBusy(true)
-    try {
-      const po = await api.getPO(attaching.po_id)
-      const document = await api.uploadDocument(attachFile, 'invoice')
-      const created = await api.createInvoice({
-        supplier_id: po.supplier_id,
-        invoice_number: attachNumber,
-        invoice_date: new Date().toISOString().slice(0, 10),
-        attachment_document_ids: [document.id],
-        lines: [
-          {
-            line_type: 'note',
-            item_name: t('pay.execution_line'),
-            qty: 1,
-            unit_price: attachAmount ?? Number(attaching.amount),
-          },
-        ],
-      })
-      await api.attachPaymentInvoice(attaching.id, created.invoice.id)
-      void message.success(t('pay.invoice_attached'))
-      setAttaching(null)
-      loadRecords()
-    } catch (e) {
-      void message.error(extractError(e).detail)
-    } finally {
-      setAttachingBusy(false)
-    }
-  }
 
   const tabItems = [
     {
@@ -375,7 +453,14 @@ export function PaymentsPage() {
       ? [
           {
             key: 'feishu_approvals',
-            label: t('feishu.payment.tab_approvals'),
+            label: (
+              <Space size={6}>
+                <span>{t('feishu.payment.tab_approvals')}</span>
+                {activeApprovalCount > 0 && (
+                  <Badge count={activeApprovalCount} color="var(--color-primary-500)" />
+                )}
+              </Space>
+            ),
             children: (
               <Space direction="vertical" size="middle" style={{ width: '100%' }}>
                 {canManageFeishuPayment && (
@@ -406,9 +491,19 @@ export function PaymentsPage() {
       ? [
           {
             key: 'eligible_schedules',
-            label: t('feishu.payment.tab_eligible'),
+            label: (
+              <Space size={6}>
+                <span>{t('feishu.payment.tab_eligible')}</span>
+                {eligible.length > 0 && (
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    ({eligible.length})
+                  </Typography.Text>
+                )}
+              </Space>
+            ),
             children: (
               <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+                <Alert type="info" showIcon message={t('feishu.payment.eligible_hint')} />
                 <div
                   style={{
                     display: 'flex',
@@ -418,7 +513,20 @@ export function PaymentsPage() {
                     flexWrap: 'wrap',
                   }}
                 >
-                  <Alert type="info" showIcon message={t('feishu.payment.eligible_hint')} />
+                  <Space size={8} wrap>
+                    {selectedScheduleIds.length > 0 && (
+                      <>
+                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                          {t('feishu.payment.summary_count', { count: selectedScheduleIds.length })}
+                        </Typography.Text>
+                        {Object.entries(selectedTotals).map(([cur, amt]) => (
+                          <Typography.Text key={cur} strong>
+                            {fmtAmountNode(String(amt), cur)}
+                          </Typography.Text>
+                        ))}
+                      </>
+                    )}
+                  </Space>
                   <Space>
                     <Button
                       icon={<LinkOutlined />}
@@ -529,28 +637,55 @@ export function PaymentsPage() {
         destroyOnHidden
       >
         <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-          <Upload
-            maxCount={1}
-            accept="application/pdf,image/*"
-            beforeUpload={(selected) => {
-              setAttachFile(selected)
-              return false
-            }}
-            onRemove={() => setAttachFile(null)}
+          <Radio.Group
+            value={attachMode}
+            onChange={(e) => setAttachMode(e.target.value)}
+            optionType="button"
+            buttonStyle="solid"
           >
-            <Button icon={<UploadOutlined />}>{t('pay.invoice_upload')}</Button>
-          </Upload>
-          <Input
-            placeholder={t('field.invoice_number')}
-            value={attachNumber}
-            onChange={(e) => setAttachNumber(e.target.value)}
-          />
-          <InputNumber
-            style={{ width: '100%' }}
-            value={attachAmount ?? undefined}
-            onChange={(value) => setAttachAmount(value === null ? null : Number(value))}
-            placeholder={t('field.invoice_amount')}
-          />
+            <Radio.Button value="existing">{t('feishu.payment.attach_mode_existing')}</Radio.Button>
+            <Radio.Button value="upload">{t('feishu.payment.attach_mode_upload')}</Radio.Button>
+          </Radio.Group>
+
+          {attachMode === 'existing' ? (
+            <Select
+              showSearch
+              style={{ width: '100%' }}
+              optionFilterProp="label"
+              placeholder={t('feishu.payment.select_existing_invoice')}
+              value={selectedExistingInvoiceId || undefined}
+              onChange={(val) => setSelectedExistingInvoiceId(val)}
+              options={existingInvoices.map((inv) => ({
+                value: inv.id,
+                label: `${inv.invoice_number} (${inv.internal_number}) · ${inv.currency} ${inv.total_amount}`,
+              }))}
+            />
+          ) : (
+            <>
+              <Upload
+                maxCount={1}
+                accept="application/pdf,image/*"
+                beforeUpload={(selected) => {
+                  setAttachFile(selected)
+                  return false
+                }}
+                onRemove={() => setAttachFile(null)}
+              >
+                <Button icon={<UploadOutlined />}>{t('pay.invoice_upload')}</Button>
+              </Upload>
+              <Input
+                placeholder={t('field.invoice_number')}
+                value={attachNumber}
+                onChange={(e) => setAttachNumber(e.target.value)}
+              />
+              <InputNumber
+                style={{ width: '100%' }}
+                value={attachAmount ?? undefined}
+                onChange={(value) => setAttachAmount(value === null ? null : Number(value))}
+                placeholder={t('field.invoice_amount')}
+              />
+            </>
+          )}
         </Space>
       </Modal>
     </Space>

@@ -97,7 +97,7 @@ export function LinkFeishuApprovalModal({
           <Space direction="vertical" size={0} align="end">
             {fmtAmountNode(first.amount, first.currency)}
             {r.rows.length > 1 && (
-              <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                 +{r.rows.length - 1}
               </Typography.Text>
             )}

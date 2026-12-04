@@ -21,7 +21,27 @@ router = APIRouter()
 
 @router.get("/approval/pending", response_model=list[ApprovalTaskOut], tags=["approval"])
 async def my_pending(user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]):
+    from sqlalchemy import select
+
+    from app.models import PurchaseRequisition
+
     tasks = await svc.list_pending_tasks_for_user(db, user)
+    pr_ids = {
+        t.instance.biz_id
+        for t in tasks
+        if t.instance and t.instance.biz_type == "PR" and t.instance.biz_id is not None
+    }
+    pr_currency_map: dict[UUID, str] = {}
+    if pr_ids:
+        rows = (
+            await db.execute(
+                select(PurchaseRequisition.id, PurchaseRequisition.currency).where(
+                    PurchaseRequisition.id.in_(pr_ids)
+                )
+            )
+        ).all()
+        pr_currency_map = {row[0]: row[1] for row in rows}
+
     result = []
     for t in tasks:
         out = ApprovalTaskOut.model_validate(t)
@@ -30,6 +50,7 @@ async def my_pending(user: CurrentUser, db: Annotated[AsyncSession, Depends(get_
             out.biz_number = t.instance.biz_number
             out.biz_title = t.instance.title
             out.biz_amount = t.instance.amount
+            out.biz_currency = pr_currency_map.get(t.instance.biz_id, "CNY")
             if hasattr(t.instance, "submitter") and t.instance.submitter:
                 out.submitter_name = t.instance.submitter.display_name
         result.append(out)

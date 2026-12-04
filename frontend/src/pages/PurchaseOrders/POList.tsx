@@ -81,7 +81,7 @@ export function POListPage() {
         key: COLUMN_KEYS.poNumber,
         title: t('field.po_number'),
         dataIndex: 'po_number',
-        render: (v, r) => <ResourcePreviewLink type="po" id={r.id} label={v} />,
+        render: (v, r) => <ResourcePreviewLink type="po" variant="primary" id={r.id} label={v} />,
         fixed: 'left' as const,
       },
       {

@@ -1,28 +1,30 @@
-import { Tag } from 'antd'
 import { useTranslation } from 'react-i18next'
 
 import type { FeishuPaymentApproval } from '@/api/feishuPayment'
+import { StatusTag, type SemanticState } from '@/components/ui/StatusTag'
 
-const STAGE_COLOR: Record<string, string> = {
-  in_review: 'processing',
-  waiting_paper: 'gold',
-  finance_review: 'blue',
-  paying: 'cyan',
-  paid_pending_invoice: 'orange',
+const STAGE_STATE: Record<string, SemanticState> = {
+  in_review: 'progress',
+  waiting_paper: 'warning',
+  finance_review: 'info',
+  paying: 'progress',
+  paid_pending_invoice: 'warning',
   completed: 'success',
   rejected: 'error',
-  canceled: 'default',
+  canceled: 'neutral',
 }
 
 export function FeishuApprovalStageTag({
   stage,
+  variant = 'tag',
 }: {
   stage: FeishuPaymentApproval['business_stage'] | string
+  variant?: 'tag' | 'dot'
 }) {
   const { t } = useTranslation()
   return (
-    <Tag color={STAGE_COLOR[stage] || 'default'}>
+    <StatusTag state={STAGE_STATE[stage] || 'neutral'} variant={variant}>
       {t(`feishu.payment.stage.${stage}` as 'feishu.payment.stage.in_review')}
-    </Tag>
+    </StatusTag>
   )
 }

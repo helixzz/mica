@@ -361,7 +361,9 @@ export interface Shipment {
   id: string
   shipment_number: string
   po_id: string
+  po_number?: string | null
   contract_id: string | null
+  contract_number?: string | null
   batch_no: number
   is_default: boolean
   status: string
@@ -391,6 +393,7 @@ export interface PaymentRecord {
   id: string
   payment_number: string
   po_id: string
+  po_number?: string | null
   contract_id: string | null
   contract_number?: string | null
   schedule_item_id: string | null
@@ -510,6 +513,7 @@ export interface ApprovalTask {
   biz_number: string | null
   biz_title: string | null
   biz_amount: number | null
+  biz_currency?: string | null
   submitter_name: string | null
 }
 
@@ -581,6 +585,8 @@ export interface SKUBenchmark {
 export interface SKUAnomaly {
   id: string
   item_id: string
+  item_code?: string | null
+  item_name?: string | null
   price_record_id: string | null
   baseline_avg_price: string
   observed_price: string
@@ -972,7 +978,9 @@ export interface AnalyticsData {
 }
 
 export interface InvoiceMatchSummary {
+  po_id?: string
   po_number: string
+  currency?: string
   total_amount: number
   amount_invoiced: number
   qty_ordered: number
@@ -983,8 +991,11 @@ export interface InvoiceMatchSummary {
 
 export interface PaymentCalendarItem {
   id: string
+  po_id?: string | null
   po_number: string | null
+  contract_id?: string | null
   contract_number: string | null
+  currency?: string
   installment_no: number
   amount: number
   due_date: string

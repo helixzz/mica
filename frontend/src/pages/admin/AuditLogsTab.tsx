@@ -177,8 +177,8 @@ export function AuditLogsTab() {
         style={{
           margin: 0,
           padding: 12,
-          background: 'var(--color-bg-container, #fafafa)',
-          borderRadius: 6,
+          background: 'var(--color-bg-elevated)',
+          borderRadius: 'var(--radius-md)',
           fontSize: 12,
           maxHeight: 300,
           overflow: 'auto',
