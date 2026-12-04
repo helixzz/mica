@@ -2,6 +2,7 @@ import { Col, Row, Space, Tag, Typography, theme, Button, Dropdown, Grid, List, 
 import { memo, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router-dom'
+import { ResourcePreviewLink } from '@/components/ResourcePreview'
 import {
   AppstoreOutlined,
   AuditOutlined,
@@ -422,9 +423,11 @@ export function DashboardPage() {
                           ]}
                         >
                           <Space size="small" wrap style={{ flex: 1, minWidth: 0 }}>
-                            <Link to={`/purchase-requisitions/${item.biz_id}`}>
-                              <MonoId>{item.biz_number || item.instance_id.slice(0, 8)}</MonoId>
-                            </Link>
+                            <ResourcePreviewLink
+                              type="pr"
+                              id={item.biz_id}
+                              label={item.biz_number || item.instance_id.slice(0, 8)}
+                            />
                             <Text style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                               {item.biz_title || item.stage_name}
                             </Text>
@@ -456,7 +459,11 @@ export function DashboardPage() {
                             <List.Item style={{ paddingBlock: 6 }}>
                               <Space size="small" wrap style={{ width: '100%' }}>
                                 <Text>{item.title}</Text>
-                                <MonoId>{item.contract_number}</MonoId>
+                                <ResourcePreviewLink
+                                  type="contract"
+                                  id={item.id}
+                                  label={item.contract_number}
+                                />
                                 <span className="tag-state tag-state--error">{item.expiry_date}</span>
                               </Space>
                             </List.Item>
@@ -797,9 +804,11 @@ export function DashboardPage() {
                         ]}
                       >
                         <Space size="small" wrap style={{ flex: 1, minWidth: 0 }}>
-                          <Link to={`/purchase-requisitions/${item.pr_id}`}>
-                            <MonoId>{item.pr_number}</MonoId>
-                          </Link>
+                          <ResourcePreviewLink
+                            type="pr"
+                            id={item.pr_id}
+                            label={item.pr_number}
+                          />
                           <Text style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                             {item.title}
                           </Text>

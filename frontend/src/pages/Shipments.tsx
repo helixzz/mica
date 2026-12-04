@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next'
 import { api, type DeliveryPlan, type PurchaseOrder, type PurchaseOrderListItem, type Shipment } from '@/api'
 import { useAuth } from '@/auth/useAuth'
 import { ExportDrawer, canExport } from '@/components/Export'
+import { ResourcePreviewLink } from '@/components/ResourcePreview'
 import { useTablePagination } from '@/hooks/useTablePagination'
 import { ShipmentActions } from '@/components/ShipmentActions'
 import { fmtAmount, fmtQtyNode } from '@/utils/format'
@@ -49,6 +50,7 @@ export function ShipmentsPage() {
   const load = () => {
     setLoading(true)
     api.listShipments().then(setRows).finally(() => setLoading(false))
+    api.listPOs().then(setPoList).catch(() => {})
   }
   useEffect(load, [])
 
@@ -126,6 +128,24 @@ export function ShipmentsPage() {
 
   const columns: ColumnsType<Shipment> = [
     { title: t('field.shipment_number'), dataIndex: 'shipment_number', width: 150, render: (v: string) => <MonoId>{v}</MonoId> },
+    {
+      title: t('feishu.payment.col_contract_or_po'),
+      key: 'po_or_contract',
+      width: 170,
+      render: (_: unknown, r: Shipment) => {
+        if (r.contract_id) {
+          return <ResourcePreviewLink type="contract" id={r.contract_id} label={r.contract_id.slice(0, 8)} />
+        }
+        const po = poList.find((p) => p.id === r.po_id)
+        return (
+          <ResourcePreviewLink
+            type="po"
+            id={r.po_id}
+            label={po?.po_number || r.po_id.slice(0, 8)}
+          />
+        )
+      },
+    },
     { title: t('field.status'), dataIndex: 'status', width: 120, render: (s: string) => <span className={shipmentStatusStateClass[s] ?? 'tag-state tag-state--neutral'}>{t(`status.${s}` as 'status.pending')}</span> },
     { title: t('field.carrier'), dataIndex: 'carrier', render: (v: string | null) => v || '-' },
     { title: t('field.tracking_number'), dataIndex: 'tracking_number', render: (v: string | null) => v ? <MonoId>{v}</MonoId> : '-' },

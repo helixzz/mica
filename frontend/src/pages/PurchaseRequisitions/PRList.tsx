@@ -11,6 +11,7 @@ import { ExportDrawer, canExport } from '@/components/Export'
 import { useTablePagination } from '@/hooks/useTablePagination'
 import { fmtAmount, fmtAmountNode } from '@/utils/format'
 import { MonoId } from '@/components/ui/Mono'
+import { ResourcePreviewLink } from '@/components/ResourcePreview'
 
 const statusStateClass: Record<string, string> = {
   draft: 'tag-state tag-state--neutral',
@@ -78,7 +79,7 @@ export function PRListPage() {
     {
       title: t('field.pr_number'),
       dataIndex: 'pr_number',
-      render: (v, row) => <Link to={`/purchase-requisitions/${row.id}`}><MonoId>{v}</MonoId></Link>,
+      render: (v, row) => <ResourcePreviewLink type="pr" id={row.id} label={v} />,
       ...getColumnSearchProps('pr_number'),
     },
     {

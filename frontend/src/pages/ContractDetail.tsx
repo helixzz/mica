@@ -47,6 +47,7 @@ import { ContractFormModal } from '@/components/ContractFormModal'
 import { DeliveryPlanModal } from '@/components/DeliveryPlanModal'
 import { DocumentPreview } from '@/components/DocumentPreview'
 import { PaymentScheduleTab } from '@/components/PaymentScheduleTab'
+import { ResourcePreviewLink } from '@/components/ResourcePreview'
 import { ShipmentActions } from '@/components/ShipmentActions'
 import { ActivityTimeline } from '@/components/ActivityTimeline'
 import { fmtAmount, fmtAmountNode } from '@/utils/format'
@@ -306,7 +307,7 @@ export function ContractDetailPage() {
                     title: t('field.po_number'),
                     dataIndex: 'po_number',
                     render: (value: string, row: NonNullable<Contract['linked_pos']>[number]) => (
-                      <a onClick={() => navigate(`/purchase-orders/${row.id}`)}><MonoId>{value}</MonoId></a>
+                      <ResourcePreviewLink type="po" id={row.id} label={value} />
                     ),
                   },
                   {

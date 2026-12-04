@@ -3,14 +3,13 @@ import { Button, Space, Table, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router-dom'
 
 import { api, type InvoiceListRow } from '@/api'
 import { useAuth } from '@/auth/useAuth'
 import { ExportDrawer, canExport } from '@/components/Export'
+import { ResourcePreviewLink } from '@/components/ResourcePreview'
 import { useTablePagination } from '@/hooks/useTablePagination'
 import { fmtAmountNode } from '@/utils/format'
-import { MonoId } from '@/components/ui/Mono'
 
 const invoiceStatusStateClass: Record<string, string> = {
   draft: 'tag-state tag-state--neutral',
@@ -40,9 +39,13 @@ export function InvoicesPage() {
     {
       title: t('field.internal_number'),
       dataIndex: 'internal_number',
-      render: (v, r) => <Link to={`/invoices/${r.id}`}>{v}</Link>,
+      render: (v, r) => <ResourcePreviewLink type="invoice" id={r.id} label={v} />,
     },
-    { title: t('field.invoice_number'), dataIndex: 'invoice_number', render: (v: string) => <MonoId>{v}</MonoId> },
+    {
+      title: t('field.invoice_number'),
+      dataIndex: 'invoice_number',
+      render: (v: string, r) => <ResourcePreviewLink type="invoice" id={r.id} label={v} />,
+    },
     { title: t('field.invoice_date'), dataIndex: 'invoice_date' },
     { title: t('field.subtotal'), dataIndex: 'subtotal', align: 'right', render: (v: string, r) => fmtAmountNode(v, r.currency) },
     { title: t('field.tax_amount'), dataIndex: 'tax_amount', align: 'right', render: (v: string, r) => fmtAmountNode(v, r.currency) },

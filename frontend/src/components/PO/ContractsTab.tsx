@@ -1,11 +1,10 @@
 import { DisconnectOutlined, FileTextOutlined, LinkOutlined } from '@ant-design/icons'
 import { Button, Space, Table, Tag, Typography } from 'antd'
 import { useTranslation } from 'react-i18next'
-import { useNavigate } from 'react-router-dom'
 
 import { type Contract, type PurchaseOrder } from '@/api'
+import { ResourcePreviewLink } from '@/components/ResourcePreview'
 import { fmtAmount } from '@/utils/format'
-import { MonoId } from '@/components/ui/Mono'
 
 interface ContractsTabProps {
   contracts: Contract[]
@@ -25,7 +24,6 @@ export function ContractsTab({
   onUnlinkContract,
 }: ContractsTabProps) {
   const { t } = useTranslation()
-  const navigate = useNavigate()
 
   return (
     <>
@@ -67,7 +65,7 @@ export function ContractsTab({
               title: t('field.contract_number'),
               dataIndex: 'contract_number',
               render: (v: string, r: Contract) => (
-                <a onClick={() => navigate(`/contracts/${r.id}`)}><MonoId>{v}</MonoId></a>
+                <ResourcePreviewLink type="contract" id={r.id} label={v} />
               ),
             },
             { title: t('field.title'), dataIndex: 'title' },

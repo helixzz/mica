@@ -19,6 +19,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useParams } from 'react-router-dom'
 
+import { ResourcePreviewLink } from '@/components/ResourcePreview'
+
 import {
   api,
   type PurchaseRequisition,
@@ -571,7 +573,7 @@ export function PRDetailPage() {
                           title: t('field.po_number'),
                           dataIndex: 'po_number',
                           render: (v: string, r) => (
-                            <a onClick={() => navigate(`/purchase-orders/${r.id}`)}><MonoId>{v}</MonoId></a>
+                            <ResourcePreviewLink type="po" id={r.id} label={v} />
                           ),
                         },
                         {
@@ -624,7 +626,7 @@ export function PRDetailPage() {
                           title: t('field.contract_number'),
                           dataIndex: 'contract_number',
                           render: (v: string, r) => (
-                            <a onClick={() => navigate(`/contracts/${r.id}`)}><MonoId>{v}</MonoId></a>
+                            <ResourcePreviewLink type="contract" id={r.id} label={v} />
                           ),
                         },
                         { title: t('field.title'), dataIndex: 'title' },

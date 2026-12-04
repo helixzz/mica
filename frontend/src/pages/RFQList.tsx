@@ -6,6 +6,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { client } from '@/api/client'
 import { api, type PendingCollectionItem } from '@/api'
 import { MonoId } from '@/components/ui/Mono'
+import { ResourcePreviewLink } from '@/components/ResourcePreview'
 
 const statusStateClass: Record<string, string> = {
   draft: 'tag-state tag-state--neutral',
@@ -61,7 +62,11 @@ export default function RFQListPage() {
         dataSource={rfqs} rowKey="id" loading={loading} size="small"
         scroll={{ x: 'max-content' }}
         columns={[
-          { title: t('rfq.number'), dataIndex: 'rfq_number', render: (v: string, r: any) => <Link to={`/rfqs/${r.id}`}><MonoId>{v}</MonoId></Link> },
+          {
+            title: t('rfq.number'),
+            dataIndex: 'rfq_number',
+            render: (v: string, r: any) => <ResourcePreviewLink type="rfq" id={r.id} label={v} />,
+          },
           { title: t('field.title'), dataIndex: 'title' },
           { title: t('field.status'), dataIndex: 'status', render: (v: string) => <span className={statusStateClass[v] ?? 'tag-state tag-state--neutral'}>{v}</span> },
           { title: t('field.deadline'), dataIndex: 'deadline', render: (v: string | null) => v || '-' },

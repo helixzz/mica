@@ -17,6 +17,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router-dom'
 
+import { ResourcePreviewLink } from '@/components/ResourcePreview'
+
 import { api, type ApprovalTask } from '@/api'
 import { fmtAmount } from '@/utils/format'
 
@@ -82,9 +84,11 @@ export function ApprovalsPage() {
       title: t('field.pr_number'),
       dataIndex: 'biz_number',
       render: (_, r) => (
-        <Link to={`/purchase-requisitions/${r.biz_id}`}>
-          {r.biz_number || r.instance_id.slice(0, 8)}
-        </Link>
+        <ResourcePreviewLink
+          type="pr"
+          id={r.biz_id}
+          label={r.biz_number || r.instance_id.slice(0, 8)}
+        />
       ),
     },
     { title: t('field.title'), dataIndex: 'biz_title', ellipsis: true },
@@ -185,7 +189,11 @@ export function ApprovalsPage() {
           <Space direction="vertical" size="middle" style={{ width: '100%' }}>
             <Descriptions column={2} size="small" bordered>
               <Descriptions.Item label={t('field.pr_number')}>
-                {activeTask.biz_number || '-'}
+                <ResourcePreviewLink
+                  type="pr"
+                  id={activeTask.biz_id}
+                  label={activeTask.biz_number || '-'}
+                />
               </Descriptions.Item>
               <Descriptions.Item label={t('field.total_amount')}>
                 {activeTask.biz_amount != null ? fmtAmount(activeTask.biz_amount, 'CNY') : '-'}

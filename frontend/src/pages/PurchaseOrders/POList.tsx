@@ -10,6 +10,7 @@ import { usePersistedColumns } from '@/hooks/usePersistedColumns'
 import { api, type PurchaseOrderListItem } from '@/api'
 import { useAuth } from '@/auth/useAuth'
 import { ExportDrawer, canExport } from '@/components/Export'
+import { ResourcePreviewLink } from '@/components/ResourcePreview'
 import { useTablePagination } from '@/hooks/useTablePagination'
 import { fmtAmount, fmtAmountNode, fmtQty, fmtQtyNode } from '@/utils/format'
 import { MonoId } from '@/components/ui/Mono'
@@ -80,7 +81,7 @@ export function POListPage() {
         key: COLUMN_KEYS.poNumber,
         title: t('field.po_number'),
         dataIndex: 'po_number',
-        render: (v, r) => <Link to={`/purchase-orders/${r.id}`}><MonoId>{v}</MonoId></Link>,
+        render: (v, r) => <ResourcePreviewLink type="po" id={r.id} label={v} />,
         fixed: 'left' as const,
       },
       {
@@ -88,7 +89,7 @@ export function POListPage() {
         title: t('field.pr_number'),
         dataIndex: 'pr_number',
         render: (v: string | null, r) =>
-          v ? <Link to={`/purchase-requisitions/${r.pr_id}`}><MonoId>{v}</MonoId></Link> : '-',
+          v ? <ResourcePreviewLink type="pr" id={r.pr_id} label={v} /> : '-',
       },
       {
         key: COLUMN_KEYS.prTitle,
@@ -103,7 +104,7 @@ export function POListPage() {
         render: (v: string | null, r) =>
           v ? (
             <Space size={4}>
-              <span>{v}</span>
+              <ResourcePreviewLink type="supplier" id={r.supplier_id} label={v} mono={false} />
               {r.supplier_code && (
                 <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                   ({r.supplier_code})

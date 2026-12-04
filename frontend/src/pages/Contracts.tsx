@@ -23,6 +23,7 @@ import { useAuth } from '@/auth/useAuth'
 import { ContractFormModal } from '@/components/ContractFormModal'
 import { EmptyState } from '@/components/ui'
 import { ExportDrawer, canExport } from '@/components/Export'
+import { ResourcePreviewLink } from '@/components/ResourcePreview'
 import { useTablePagination } from '@/hooks/useTablePagination'
 import { fmtAmountNode } from '@/utils/format'
 import { showUndoToast } from '@/utils/undo'
@@ -148,14 +149,14 @@ export function ContractsPage() {
     {
       title: t('field.contract_number'),
       dataIndex: 'contract_number',
-      render: (v, r) => <Link to={`/contracts/${r.id}`}><MonoId>{v}</MonoId></Link>,
+      render: (v, r) => <ResourcePreviewLink type="contract" id={r.id} label={v} />,
     },
     { title: t('field.title'), dataIndex: 'title' },
     {
       title: t('field.po_number'),
       dataIndex: 'po_number',
       render: (v: string | null, r) =>
-        v ? <Link to={`/purchase-orders/${r.po_id}`}><MonoId>{v}</MonoId></Link> : '-',
+        v ? <ResourcePreviewLink type="po" id={r.po_id} label={v} /> : '-',
     },
     {
       title: t('field.status'),

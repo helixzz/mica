@@ -8,6 +8,7 @@ import { api, Contract, DeliveryPlan, DeliveryPlanOverview, PurchaseOrderListIte
 import { useAuth } from '@/auth/useAuth'
 import { DeliveryPlanModal } from '@/components/DeliveryPlanModal'
 import { ExportDrawer, canExport } from '@/components/Export'
+import { ResourcePreviewLink } from '@/components/ResourcePreview'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { StatCard } from '@/components/ui/StatCard'
@@ -135,21 +136,35 @@ export function DeliveryPlansPage() {
       title: t('nav.purchase_orders'),
       dataIndex: 'po_id',
       key: 'po_id',
-      width: 140,
-      render: (val: string) => pos.find(p => p.id === val)?.po_number || '-',
+      width: 160,
+      render: (val: string | null) => {
+        if (!val) return '-'
+        const poNum = pos.find(p => p.id === val)?.po_number || val.slice(0, 8)
+        return <ResourcePreviewLink type="po" id={val} label={poNum} />
+      },
     },
     {
       title: t('nav.contracts'),
       dataIndex: 'contract_id',
       key: 'contract_id',
-      width: 140,
-      render: (val: string) => contracts.find(c => c.id === val)?.contract_number || '-',
+      width: 170,
+      render: (val: string | null) => {
+        if (!val) return '-'
+        const cNum = contracts.find(c => c.id === val)?.contract_number || val.slice(0, 8)
+        return <ResourcePreviewLink type="contract" id={val} label={cNum} />
+      },
     },
     {
       title: t('nav.items'),
       dataIndex: 'item_name',
       key: 'item_name',
-      width: 140,
+      width: 160,
+      render: (val: string, record: DeliveryPlan) =>
+        record.item_id ? (
+          <ResourcePreviewLink type="item" id={record.item_id} label={val} mono={false} />
+        ) : (
+          val
+        ),
     },
     {
       title: t('delivery_plan.plan_name'),

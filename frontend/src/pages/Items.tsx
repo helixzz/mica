@@ -8,6 +8,7 @@ import { useAuth } from '@/auth/useAuth'
 import { ExportDrawer, canExport } from '@/components/Export'
 import { showUndoToast } from '@/utils/undo'
 import { MonoId } from '@/components/ui/Mono'
+import { ResourcePreviewLink } from '@/components/ResourcePreview'
 
 export default function ItemsPage() {
   const { t } = useTranslation()
@@ -164,7 +165,13 @@ export default function ItemsPage() {
                 onChange: (p, ps) => { setPage(p); setPageSize(ps) },
               }}
               columns={[
-                { title: t('item.code'), dataIndex: 'code', width: 160, sorter: (a, b) => a.code.localeCompare(b.code), render: (v: string) => <MonoId>{v}</MonoId> },
+                {
+                  title: t('item.code'),
+                  dataIndex: 'code',
+                  width: 170,
+                  sorter: (a, b) => a.code.localeCompare(b.code),
+                  render: (v: string, r: Item) => <ResourcePreviewLink type="item" id={r.id} label={v} />,
+                },
                 { title: t('field.item_name'), dataIndex: 'name', width: 260, sorter: (a, b) => a.name.localeCompare(b.name) },
                 {
                   title: t('item.category_label'), dataIndex: 'category_id', width: 140,

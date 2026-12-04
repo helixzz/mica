@@ -26,6 +26,7 @@ from app.api.v1 import (
     master_data,
     notifications,
     payment_schedule,
+    preview,
     purchase,
     recycle_bin,
     rfq,
@@ -70,6 +71,7 @@ api_router.include_router(system_params_admin.router)
 api_router.include_router(dashboard.router)
 api_router.include_router(delivery_plans.router)
 api_router.include_router(payment_schedule.router)
+api_router.include_router(preview.router)
 api_router.include_router(classification.router)
 api_router.include_router(import_excel.router)
 api_router.include_router(rfq.router)

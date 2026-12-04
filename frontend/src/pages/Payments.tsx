@@ -33,6 +33,7 @@ import {
 } from '@/api/feishuPayment'
 import { useAuth } from '@/auth/useAuth'
 import { ExportDrawer, canExport } from '@/components/Export'
+import { ResourcePreviewLink } from '@/components/ResourcePreview'
 import {
   EntityPreviewLink,
   FeishuApprovalDetailDrawer,
@@ -139,6 +140,21 @@ export function PaymentsPage() {
       title: t('field.payment_number'),
       dataIndex: 'payment_number',
       render: (v: string) => <MonoId>{v}</MonoId>,
+    },
+    {
+      title: t('feishu.payment.col_contract_or_po'),
+      key: 'contract_or_po',
+      width: 170,
+      render: (_, r) =>
+        r.contract_id ? (
+          <ResourcePreviewLink
+            type="contract"
+            id={r.contract_id}
+            label={r.contract_number || r.contract_id.slice(0, 8)}
+          />
+        ) : (
+          <ResourcePreviewLink type="po" id={r.po_id} label={r.po_id.slice(0, 8)} />
+        ),
     },
     { title: t('field.installment_no'), dataIndex: 'installment_no' },
     {
