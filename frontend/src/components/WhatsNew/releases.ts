@@ -24,6 +24,27 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.77.0',
+    date: '2026-12-04',
+    items: [
+      {
+        kind: 'improvement',
+        zh: '全站视觉与交互大幅升级：主列表单号回归页内秒开且去除多余虚线噪音，跨实体引用保留悬浮预览与新窗口直达；全站统一 6 态状态标签并区分侧边栏重复图标。',
+        en: 'Site-wide UX & design polish: primary list links now use quiet in-tab SPA navigation while cross-entity references keep hover/focus preview cards; unified 6-state status badges and deduplicated sidebar icons.',
+      },
+      {
+        kind: 'improvement',
+        zh: '飞书付款审批闭环加固：合并提单支持折叠卡片与按币种汇总、全面拦截不支持外币与缺失银行信息、审批在途锁定编辑与线下直付；付款记录支持关联已有发票补票。',
+        en: 'Hardened Feishu payment workflow: collapsible multi-row cards with live totals, blocking guards for unsupported currencies or missing bank details, active-approval edit locks, and linking existing invoices.',
+      },
+      {
+        kind: 'fix',
+        zh: '修复新用户关闭欢迎卡崩溃、审批与首页外币显示误标为人民币、部分列表裸露 UUID 编号，并在审批弹窗直接展示 PR 采购事由与物料明细。',
+        en: 'Fixed welcome-card crash, hardcoded CNY currency labels in approvals/dashboard, raw UUIDs in lists, and embedded PR reason & line items directly in the approval review modal.',
+      },
+    ],
+  },
+  {
     version: '1.76.1',
     date: '2026-12-04',
     items: [

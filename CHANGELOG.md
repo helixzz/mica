@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.77.0] — 2026-12-04
+
+### 改进与修复（全站 UX 与设计系统专项治理 Sprint A–C）
+
+- **可靠性与数据完整度**：
+  - 修复 `Dashboard` 首次用户关闭欢迎卡因 Hooks 顺序触发的 React #310 白屏崩溃；拆离独立 `<LiveClock />` 避免千行工作台每秒重渲染；修正未定义 CSS 变量。
+  - 后端 `PaymentListOut` / `ShipmentOut` / `ApprovalTaskOut` / `POOut` / `SKUAnomaly` 与 `Dashboard` 接口补齐真实业务编号（`po_number`、`contract_number`、`item_code/name`）及原始 `currency`，消灭多处 8 位/36 位 UUID 乱码与外币硬编码 `'CNY'` 风险。
+- **悬浮预览降噪与组件收敛**：
+  - `<ResourcePreviewLink />` 拆分 `variant="primary" | "reference"`：主列表主编号改回当前页 SPA `<Link>`（无常驻虚线/外链图标，消灭标签页爆炸与视觉噪音）；跨实体引用保留悬浮/键盘聚焦预览与 hover 淡入外链图标；支持 `initialData` 预填并彻底合并移除重复的 `EntityPreviewLink`；补齐触屏自动降级、固定宽 320px/骨架 `minHeight: 168px` 防跳变与 60s TTL 刷新。
+  - `POInfoCard` 补回关联 PR 号与供应商预览链接，`InvoiceDetail` 补上供应商链接，`Dashboard` 付款日历/发票匹配/价格异常全部接入预览。
+- **飞书付款闭环加固与 6 态 `<StatusTag />` 统一**：
+  - 新增统一 6 态 `<StatusTag />`（支持 `.tag-state--*` 与 `.status-badge--*` 圆点模式），收敛 `FeishuApprovalStageTag`、`PaymentScheduleTab`、`Payments`、`ResourcePreviewLink`、`AppLayout`、`Approvals`、`Dashboard` 与 `ContractDetail` 的状态展示。
+  - 飞书审批弹窗全面展示后端 6 类 `warnings`（不再静默将不支持外币改为 CNY，直接阻断误提）、强制校验收款银行三项、改用 `Collapse` 折叠卡 + 滚动容器 + 按币种实时合计底栏；`PaymentScheduleTab` 收口为「1 主动作 + `···` 菜单」并在审批在途时锁定编辑/线下执行/删除；`FeishuApprovalDetailDrawer` 升至 720px + 顶部摘要条 + 时间线中文化；`Payments` 补传发票支持「关联已有发票 / 上传新建」双模式并补角色门控。
+- **审批体验、权限与 Otter Workbench 积木对齐**：
+  - `Approvals` 弹窗内嵌 PR 事由与物料明细表、修正环节表头；`PRDetail` 审批操作补上意见弹窗；`ContractDetail` / `RFQDetail` 补齐 `canWrite` 角色门控；修复 `DeliveryPlans` 拆分按钮与 `NotificationCenter` 筛选缺项；修正 `PageHeader` / `StatCard` / `Section` 边框阴影与 `AppLayout` 侧边栏 4 对重复图标。
+
 ## [v1.76.1] — 2026-12-04
 
 ### 修复（统一预览接口 PR 与物料分类字段读取）
