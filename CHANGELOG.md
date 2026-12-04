@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.77.2] — 2026-12-05
+
+### 修复（锁定 `opentelemetry-api<1.46.0` 规避 FastAPI 上游不兼容）
+
+- 上游新发布的 `opentelemetry-api 1.46.0` 变更了 `_logs.get_logger()` 签名，与 `fastapi 0.165.x` 内置 ASGI telemetry 冲突导致请求 500；在 `backend/pyproject.toml` 锁定 `opentelemetry-api<1.46.0`。
+
 ## [v1.77.1] — 2026-12-05
 
 ### 修复（独立外部复审问题全清零）

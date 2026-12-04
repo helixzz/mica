@@ -1,6 +1,6 @@
 [project]
 name = "mica-backend"
-version = "1.77.1"
+version = "1.77.2"
 description = "Mica | 觅采 — Internal procurement management system backend"
 requires-python = ">=3.12"
 license = "Apache-2.0"
@@ -39,6 +39,9 @@ dependencies = [
     "python3-saml>=1.16.0,<2",
     "apscheduler>=3.10.0,<4",
     "lark-oapi>=1.4.0,<2",
+    # fastapi 0.165.x native telemetry calls _logs.get_logger() with 3 positional args,
+    # which breaks on opentelemetry-api 1.46.0+. Pin until upstream FastAPI adapts.
+    "opentelemetry-api<1.46.0",
 ]
 
 [project.optional-dependencies]

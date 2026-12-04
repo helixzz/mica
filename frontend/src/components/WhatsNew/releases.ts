@@ -24,6 +24,17 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.77.2',
+    date: '2026-12-05',
+    items: [
+      {
+        kind: 'fix',
+        zh: '锁定后端依赖 opentelemetry-api<1.46.0，修复上游版本与 FastAPI 内置遥测的兼容性问题。',
+        en: 'Pinned opentelemetry-api<1.46.0 to prevent an upstream FastAPI ASGI telemetry compatibility break.',
+      },
+    ],
+  },
+  {
     version: '1.77.1',
     date: '2026-12-05',
     items: [
