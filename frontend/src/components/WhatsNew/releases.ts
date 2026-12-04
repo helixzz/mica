@@ -24,6 +24,17 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.77.1',
+    date: '2026-12-05',
+    items: [
+      {
+        kind: 'fix',
+        zh: '修复交付计划拆分提交失败、通知中心筛选标签文案、财务审计补传发票权限与同供应商发票过滤，以及发票详情真实供应商名称展示。',
+        en: 'Fixed delivery-plan split submission, notification filter labels, finance auditor invoice-attach access with supplier filtering, and real supplier names on invoice detail.',
+      },
+    ],
+  },
+  {
     version: '1.77.0',
     date: '2026-12-04',
     items: [

@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.77.1] — 2026-12-05
+
+### 修复（独立外部复审问题全清零）
+
+- **交付计划拆分回归修复**：`DeliveryPlanModal` 改为按 `plan?.id` 区分编辑与拆分新建，解决拆分计划提交时误调 `PUT /delivery-plans/` 的问题。
+- **通知中心筛选文案修复**：修正 `NotificationCenter` 新增筛选键名（`notification.categories.po_created` / `payment_pending`），不再显示原始 key。
+- **财务审计补传发票权限与供应商过滤**：`Payments` 页补传发票放行 `finance_auditor`（与后端对齐），并自动按当前付款单对应 PO 的供应商过滤候选发票。
+- **发票详情真实供应商名与长尾视觉收口**：`GET /api/v1/invoices/{id}` 返回 `supplier_name`；`ContractDetail` 补齐供应商预览、`ShipmentActions` 权限门控与 8px 圆角；`RFQDetail` 扫描导入加角色门控与完整状态翻译；`PO/InvoicesTab` 去重同行双外链；`PaymentScheduleTab` 去除下拉菜单重复项；清理 `ImportTab`、`GlobalSearch` 与 `Dashboard` 最后几处 Token/字号残留。
+
 ## [v1.77.0] — 2026-12-04
 
 ### 改进与修复（全站 UX 与设计系统专项治理 Sprint A–C）
