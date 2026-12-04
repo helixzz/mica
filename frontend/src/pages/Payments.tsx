@@ -90,6 +90,7 @@ export function PaymentsPage() {
     'dept_manager',
   ].includes(role)
   const canManageFeishuPayment = ['admin', 'procurement_mgr', 'it_buyer'].includes(role)
+  const canAttachInvoice = ['admin', 'procurement_mgr', 'it_buyer', 'finance_auditor'].includes(role)
 
   const loadRecords = () => {
     setLoading(true)
@@ -169,8 +170,13 @@ export function PaymentsPage() {
     setAttachAmount(Number(payment.amount))
     setSelectedExistingInvoiceId(null)
     try {
-      const invs = await api.listInvoices()
-      const usable = invs.filter((i) => i.status !== 'cancelled')
+      const [po, invs] = await Promise.all([
+        api.getPO(payment.po_id).catch(() => null),
+        api.listInvoices(),
+      ])
+      const usable = invs.filter(
+        (i) => i.status !== 'cancelled' && (!po || i.supplier_id === po.supplier_id),
+      )
       setExistingInvoices(usable)
       setAttachMode(usable.length > 0 ? 'existing' : 'upload')
     } catch {
@@ -314,7 +320,7 @@ export function PaymentsPage() {
                   : t('pay.invoice_due_in', { days })}
               </Typography.Text>
             )}
-            {canManageFeishuPayment && (
+            {canAttachInvoice && (
               <Button size="small" type="link" style={{ padding: 0 }} onClick={() => void openAttach(r)}>
                 {t('pay.attach_invoice')}
               </Button>

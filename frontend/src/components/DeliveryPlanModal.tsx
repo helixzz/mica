@@ -136,7 +136,7 @@ export function DeliveryPlanModal({
       const values = await form.validateFields()
       setSubmitting(true)
 
-      if (plan) {
+      if (plan?.id) {
         const payload = {
           po_id: values.type === 'po' ? values.po_id : undefined,
           contract_id: values.type === 'contract' ? values.contract_id : undefined,
@@ -208,7 +208,7 @@ export function DeliveryPlanModal({
 
   return (
     <Modal
-      title={plan ? t('delivery_plan.edit_plan') : t('delivery_plan.new_plan')}
+      title={plan?.id ? t('delivery_plan.edit_plan') : t('delivery_plan.new_plan')}
       open={open}
       onCancel={onClose}
       onOk={handleSubmit}

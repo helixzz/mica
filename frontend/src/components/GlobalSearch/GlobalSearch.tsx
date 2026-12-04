@@ -189,7 +189,7 @@ export const GlobalSearch: React.FC = () => {
                   if (hits.length === 0) return null;
                   return (
                     <div key={type} style={{ marginBottom: 16 }}>
-                      <div style={{ marginBottom: 8, fontWeight: 'bold', color: 'var(--color-text-tertiary)' }}>
+                      <div style={{ marginBottom: 8, fontWeight: 600, color: 'var(--color-text-tertiary)' }}>
                         {t(`search.types.${type}`, type.toUpperCase())}
                       </div>
                       {hits.map(hit => (

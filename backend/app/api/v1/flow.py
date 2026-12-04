@@ -720,6 +720,7 @@ async def get_invoice(
             .where(Invoice.id == invoice_id)
             .options(
                 selectinload(Invoice.lines),
+                selectinload(Invoice.supplier),
                 selectinload(Invoice.attachments).selectinload(InvoiceDocument.document),
             )
         )
@@ -729,6 +730,7 @@ async def get_invoice(
 
         raise HTTPException(404, "invoice.not_found")
     inv_dict = InvoiceOut.model_validate(inv).model_dump(mode="json")
+    inv_dict["supplier_name"] = inv.supplier.name if inv.supplier else None
     inv_dict["attachments"] = [
         {
             "document_id": str(a.document_id),

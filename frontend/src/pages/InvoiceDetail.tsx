@@ -158,7 +158,7 @@ export function InvoiceDetailPage() {
             <ResourcePreviewLink
               type="supplier"
               id={inv.supplier_id}
-              label={inv.supplier_id.slice(0, 8)}
+              label={inv.supplier_name || inv.supplier_id.slice(0, 8)}
               mono={false}
             />
           </Descriptions.Item>
@@ -178,7 +178,7 @@ export function InvoiceDetailPage() {
             {fmtAmountNode(inv.tax_amount, inv.currency)}
           </Descriptions.Item>
           <Descriptions.Item label={t('field.total_amount')}>
-            <strong>{fmtAmountNode(inv.total_amount, inv.currency)}</strong>
+            <span style={{ fontWeight: 600 }}>{fmtAmountNode(inv.total_amount, inv.currency)}</span>
           </Descriptions.Item>
           {inv.notes && (
             <Descriptions.Item label={t('field.notes')} span={3}>

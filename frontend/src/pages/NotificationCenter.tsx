@@ -20,8 +20,8 @@ export const NotificationCenter: React.FC = () => {
     { key: 'all', label: t('notification.filters.all') },
     { key: 'unread', label: t('notification.filters.unread') },
     { key: 'approval', label: t('notification.filters.approval') },
-    { key: 'po_created', label: t('notification.category.po_created') },
-    { key: 'payment_pending', label: t('notification.category.payment_pending') },
+    { key: 'po_created', label: t('notification.categories.po_created') },
+    { key: 'payment_pending', label: t('notification.categories.payment_pending') },
     { key: 'contract_expiring', label: t('notification.filters.contract_expiring') },
     { key: 'price_anomaly', label: t('notification.filters.price_anomaly') },
     { key: 'system', label: t('notification.filters.system') }

@@ -305,7 +305,16 @@ export function ContractDetailPage() {
             <Space direction="vertical" size="middle" style={{ width: '100%' }}>
               <Descriptions bordered size="small" column={1}>
                 <Descriptions.Item label={t('field.supplier')}>
-                  {contract.supplier_name || '-'}
+                  {contract.supplier_id ? (
+                    <ResourcePreviewLink
+                      type="supplier"
+                      id={contract.supplier_id}
+                      label={contract.supplier_name || contract.supplier_id.slice(0, 8)}
+                      mono={false}
+                    />
+                  ) : (
+                    contract.supplier_name || '-'
+                  )}
                 </Descriptions.Item>
                 <Descriptions.Item label={t('contract.company_label')}>
                   {contract.company_name || '-'}
@@ -490,7 +499,7 @@ export function ContractDetailPage() {
               { title: t('delivery_plan.plan_name'), dataIndex: 'plan_name' },
               { title: t('delivery_plan.planned_qty'), dataIndex: 'planned_qty', align: 'right' },
               { title: t('delivery_plan.actual_qty'), dataIndex: 'actual_qty', align: 'right' },
-              { title: t('delivery_plan.status'), dataIndex: 'status', render: (s: string) => <Tag>{t(`status.${s}`)}</Tag> },
+              { title: t('delivery_plan.status'), dataIndex: 'status', render: (s: string) => <StatusTag status={s} variant="dot" /> },
             ]}
           />
         </Card>
@@ -554,7 +563,7 @@ export function ContractDetailPage() {
                   render: (v: string) => <MonoId>{v}</MonoId>,
                 },
                 { title: t('field.status'), dataIndex: 'status',
-                  render: (s: string) => <Tag>{t(`status.${s}` as 'status.pending')}</Tag> },
+                  render: (s: string) => <StatusTag status={s} variant="dot" /> },
                 { title: t('field.carrier'), dataIndex: 'carrier',
                   render: (v: string | null) => v || '-' },
                 { title: t('field.tracking_number'), dataIndex: 'tracking_number',
@@ -563,13 +572,17 @@ export function ContractDetailPage() {
                   render: (v: string | null) => v || '-' },
                 { title: t('field.actual_date'), dataIndex: 'actual_date',
                   render: (v: string | null) => v || '-' },
-                {
-                  title: t('common.actions'),
-                  width: 140,
-                  render: (_: unknown, r) => (
-                    <ShipmentActions shipment={r} onChanged={reloadShipments} />
-                  ),
-                },
+                ...(canWrite
+                  ? [
+                      {
+                        title: t('common.actions'),
+                        width: 140,
+                        render: (_: unknown, r: Shipment) => (
+                          <ShipmentActions shipment={r} onChanged={reloadShipments} />
+                        ),
+                      },
+                    ]
+                  : []),
               ]}
             />
           )}
@@ -733,7 +746,7 @@ export function ContractDetailPage() {
               overflow: 'auto',
               background: 'var(--color-bg-subtle)',
               border: '1px solid var(--color-border-default)',
-              borderRadius: 6,
+              borderRadius: 'var(--radius-md)',
               padding: 12,
               whiteSpace: 'pre-wrap',
               fontFamily: "'JetBrains Mono', Menlo, monospace",

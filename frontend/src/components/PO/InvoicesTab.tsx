@@ -1,10 +1,12 @@
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons'
-import { Button, Modal, Table, Tag, message } from 'antd'
+import { Button, Modal, Table, message } from 'antd'
 import { useTranslation } from 'react-i18next'
 
 import { api, type InvoiceListRow } from '@/api'
 import { ResourcePreviewLink } from '@/components/ResourcePreview'
-import { fmtAmount, fmtAmountNode } from '@/utils/format'
+import { MonoId } from '@/components/ui/Mono'
+import { StatusTag } from '@/components/ui/StatusTag'
+import { fmtAmountNode, fmtDateNode } from '@/utils/format'
 
 interface InvoicesTabProps {
   invoices: InvoiceListRow[]
@@ -60,16 +62,21 @@ export function InvoicesTab({ invoices, onRecordInvoice, onChanged }: InvoicesTa
           {
             title: t('field.invoice_number'),
             dataIndex: 'invoice_number',
-            render: (v: string, r: InvoiceListRow) => (
-              <ResourcePreviewLink type="invoice" id={r.id} label={v} />
-            ),
+            render: (v: string) => <MonoId>{v}</MonoId>,
           },
-          { title: t('field.invoice_date'), dataIndex: 'invoice_date' },
+          {
+            title: t('field.invoice_date'),
+            dataIndex: 'invoice_date',
+            render: (v: string) => fmtDateNode(v),
+          },
           { title: t('field.subtotal'), dataIndex: 'subtotal', align: 'right', render: (v: string, r: InvoiceListRow) => fmtAmountNode(v, r.currency) },
           { title: t('field.tax_amount'), dataIndex: 'tax_amount', align: 'right', render: (v: string, r: InvoiceListRow) => fmtAmountNode(v, r.currency) },
           { title: t('field.total_amount'), dataIndex: 'total_amount', align: 'right', render: (v: string, r: InvoiceListRow) => fmtAmountNode(v, r.currency) },
-          { title: t('field.status'), dataIndex: 'status',
-            render: (s: string) => <Tag>{t(`status.${s}` as 'status.draft')}</Tag> },
+          {
+            title: t('field.status'),
+            dataIndex: 'status',
+            render: (s: string) => <StatusTag status={s} variant="dot" />,
+          },
           {
             title: '',
             width: 50,

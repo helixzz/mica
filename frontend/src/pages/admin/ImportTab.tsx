@@ -144,7 +144,7 @@ export function ImportTab() {
               {results[section.key] && (
                 <Card
                   size="small"
-                  style={{ marginTop: 12, background: 'var(--color-bg-container)' }}
+                  style={{ marginTop: 12, background: 'var(--color-bg-elevated)' }}
                   title={t('import.result')}
                 >
                   <Space wrap>

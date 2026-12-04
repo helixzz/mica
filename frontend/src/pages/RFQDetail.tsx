@@ -157,7 +157,11 @@ export default function RFQDetailPage() {
             <Descriptions bordered size="small" column={{ xs: 1, sm: 1, md: 2 }}>
               <Descriptions.Item label={t('field.title')}>{rfq.title}</Descriptions.Item>
               <Descriptions.Item label={t('field.deadline')}>{rfq.deadline || '-'}</Descriptions.Item>
-              <Descriptions.Item label={t('field.status')}><span className={statusStateClass[rfq.status] ?? 'tag-state tag-state--neutral'}>{rfq.status}</span></Descriptions.Item>
+              <Descriptions.Item label={t('field.status')}>
+                <span className={statusStateClass[rfq.status] ?? 'tag-state tag-state--neutral'}>
+                  {String(t(`status.${rfq.status}` as 'status.draft', rfq.status))}
+                </span>
+              </Descriptions.Item>
               <Descriptions.Item label={t('field.created_at')}>{rfq.created_at?.slice(0, 10)}</Descriptions.Item>
               {rfq.notes && <Descriptions.Item label={t('field.notes')} span={2}>{rfq.notes}</Descriptions.Item>}
             </Descriptions>
@@ -214,9 +218,11 @@ export default function RFQDetailPage() {
           <Button icon={<DownloadOutlined />} loading={downloading} onClick={downloadQuotation}>
             {t('rfq.download_quotation')}
           </Button>
-          <Button icon={<ScanOutlined />} onClick={() => setImportOpen(true)}>
-            {t('rfq.import_scan')}
-          </Button>
+          {canManageRfq && (
+            <Button icon={<ScanOutlined />} onClick={() => setImportOpen(true)}>
+              {t('rfq.import_scan')}
+            </Button>
+          )}
           {canEdit && <Button icon={<EditOutlined />} onClick={() => navigate(`/rfqs/${id}/edit`)}>{t('button.edit')}</Button>}
           {canSend && <Button type="primary" loading={sending} onClick={doSend}>{t('rfq.send')}</Button>}
           {canSend && <Button danger icon={<DeleteOutlined />} onClick={doDelete}>{t('button.delete')}</Button>}

@@ -461,14 +461,16 @@ export function PaymentScheduleTab({
             })
           : undefined
 
-        const menuItems: MenuProps['items'] = [
-          {
+        const showFeishuPrimary = canWrite && r.status !== 'paid' && !hasActiveApproval
+        const menuItems: MenuProps['items'] = []
+        if (showFeishuPrimary) {
+          menuItems.push({
             key: 'payment_form',
             icon: <FileWordOutlined />,
             label: t('contract.generate_payment_form'),
             onClick: () => void handleGeneratePaymentForm(r),
-          },
-        ]
+          })
+        }
 
         if (canWrite && r.status !== 'paid') {
           if (!hasActiveApproval) {
@@ -512,7 +514,7 @@ export function PaymentScheduleTab({
 
         return (
           <Space size={6}>
-            {canWrite && r.status !== 'paid' && !hasActiveApproval ? (
+            {showFeishuPrimary ? (
               <Button
                 size="small"
                 icon={<ThunderboltOutlined />}
@@ -529,11 +531,13 @@ export function PaymentScheduleTab({
                 {t('contract.generate_payment_form_short')}
               </Button>
             )}
-            <Tooltip title={lockedHint}>
-              <Dropdown menu={{ items: menuItems }} trigger={['click']}>
-                <Button size="small" icon={<MoreOutlined />} aria-label={t('field.actions')} />
-              </Dropdown>
-            </Tooltip>
+            {menuItems.length > 0 && (
+              <Tooltip title={lockedHint}>
+                <Dropdown menu={{ items: menuItems }} trigger={['click']}>
+                  <Button size="small" icon={<MoreOutlined />} aria-label={t('field.actions')} />
+                </Dropdown>
+              </Tooltip>
+            )}
             {r.status === 'paid' && (
               <CheckCircleOutlined style={{ color: 'var(--color-viz-positive)' }} />
             )}

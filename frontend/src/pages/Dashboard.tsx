@@ -571,7 +571,7 @@ export function DashboardPage() {
                                 height: '100%',
                               }}
                             >
-                              <Text type="secondary" style={{ fontSize: 10, marginBottom: 2 }}>
+                              <Text type="secondary" style={{ fontSize: 12, marginBottom: 2 }}>
                                 {fmtAmount(point.total / 10000, 'CNY')}w
                               </Text>
                               <div
@@ -584,7 +584,7 @@ export function DashboardPage() {
                                   transition: 'height 0.3s',
                                 }}
                               />
-                              <Text type="secondary" style={{ fontSize: 10, marginTop: 4, whiteSpace: 'nowrap' }}>
+                              <Text type="secondary" style={{ fontSize: 12, marginTop: 4, whiteSpace: 'nowrap' }}>
                                 {point.month.slice(2)}
                               </Text>
                             </div>
@@ -644,9 +644,9 @@ export function DashboardPage() {
                           dataIndex: 'avg_delivery_days',
                           key: 'avg_delivery_days',
                           render: (v: number) => (
-                            <Tag color={v <= 7 ? 'green' : v <= 14 ? 'orange' : 'red'}>
+                            <StatusTag state={v <= 7 ? 'success' : v <= 14 ? 'warning' : 'error'}>
                               {t('dashboard.days_unit', { days: v })}
-                            </Tag>
+                            </StatusTag>
                           ),
                         },
                       ]}
@@ -970,7 +970,13 @@ export function DashboardPage() {
               <Button type="primary" onClick={() => navigate('/purchase-requisitions/new')}>
                 {t('welcome.create_pr')}
               </Button>
-              <Button onClick={() => navigate('/dashboard')}>
+              <Button
+                onClick={() => {
+                  setShowWelcome(false)
+                  localStorage.setItem('mica.welcome_dismissed', '1')
+                  navigate('/dashboard')
+                }}
+              >
                 {t('welcome.view_dashboard')}
               </Button>
               <Button

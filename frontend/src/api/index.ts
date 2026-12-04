@@ -438,6 +438,7 @@ export interface Invoice {
   internal_number: string
   invoice_number: string
   supplier_id: string
+  supplier_name?: string | null
   invoice_date: string
   due_date: string | null
   subtotal: string

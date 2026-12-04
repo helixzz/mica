@@ -272,6 +272,10 @@ export function FeishuPaymentApprovalModal({
         errors[r.schedule_id] = t('feishu.payment.warning_active_approval')
       } else if (blockers.includes('already_paid')) {
         errors[r.schedule_id] = t('feishu.payment.warning_already_paid')
+      } else if (!r.project_name.trim()) {
+        errors[r.schedule_id] = `${t('feishu.payment.project_name')} *`
+      } else if (!(Number(r.amount) > 0)) {
+        errors[r.schedule_id] = `${t('feishu.payment.amount')} > 0`
       } else if (!r.contract_entity) {
         errors[r.schedule_id] = t('feishu.payment.validation_entity_required', { index: i + 1 })
       } else if (!r.payee_name.trim() || !r.payee_bank.trim() || !r.payee_bank_account.trim()) {
@@ -506,7 +510,7 @@ export function FeishuPaymentApprovalModal({
               onChange={(val) => updateRow(idx, { currency: val })}
               options={Array.from(new Set([...supportedCurrencies, row.currency])).map((c) => ({
                 value: c,
-                label: supportedCurrencies.includes(c) ? c : `${c} (unsupported)`,
+                label: c,
               }))}
             />
           </Col>
