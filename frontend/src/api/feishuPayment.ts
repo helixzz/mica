@@ -120,17 +120,35 @@ export interface FeishuPaymentSubmitPayload {
   items: FeishuPaymentSubmitItem[]
 }
 
-export interface FeishuPaymentApprovalItemOut {
+export interface EntityPreviewData {
+  contract_id?: string | null
+  contract_number?: string | null
+  contract_title?: string | null
+  contract_status?: string | null
+  contract_total?: string | null
+  contract_signed_date?: string | null
+  contract_expiry_date?: string | null
+  po_id?: string | null
+  po_number?: string | null
+  po_status?: string | null
+  po_total?: string | null
+  po_amount_paid?: string | null
+  po_qty_received?: string | null
+  po_qty_ordered?: string | null
+  pr_id?: string | null
+  pr_number?: string | null
+  pr_title?: string | null
+  supplier_name?: string | null
+  company_name?: string | null
+}
+
+export interface FeishuPaymentApprovalItemOut extends EntityPreviewData {
   id: string
   row_index: number
   payment_schedule_id?: string | null
   payment_record_id?: string | null
   payment_number?: string | null
   payment_status?: string | null
-  contract_id?: string | null
-  contract_number?: string | null
-  po_id?: string | null
-  po_number?: string | null
   invoice_id?: string | null
   installment_no?: number | null
   schedule_label?: string | null
@@ -205,7 +223,7 @@ export interface UnlinkedRemoteApproval {
   }[]
 }
 
-export interface EligibleScheduleItem {
+export interface EligibleScheduleItem extends EntityPreviewData {
   schedule_id: string
   installment_no: number
   label: string
@@ -213,13 +231,6 @@ export interface EligibleScheduleItem {
   planned_amount: string
   planned_date?: string | null
   currency: string
-  contract_id?: string | null
-  contract_number?: string | null
-  contract_title?: string | null
-  po_id?: string | null
-  po_number?: string | null
-  supplier_name?: string | null
-  company_name?: string | null
 }
 
 export const feishuPaymentApi = {

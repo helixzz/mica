@@ -31,6 +31,7 @@ import {
 import { MonoId } from '@/components/ui/Mono'
 import { fmtAmountNode } from '@/utils/format'
 
+import { EntityPreviewLink } from './EntityPreviewLink'
 import { FeishuApprovalStageTag } from './FeishuApprovalStageTag'
 
 export interface FeishuApprovalDetailDrawerProps {
@@ -65,9 +66,8 @@ export function FeishuApprovalDetailDrawer({
 
   const itemColumns: ColumnsType<FeishuPaymentApprovalItemOut> = [
     {
-      title: t('feishu.payment.contract_number'),
-      render: (_, r) =>
-        r.contract_number ? <MonoId>{r.contract_number}</MonoId> : r.po_number ? <MonoId>{r.po_number}</MonoId> : '—',
+      title: t('feishu.payment.col_contract_or_po'),
+      render: (_, r) => <EntityPreviewLink entity={r} currency={r.currency} />,
     },
     {
       title: t('feishu.payment.project_name'),

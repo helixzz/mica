@@ -1887,26 +1887,75 @@ async def link_existing_feishu_approval(
         await feishu.close()
 
 
+def _approval_eager_options() -> list[Any]:
+    return [
+        selectinload(FeishuPaymentApproval.initiator),
+        selectinload(FeishuPaymentApproval.items).selectinload(FeishuPaymentApprovalItem.schedule),
+        selectinload(FeishuPaymentApproval.items).selectinload(
+            FeishuPaymentApprovalItem.payment_record
+        ),
+        selectinload(FeishuPaymentApproval.items)
+        .selectinload(FeishuPaymentApprovalItem.contract)
+        .selectinload(Contract.supplier),
+        selectinload(FeishuPaymentApproval.items)
+        .selectinload(FeishuPaymentApprovalItem.contract)
+        .selectinload(Contract.company),
+        selectinload(FeishuPaymentApproval.items)
+        .selectinload(FeishuPaymentApprovalItem.po)
+        .selectinload(PurchaseOrder.supplier),
+        selectinload(FeishuPaymentApproval.items)
+        .selectinload(FeishuPaymentApprovalItem.po)
+        .selectinload(PurchaseOrder.company),
+        selectinload(FeishuPaymentApproval.items)
+        .selectinload(FeishuPaymentApprovalItem.po)
+        .selectinload(PurchaseOrder.pr),
+        selectinload(FeishuPaymentApproval.items)
+        .selectinload(FeishuPaymentApprovalItem.po)
+        .selectinload(PurchaseOrder.items),
+    ]
+
+
+def _entity_preview_fields(
+    contract: Contract | None,
+    po: PurchaseOrder | None,
+) -> dict[str, Any]:
+    supplier = (contract.supplier if contract else None) or (po.supplier if po else None)
+    company = (contract.company if contract else None) or (po.company if po else None)
+    pr = po.pr if po else None
+    qty_ordered = sum((item.qty for item in (po.items or [])), Decimal("0")) if po else Decimal("0")
+    return {
+        "contract_id": str(contract.id) if contract else None,
+        "contract_number": contract.contract_number if contract else None,
+        "contract_title": contract.title if contract else None,
+        "contract_status": contract.status if contract else None,
+        "contract_total": str(contract.total_amount) if contract else None,
+        "contract_signed_date": (
+            contract.signed_date.isoformat() if contract and contract.signed_date else None
+        ),
+        "contract_expiry_date": (
+            contract.expiry_date.isoformat() if contract and contract.expiry_date else None
+        ),
+        "po_id": str(po.id) if po else None,
+        "po_number": po.po_number if po else None,
+        "po_status": po.status if po else None,
+        "po_total": str(po.total_amount) if po else None,
+        "po_amount_paid": str(po.amount_paid) if po else None,
+        "po_qty_received": str(po.qty_received) if po else None,
+        "po_qty_ordered": str(qty_ordered) if po else None,
+        "pr_id": str(pr.id) if pr else None,
+        "pr_number": pr.pr_number if pr else None,
+        "pr_title": (pr.title if pr else None) or (po.pr_title if po else None),
+        "supplier_name": supplier.name if supplier else None,
+        "company_name": (company.name_zh or company.name_en) if company else None,
+    }
+
+
 async def get_feishu_approval_by_id(db: AsyncSession, approval_id: UUID) -> FeishuPaymentApproval:
     approval = (
         await db.execute(
             select(FeishuPaymentApproval)
             .where(FeishuPaymentApproval.id == approval_id)
-            .options(
-                selectinload(FeishuPaymentApproval.initiator),
-                selectinload(FeishuPaymentApproval.items).selectinload(
-                    FeishuPaymentApprovalItem.schedule
-                ),
-                selectinload(FeishuPaymentApproval.items).selectinload(
-                    FeishuPaymentApprovalItem.payment_record
-                ),
-                selectinload(FeishuPaymentApproval.items).selectinload(
-                    FeishuPaymentApprovalItem.contract
-                ),
-                selectinload(FeishuPaymentApproval.items).selectinload(
-                    FeishuPaymentApprovalItem.po
-                ),
-            )
+            .options(*_approval_eager_options())
         )
     ).scalar_one_or_none()
     if approval is None:
@@ -1925,19 +1974,7 @@ async def list_feishu_approvals(
 ) -> list[FeishuPaymentApproval]:
     stmt = (
         select(FeishuPaymentApproval)
-        .options(
-            selectinload(FeishuPaymentApproval.initiator),
-            selectinload(FeishuPaymentApproval.items).selectinload(
-                FeishuPaymentApprovalItem.schedule
-            ),
-            selectinload(FeishuPaymentApproval.items).selectinload(
-                FeishuPaymentApprovalItem.payment_record
-            ),
-            selectinload(FeishuPaymentApproval.items).selectinload(
-                FeishuPaymentApprovalItem.contract
-            ),
-            selectinload(FeishuPaymentApproval.items).selectinload(FeishuPaymentApprovalItem.po),
-        )
+        .options(*_approval_eager_options())
         .order_by(FeishuPaymentApproval.created_at.desc())
         .limit(limit)
     )
@@ -1998,6 +2035,7 @@ async def serialize_feishu_approval(
         total_by_currency[it.currency] = (
             total_by_currency.get(it.currency, Decimal("0")) + it.amount
         )
+        preview = _entity_preview_fields(it.contract, it.po)
         items_out.append(
             {
                 "id": str(it.id),
@@ -2008,10 +2046,6 @@ async def serialize_feishu_approval(
                 "payment_record_id": str(it.payment_record_id) if it.payment_record_id else None,
                 "payment_number": it.payment_record.payment_number if it.payment_record else None,
                 "payment_status": it.payment_record.status if it.payment_record else None,
-                "contract_id": str(it.contract_id) if it.contract_id else None,
-                "contract_number": it.contract.contract_number if it.contract else None,
-                "po_id": str(it.po_id) if it.po_id else None,
-                "po_number": it.po.po_number if it.po else None,
                 "invoice_id": str(it.invoice_id) if it.invoice_id else None,
                 "installment_no": it.schedule.installment_no if it.schedule else None,
                 "schedule_label": it.schedule.label if it.schedule else None,
@@ -2022,6 +2056,7 @@ async def serialize_feishu_approval(
                 "fee_attribution": it.fee_attribution,
                 "contract_entity": it.contract_entity,
                 "has_invoice": it.has_invoice,
+                **preview,
             }
         )
 
@@ -2092,7 +2127,6 @@ async def list_pending_schedules_for_feishu(
                 .options(
                     selectinload(PaymentSchedule.contract).selectinload(Contract.supplier),
                     selectinload(PaymentSchedule.contract).selectinload(Contract.company),
-                    selectinload(PaymentSchedule.contract).selectinload(Contract.po),
                 )
                 .order_by(
                     PaymentSchedule.planned_date.asc().nullslast(),
@@ -2105,25 +2139,88 @@ async def list_pending_schedules_for_feishu(
         .all()
     )
 
-    out: list[dict[str, Any]] = []
-    for s in schedules:
-        if s.id in active_schedule_ids:
-            continue
-        contract = s.contract
-        po = contract.po if contract else None
-        if po is None and s.po_id:
-            po = (
+    visible_schedules = [s for s in schedules if s.id not in active_schedule_ids]
+    if not visible_schedules:
+        return []
+
+    # Batch-load all referenced POs (from schedule.po_id or schedule.contract.po_id).
+    po_ids: set[UUID] = set()
+    po_only_ids: set[UUID] = set()
+    for s in visible_schedules:
+        if s.contract and s.contract.po_id:
+            po_ids.add(s.contract.po_id)
+        if s.po_id:
+            po_ids.add(s.po_id)
+            if s.contract is None:
+                po_only_ids.add(s.po_id)
+
+    pos_by_id: dict[UUID, PurchaseOrder] = {}
+    if po_ids:
+        po_rows = (
+            (
                 await db.execute(
                     select(PurchaseOrder)
-                    .where(PurchaseOrder.id == s.po_id)
+                    .where(PurchaseOrder.id.in_(list(po_ids)))
                     .options(
                         selectinload(PurchaseOrder.supplier),
                         selectinload(PurchaseOrder.company),
+                        selectinload(PurchaseOrder.pr),
+                        selectinload(PurchaseOrder.items),
                     )
                 )
-            ).scalar_one_or_none()
-        supplier = (contract.supplier if contract else None) or (po.supplier if po else None)
-        company = (contract.company if contract else None) or (po.company if po else None)
+            )
+            .scalars()
+            .all()
+        )
+        pos_by_id = {p.id: p for p in po_rows}
+
+    # For schedules attached directly to a PO, resolve linked contracts in batch so
+    # hover previews can offer both contract and PO detail links.
+    contract_by_po_id: dict[UUID, Contract] = {}
+    if po_only_ids:
+        direct_contracts = (
+            (
+                await db.execute(
+                    select(Contract)
+                    .where(Contract.po_id.in_(list(po_only_ids)))
+                    .options(
+                        selectinload(Contract.supplier),
+                        selectinload(Contract.company),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for c in direct_contracts:
+            contract_by_po_id.setdefault(c.po_id, c)
+
+        unresolved_po_ids = [pid for pid in po_only_ids if pid not in contract_by_po_id]
+        if unresolved_po_ids:
+            links = (
+                (
+                    await db.execute(
+                        select(POContractLink)
+                        .where(POContractLink.po_id.in_(unresolved_po_ids))
+                        .options(
+                            selectinload(POContractLink.contract).selectinload(Contract.supplier),
+                            selectinload(POContractLink.contract).selectinload(Contract.company),
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            for lk in links:
+                if lk.contract:
+                    contract_by_po_id.setdefault(lk.po_id, lk.contract)
+
+    out: list[dict[str, Any]] = []
+    for s in visible_schedules:
+        contract = s.contract or (contract_by_po_id.get(s.po_id) if s.po_id else None)
+        po_id = s.po_id or (contract.po_id if contract else None)
+        po = pos_by_id.get(po_id) if po_id else None
+        preview = _entity_preview_fields(contract, po)
         out.append(
             {
                 "schedule_id": str(s.id),
@@ -2133,13 +2230,7 @@ async def list_pending_schedules_for_feishu(
                 "planned_amount": str(s.planned_amount),
                 "planned_date": s.planned_date.isoformat() if s.planned_date else None,
                 "currency": (contract.currency if contract else (po.currency if po else "CNY")),
-                "contract_id": str(contract.id) if contract else None,
-                "contract_number": contract.contract_number if contract else None,
-                "contract_title": contract.title if contract else None,
-                "po_id": str(po.id) if po else None,
-                "po_number": po.po_number if po else None,
-                "supplier_name": supplier.name if supplier else None,
-                "company_name": (company.name_zh or company.name_en) if company else None,
+                **preview,
             }
         )
     return out

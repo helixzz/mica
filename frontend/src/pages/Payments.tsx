@@ -34,6 +34,7 @@ import {
 import { useAuth } from '@/auth/useAuth'
 import { ExportDrawer, canExport } from '@/components/Export'
 import {
+  EntityPreviewLink,
   FeishuApprovalDetailDrawer,
   FeishuApprovalStageTag,
   FeishuPaymentApprovalModal,
@@ -266,16 +267,9 @@ export function PaymentsPage() {
 
   const eligibleColumns: ColumnsType<EligibleScheduleItem> = [
     {
-      title: t('feishu.payment.contract_number'),
-      width: 160,
-      render: (_, r) =>
-        r.contract_number ? (
-          <MonoId>{r.contract_number}</MonoId>
-        ) : r.po_number ? (
-          <MonoId>{r.po_number}</MonoId>
-        ) : (
-          '—'
-        ),
+      title: t('feishu.payment.col_contract_or_po'),
+      width: 190,
+      render: (_, r) => <EntityPreviewLink entity={r} currency={r.currency} />,
     },
     {
       title: t('field.supplier'),

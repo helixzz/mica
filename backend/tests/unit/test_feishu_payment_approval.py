@@ -752,3 +752,48 @@ async def test_link_existing_instance_and_reject_cancels_pending_payment(seeded_
     assert pay_rec.status == PaymentStatus.CANCELLED.value
     await db.refresh(po)
     assert po.amount_paid == Decimal("0")
+
+
+@pytest.mark.asyncio
+async def test_list_pending_schedules_includes_contract_and_po_preview_metadata(
+    seeded_db_session,
+):
+    db = seeded_db_session
+    buyer = (await db.execute(select(User).where(User.username == "admin"))).scalar_one()
+    _company, pr, po, contract, schedule, _doc = await _seed_contract_schedule_graph(
+        db, buyer=buyer
+    )
+    po.amount_paid = Decimal("100000")
+    await db.flush()
+
+    # Also add a PO-attached schedule to verify reverse contract lookup.
+    po_schedule = PaymentSchedule(
+        id=new_uuid(),
+        po_id=po.id,
+        installment_no=2,
+        label="到货尾款",
+        planned_amount=Decimal("200000"),
+        planned_date=date(2026, 12, 20),
+        status=ScheduleItemStatus.PLANNED.value,
+    )
+    db.add(po_schedule)
+    await db.flush()
+
+    rows = await svc.list_pending_schedules_for_feishu(db)
+    by_sid = {r["schedule_id"]: r for r in rows}
+
+    assert str(schedule.id) in by_sid
+    r1 = by_sid[str(schedule.id)]
+    assert r1["contract_number"] == contract.contract_number
+    assert r1["contract_title"] == contract.title
+    assert r1["contract_total"] == str(contract.total_amount)
+    assert r1["po_number"] == po.po_number
+    assert Decimal(r1["po_amount_paid"]) == Decimal("100000")
+    assert r1["pr_number"] == pr.pr_number
+
+    assert str(po_schedule.id) in by_sid
+    r2 = by_sid[str(po_schedule.id)]
+    # Reverse-resolved contract from PO!
+    assert r2["contract_id"] == str(contract.id)
+    assert r2["contract_number"] == contract.contract_number
+    assert r2["po_id"] == str(po.id)
