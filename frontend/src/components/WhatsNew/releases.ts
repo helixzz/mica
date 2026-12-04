@@ -24,6 +24,17 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.76.1',
+    date: '2026-12-04',
+    items: [
+      {
+        kind: 'fix',
+        zh: '修复采购申请与物料悬浮预览卡片读取明细金额及采购分类时的字段偏差。',
+        en: 'Fixed field lookups in PR and item hover preview cards when line items or procurement categories are present.',
+      },
+    ],
+  },
+  {
     version: '1.76.0',
     date: '2026-12-04',
     items: [

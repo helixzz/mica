@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.76.1] — 2026-12-04
+
+### 修复（统一预览接口 PR 与物料分类字段读取）
+
+- 修复 `/api/v1/preview/pr/{id}` 读取 `PRItem.unit_price` / `amount` 以及 `/api/v1/preview/item/{id}` 读取 `ProcurementCategory.label_zh` 时的属性名偏差，并补充包含真实明细与分类的回归单测。
+
 ## [v1.76.0] — 2026-12-04
 
 ### 新增（全站统一悬浮预览卡片与新窗口直达）
