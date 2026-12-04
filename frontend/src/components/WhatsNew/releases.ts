@@ -24,6 +24,17 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.76.0',
+    date: '2026-12-04',
+    items: [
+      {
+        kind: 'new',
+        zh: '全站升级「悬浮预览 + 新窗口直达」：在合同、订单、采购申请、询价、审批、发票、发货、交付计划、付款记录、工作台及物料库中，将鼠标移至编号或供应商名称上即可弹出摘要浮窗，点击即可在新标签页打开详情且不丢失当前筛选与勾选状态。',
+        en: 'Rolled out site-wide hover preview cards and new-tab links across PRs, POs, contracts, RFQs, approvals, invoices, shipments, delivery plans, payments, dashboard, and items without losing filters or selections.',
+      },
+    ],
+  },
+  {
     version: '1.75.1',
     date: '2026-12-03',
     items: [
