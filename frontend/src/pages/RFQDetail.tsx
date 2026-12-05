@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { DownloadOutlined, ScanOutlined, CheckCircleOutlined, DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons'
-import { Button, Card, Col, Descriptions, InputNumber, Modal, Row, Select, Space, Table, Tabs, Tag, Typography, message } from 'antd'
+import { Button, Card, Col, Descriptions, InputNumber, Modal, Result, Row, Select, Space, Table, Tabs, Tag, Typography, message } from 'antd'
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { api, downloadRfqQuotation, type Supplier } from '@/api'
@@ -10,6 +10,8 @@ import { useAuth } from '@/auth/useAuth'
 import { fmtAmount, fmtQty, getCurrencySymbol } from '@/utils/format'
 import { MonoId } from '@/components/ui/Mono'
 import { ActivityTimeline } from '@/components/ActivityTimeline'
+import { ResourcePreviewLink } from '@/components/ResourcePreview'
+import { StatusTag } from '@/components/ui/StatusTag'
 
 const statusStateClass: Record<string, string> = {
   draft: 'tag-state tag-state--neutral',
@@ -27,6 +29,7 @@ export default function RFQDetailPage() {
   const { t } = useTranslation()
   const { user } = useAuth()
   const [rfq, setRfq] = useState<any>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [suppliers, setSuppliers] = useState<Supplier[]>([])
   const [quoteModal, setQuoteModal] = useState<{ rfqItemId: string; supplierId: string } | null>(null)
   const [quotePrice, setQuotePrice] = useState<number>(0)
@@ -39,18 +42,30 @@ export default function RFQDetailPage() {
 
   const load = () => {
     if (!id) return
-    try {
-      void client.get(`/rfqs/${id}`).then((r) => setRfq(r.data))
-    } catch {
-      setRfq(null)
-    }
-    try {
-      void api.suppliers().then(setSuppliers)
-    } catch {
-      setSuppliers([])
-    }
+    setLoadError(null)
+    client
+      .get(`/rfqs/${id}`)
+      .then((r) => setRfq(r.data))
+      .catch((e) => {
+        setRfq(null)
+        setLoadError(extractError(e).detail || t('error.load_failed'))
+      })
+    api
+      .suppliers()
+      .then(setSuppliers)
+      .catch(() => setSuppliers([]))
   }
   useEffect(load, [id])
+
+  if (loadError) {
+    return (
+      <Result
+        status="warning"
+        title={loadError}
+        extra={<Button onClick={() => navigate('/rfqs')}>{t('button.back')}</Button>}
+      />
+    )
+  }
 
   if (!rfq) return <div>{t('message.loading')}</div>
 
@@ -140,7 +155,7 @@ export default function RFQDetailPage() {
           <Typography.Text strong style={q.selected ? { color: 'var(--color-viz-positive)' } : undefined}>
             {fmtAmount(q.price, 'CNY')}
           </Typography.Text>
-          {q.days && <Typography.Text type="secondary" style={{ fontSize: 11 }}>{q.days} {t('rfq.days_delivery')}</Typography.Text>}
+          {q.days && <Typography.Text type="secondary" style={{ fontSize: 12 }}>{q.days} {t('rfq.days_delivery')}</Typography.Text>}
           {q.selected && <Tag color="success" icon={<CheckCircleOutlined />}>{t('rfq.awarded')}</Tag>}
         </Space>
       )
@@ -207,11 +222,12 @@ export default function RFQDetailPage() {
   return (
     <Space direction="vertical" size="large" style={{ width: '100%' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <Space>
+        <Space wrap>
           <Typography.Title level={3} style={{ margin: 0 }}><MonoId>{rfq.rfq_number}</MonoId></Typography.Title>
-          <span className={statusStateClass[rfq.status] ?? 'tag-state tag-state--neutral'}>
-            {String(t(`status.${rfq.status}` as 'status.draft', rfq.status))}
-          </span>
+          <StatusTag status={rfq.status} />
+          {rfq.pr_id && (
+            <ResourcePreviewLink type="pr" id={rfq.pr_id} label={rfq.pr_number || rfq.pr_id.slice(0, 8)} />
+          )}
         </Space>
         <Space>
           <Button onClick={() => navigate('/rfqs')}>{t('button.back')}</Button>

@@ -404,7 +404,7 @@ export function ConvertToPOModal({
                                 placeholder={t('fulfillment.supplementary_name_placeholder')}
                                 onChange={(e) => updateSplitRow(row.key, { this_item_name: e.target.value })}
                               />
-                              <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+                              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                                 {t('fulfillment.supplementary_for', { name: row.item_name })}
                               </Typography.Text>
                             </Space>

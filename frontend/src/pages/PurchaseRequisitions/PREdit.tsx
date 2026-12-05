@@ -270,7 +270,7 @@ export function PREditPage() {
             onChange={(v, picked) => onItemPicked(r.key, v, picked)}
           />
           {r.item_id && refPrices[r.item_id] && (
-            <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
 {t('sku.ref_latest')}: {fmtAmount(refPrices[r.item_id].latest_price)}
 {refPrices[r.item_id].avg_price ? ` · ${t('sku.ref_avg')}: ${fmtAmount(refPrices[r.item_id].avg_price)}` : ''}
             </Typography.Text>
@@ -304,7 +304,7 @@ export function PREditPage() {
       ),
     },
     {
-      title: isRequester ? <span>{t('field.unit_price')}<br /><Typography.Text type="secondary" style={{ fontSize: 10 }}>{t('pr.unit_price_optional')}</Typography.Text></span> : t('field.unit_price'),
+      title: isRequester ? <span>{t('field.unit_price')}<br /><Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('pr.unit_price_optional')}</Typography.Text></span> : t('field.unit_price'),
       width: 130,
       render: (_: unknown, r: LineForm) => (
         <InputNumber min={0} value={r.unit_price || undefined} onChange={(v) => updateLine(r.key, 'unit_price', Number(v ?? 0))} style={{ width: '100%' }} placeholder={isRequester ? t('pr.optional_label') : undefined} />
@@ -496,7 +496,7 @@ export function PREditPage() {
                     onChange={(v, picked) => onItemPicked(line.key, v, picked)}
                   />
                   {line.item_id && refPrices[line.item_id] && (
-                    <Typography.Text type="secondary" style={{ fontSize: 11, display: 'block', marginTop: 2 }}>
+                    <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 2 }}>
                       {t('sku.ref_latest')}: {fmtAmount(refPrices[line.item_id].latest_price, 'CNY')}
                       {refPrices[line.item_id].avg_price ? ` · ${t('sku.ref_avg')}: ${fmtAmount(refPrices[line.item_id].avg_price, 'CNY')}` : ''}
                     </Typography.Text>

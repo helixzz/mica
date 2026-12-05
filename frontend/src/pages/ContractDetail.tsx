@@ -609,8 +609,8 @@ export function ContractDetailPage() {
             style: { cursor: 'pointer' },
           })}
           columns={[
-            { title: t('contract.version_col'), dataIndex: 'version_number', width: 80, render: (v: number) => <Tag color="blue">v{v}</Tag> },
-            { title: t('contract.change_type_col'), dataIndex: 'change_type', width: 120, render: (v: string) => <Tag>{v}</Tag> },
+            { title: t('contract.version_col'), dataIndex: 'version_number', width: 80, render: (v: number) => <StatusTag state="info">v{v}</StatusTag> },
+            { title: t('contract.change_type_col'), dataIndex: 'change_type', width: 120, render: (v: string) => <StatusTag state="neutral">{v}</StatusTag> },
             { title: t('field.title'), render: (_: unknown, r: ContractVersion) => (r.snapshot_json as Record<string, unknown>)?.title as string || '-' },
              { title: t('field.total_amount'), render: (_: unknown, r: ContractVersion) => fmtAmountNode((r.snapshot_json as Record<string, unknown>)?.total_amount as string, contract.currency), align: 'right' as const },
             { title: t('contract.change_summary'), dataIndex: 'change_summary', render: (v: string | null) => v || '-' },
@@ -633,7 +633,7 @@ export function ContractDetailPage() {
           <Typography.Title level={3} style={{ margin: 0 }}>
             <MonoId>{contract.contract_number}</MonoId>
           </Typography.Title>
-          <Tag>{t(`status.${contract.status}` as 'status.active')}</Tag>
+          <StatusTag status={contract.status} />
           <Badge
             count={`v${contract.current_version}`}
             style={{ backgroundColor: 'var(--color-primary-500)' }}

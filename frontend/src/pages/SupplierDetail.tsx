@@ -1,4 +1,4 @@
-import { Card, Descriptions, Space, Typography, Button } from 'antd'
+import { Button, Card, Descriptions, Result, Space, Typography } from 'antd'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useParams } from 'react-router-dom'
@@ -9,13 +9,33 @@ export default function SupplierDetailPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const [supplier, setSupplier] = useState<Supplier | null>(null)
+  const [notFound, setNotFound] = useState(false)
 
   useEffect(() => {
     if (!id) return
-    void api.suppliers().then((list) => {
-      setSupplier(list.find((s) => s.id === id) || null)
-    }).catch(() => setSupplier(null))
+    setNotFound(false)
+    void api
+      .suppliers()
+      .then((list) => {
+        const found = list.find((s) => s.id === id) || null
+        setSupplier(found)
+        if (!found) setNotFound(true)
+      })
+      .catch(() => {
+        setSupplier(null)
+        setNotFound(true)
+      })
   }, [id])
+
+  if (notFound) {
+    return (
+      <Result
+        status="warning"
+        title={t('error.load_failed')}
+        extra={<Button onClick={() => navigate('/suppliers')}>{t('supplier.back_to_list')}</Button>}
+      />
+    )
+  }
 
   if (!supplier) return <div>{t('message.loading')}</div>
 

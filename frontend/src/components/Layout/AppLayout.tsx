@@ -180,7 +180,7 @@ export function AppLayout() {
               fontSize: 18,
               fontWeight: 600,
               color: token.colorText,
-              letterSpacing: '-0.02em',
+              letterSpacing: '-0.015em',
             }}
           >
             Mica

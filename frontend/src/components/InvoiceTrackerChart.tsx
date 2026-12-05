@@ -85,7 +85,7 @@ export function InvoiceTracker({ title }: InvoiceTrackerProps) {
         <Space>
           <Typography.Text>{v}</Typography.Text>
           {v === today && (
-            <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
               ({t('dashboard.tracker_today_marker')})
             </Typography.Text>
           )}

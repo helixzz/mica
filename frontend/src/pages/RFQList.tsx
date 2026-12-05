@@ -7,16 +7,7 @@ import { client } from '@/api/client'
 import { api, type PendingCollectionItem } from '@/api'
 import { MonoId } from '@/components/ui/Mono'
 import { ResourcePreviewLink } from '@/components/ResourcePreview'
-
-const statusStateClass: Record<string, string> = {
-  draft: 'tag-state tag-state--neutral',
-  sent: 'tag-state tag-state--progress',
-  quoting: 'tag-state tag-state--info',
-  evaluation: 'tag-state tag-state--warning',
-  awarded: 'tag-state tag-state--success',
-  closed: 'tag-state tag-state--neutral',
-  cancelled: 'tag-state tag-state--error',
-}
+import { StatusTag } from '@/components/ui/StatusTag'
 
 export default function RFQListPage() {
   const navigate = useNavigate()
@@ -70,7 +61,11 @@ export default function RFQListPage() {
             ),
           },
           { title: t('field.title'), dataIndex: 'title' },
-          { title: t('field.status'), dataIndex: 'status', render: (v: string) => <span className={statusStateClass[v] ?? 'tag-state tag-state--neutral'}>{v}</span> },
+          {
+            title: t('field.status'),
+            dataIndex: 'status',
+            render: (v: string) => <StatusTag status={v} variant="dot" />,
+          },
           { title: t('field.deadline'), dataIndex: 'deadline', render: (v: string | null) => v || '-' },
           { title: t('field.created_at'), dataIndex: 'created_at', render: (v: string) => v?.slice(0, 10) },
         ]}

@@ -1,4 +1,4 @@
-import { Card, Modal, Space, Tabs, message } from 'antd'
+import { Button, Card, Modal, Result, Space, Tabs, message } from 'antd'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams, useNavigate } from 'react-router-dom'
@@ -30,6 +30,7 @@ export function PODetailPage() {
   const user = useAuth((s) => s.user)
 
   const [po, setPo] = useState<PurchaseOrder | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [progress, setProgress] = useState<POProgress | null>(null)
   const [shipments, setShipments] = useState<Shipment[]>([])
   const [payments, setPayments] = useState<PaymentRecord[]>([])
@@ -61,26 +62,32 @@ export function PODetailPage() {
 
   const loadAll = async () => {
     if (!id) return
-    const [po0, pr0, sh, pay, inv, ct, dp, docs, sched] = await Promise.all([
-      api.getPO(id),
-      api.getPOProgress(id).catch(() => null),
-      api.listShipments({ po_id: id }).catch(() => []),
-      api.listPayments(id).catch(() => []),
-      api.listInvoices(id).catch(() => []),
-      api.listContracts(id).catch(() => [] as Contract[]),
-      api.getPODeliveryPlan(id).catch(() => ({ all_plans: [] })),
-      api.listPODocuments(id).catch(() => []),
-      api.getPOPaymentSchedule(id).catch(() => ({ items: [] })),
-    ])
-    setPo(po0)
-    setProgress(pr0)
-    setShipments(sh)
-    setPayments(pay)
-    setInvoices(inv)
-    setContracts(ct)
-    setDeliveryPlans(dp.all_plans)
-    setAttachmentsCount(docs.length)
-    setPaymentScheduleCount(sched.items ? sched.items.length : 0)
+    setLoadError(null)
+    try {
+      const [po0, pr0, sh, pay, inv, ct, dp, docs, sched] = await Promise.all([
+        api.getPO(id),
+        api.getPOProgress(id).catch(() => null),
+        api.listShipments({ po_id: id }).catch(() => []),
+        api.listPayments(id).catch(() => []),
+        api.listInvoices(id).catch(() => []),
+        api.listContracts(id).catch(() => [] as Contract[]),
+        api.getPODeliveryPlan(id).catch(() => ({ all_plans: [] })),
+        api.listPODocuments(id).catch(() => []),
+        api.getPOPaymentSchedule(id).catch(() => ({ items: [] })),
+      ])
+      setPo(po0)
+      setProgress(pr0)
+      setShipments(sh)
+      setPayments(pay)
+      setInvoices(inv)
+      setContracts(ct)
+      setDeliveryPlans(dp.all_plans)
+      setAttachmentsCount(docs.length)
+      setPaymentScheduleCount(sched.items ? sched.items.length : 0)
+    } catch (e) {
+      setPo(null)
+      setLoadError(extractError(e).detail || t('error.load_failed'))
+    }
   }
 
   useEffect(() => {
@@ -163,6 +170,18 @@ export function PODetailPage() {
         }
       },
     })
+  }
+
+  if (loadError) {
+    return (
+      <Result
+        status="warning"
+        title={loadError}
+        extra={
+          <Button onClick={() => navigate('/purchase-orders')}>{t('button.back')}</Button>
+        }
+      />
+    )
   }
 
   if (!po) return <div>{t('message.loading')}</div>

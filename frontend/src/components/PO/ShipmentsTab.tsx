@@ -70,7 +70,7 @@ export function ShipmentsTab({ shipments, currency, loadAll, onRecordShipment }:
                           key={f.document_id}
                           icon={<PaperClipOutlined />}
                           color="default"
-                          style={{ fontSize: 11, lineHeight: '18px', margin: 0 }}
+                          style={{ fontSize: 12, lineHeight: '18px', margin: 0 }}
                         >
                           {f.original_filename.length > 20
                             ? `${f.original_filename.slice(0, 18)}…`

@@ -98,7 +98,7 @@ export function ContractsTab({
                     {t('po.unlink')}
                   </Button>
                 ) : (
-                  <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                     {t('po.primary_contract')}
                   </Typography.Text>
                 ),

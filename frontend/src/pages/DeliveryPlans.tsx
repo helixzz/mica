@@ -1,7 +1,7 @@
 import { DeleteOutlined, DownloadOutlined, EditOutlined, PlusOutlined, SplitCellsOutlined } from '@ant-design/icons'
 import { Button, Card, Col, DatePicker, Input, Popconfirm, Progress, Row, Select, Space, Table, Tag, Tooltip, Typography, message, theme } from 'antd'
 import dayjs from 'dayjs'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { api, Contract, DeliveryPlan, DeliveryPlanOverview, PurchaseOrderListItem } from '@/api'
@@ -12,6 +12,7 @@ import { ResourcePreviewLink } from '@/components/ResourcePreview'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { StatCard } from '@/components/ui/StatCard'
+import { StatusTag } from '@/components/ui/StatusTag'
 
 const { Text } = Typography
 
@@ -21,7 +22,7 @@ export function DeliveryPlansPage() {
   const isRequester = user?.role === 'requester'
   const { token } = theme.useToken()
   const [loading, setLoading] = useState(false)
-  const [overview, setOverview] = useState<DeliveryPlanOverview | null>(null)
+  const [rawOverview, setRawOverview] = useState<DeliveryPlanOverview | null>(null)
   const [pos, setPos] = useState<PurchaseOrderListItem[]>([])
   const [contracts, setContracts] = useState<Contract[]>([])
   const [modalOpen, setModalOpen] = useState(false)
@@ -40,12 +41,8 @@ export function DeliveryPlansPage() {
 
   useEffect(() => {
     void loadOptions()
-  }, [])
-
-  useEffect(() => {
     void loadData()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filters])
+  }, [])
 
   const loadOptions = async () => {
     try {
@@ -64,36 +61,37 @@ export function DeliveryPlansPage() {
     setLoading(true)
     try {
       const data = await api.getDeliveryPlansOverview()
-      
-      let filteredPlans = data.plans
-      if (filters.po_id) filteredPlans = filteredPlans.filter(p => p.po_id === filters.po_id)
-      if (filters.contract_id) filteredPlans = filteredPlans.filter(p => p.contract_id === filters.contract_id)
-      if (filters.status) filteredPlans = filteredPlans.filter(p => p.status === filters.status)
-      if (filters.search) {
-        const q = filters.search.toLowerCase()
-        filteredPlans = filteredPlans.filter(p => 
-          p.plan_name.toLowerCase().includes(q) || 
-          p.item_name.toLowerCase().includes(q)
-        )
-      }
-      if (filters.dateRange) {
-        const [start, end] = filters.dateRange
-        filteredPlans = filteredPlans.filter(p => {
-          const d = dayjs(p.planned_date)
-          return d.isAfter(start.subtract(1, 'day')) && d.isBefore(end.add(1, 'day'))
-        })
-      }
-
-      setOverview({
-        ...data,
-        plans: filteredPlans
-      })
-    } catch (err) {
-      setOverview({ total_planned: 0, total_actual: 0, completion_pct: 0, plans: [] })
+      setRawOverview(data)
+    } catch {
+      setRawOverview({ total_planned: 0, total_actual: 0, completion_pct: 0, plans: [] })
     } finally {
       setLoading(false)
     }
   }
+
+  const overview = useMemo<DeliveryPlanOverview | null>(() => {
+    if (!rawOverview) return null
+    let filteredPlans = rawOverview.plans
+    if (filters.po_id) filteredPlans = filteredPlans.filter((p) => p.po_id === filters.po_id)
+    if (filters.contract_id) {
+      filteredPlans = filteredPlans.filter((p) => p.contract_id === filters.contract_id)
+    }
+    if (filters.status) filteredPlans = filteredPlans.filter((p) => p.status === filters.status)
+    if (filters.search) {
+      const q = filters.search.toLowerCase()
+      filteredPlans = filteredPlans.filter(
+        (p) => p.plan_name.toLowerCase().includes(q) || p.item_name.toLowerCase().includes(q),
+      )
+    }
+    if (filters.dateRange) {
+      const [start, end] = filters.dateRange
+      filteredPlans = filteredPlans.filter((p) => {
+        const d = dayjs(p.planned_date)
+        return d.isAfter(start.subtract(1, 'day')) && d.isBefore(end.add(1, 'day'))
+      })
+    }
+    return { ...rawOverview, plans: filteredPlans }
+  }, [rawOverview, filters])
 
   const handleDelete = async (id: string) => {
     try {
@@ -201,7 +199,7 @@ export function DeliveryPlansPage() {
         return (
           <Tooltip title={t('delivery_plan.progress', { actual: record.actual_qty, planned: record.planned_qty })}>
             <Space direction="vertical" size={0} style={{ width: '100%' }}>
-              <Tag color={getStatusColor(val)}>{t(`status.${val}`)}</Tag>
+              <StatusTag status={val} variant="dot" />
               <Progress
                 percent={pct}
                 size="small"

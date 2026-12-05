@@ -44,7 +44,7 @@ export const StatCard: React.FC<StatCardProps> = ({
   const titleLevel: 3 | 4 = isCompact ? 4 : 3
   const iconSize = isCompact ? 32 : 40
   const iconFontSize = isCompact ? token.fontSizeLG : token.fontSizeHeading3
-  const labelSize = isCompact ? token.fontSizeSM : token.fontSizeSM
+  const labelSize = token.fontSizeSM
   const stackGap = isCompact ? token.marginXXS : token.marginXS
 
   const getTrendColor = () => {

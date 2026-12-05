@@ -28,13 +28,7 @@ import { useTablePagination } from '@/hooks/useTablePagination'
 import { fmtAmountNode } from '@/utils/format'
 import { showUndoToast } from '@/utils/undo'
 import { MonoId } from '@/components/ui/Mono'
-
-const contractStatusStateClass: Record<string, string> = {
-  active: 'tag-state tag-state--success',
-  superseded: 'tag-state tag-state--neutral',
-  terminated: 'tag-state tag-state--error',
-  expired: 'tag-state tag-state--warning',
-}
+import { StatusTag } from '@/components/ui/StatusTag'
 
 export function ContractsPage() {
   const { t } = useTranslation()
@@ -168,7 +162,7 @@ export function ContractsPage() {
         { text: t('status.expired'), value: 'expired' },
       ],
       onFilter: (value, record) => record.status === value,
-      render: (s: string) => <span className={contractStatusStateClass[s] ?? 'tag-state tag-state--neutral'}>{t(`status.${s}` as 'status.active')}</span>,
+      render: (s: string) => <StatusTag status={s} variant="dot" />,
     },
     {
       title: t('field.total_amount'),

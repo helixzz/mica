@@ -9,17 +9,9 @@ import { useAuth } from '@/auth/useAuth'
 import { ExportDrawer, canExport } from '@/components/Export'
 import { ResourcePreviewLink } from '@/components/ResourcePreview'
 import { MonoId } from '@/components/ui/Mono'
+import { StatusTag } from '@/components/ui/StatusTag'
 import { useTablePagination } from '@/hooks/useTablePagination'
-import { fmtAmountNode } from '@/utils/format'
-
-const invoiceStatusStateClass: Record<string, string> = {
-  draft: 'tag-state tag-state--neutral',
-  pending_match: 'tag-state tag-state--warning',
-  matched: 'tag-state tag-state--info',
-  approved: 'tag-state tag-state--success',
-  paid: 'tag-state tag-state--success',
-  cancelled: 'tag-state tag-state--error',
-}
+import { fmtAmountNode, fmtDateNode } from '@/utils/format'
 
 export function InvoicesPage() {
   const { t } = useTranslation()
@@ -49,7 +41,11 @@ export function InvoicesPage() {
       dataIndex: 'invoice_number',
       render: (v: string) => <MonoId>{v}</MonoId>,
     },
-    { title: t('field.invoice_date'), dataIndex: 'invoice_date' },
+    {
+      title: t('field.invoice_date'),
+      dataIndex: 'invoice_date',
+      render: (v: string) => fmtDateNode(v),
+    },
     { title: t('field.subtotal'), dataIndex: 'subtotal', align: 'right', render: (v: string, r) => fmtAmountNode(v, r.currency) },
     { title: t('field.tax_amount'), dataIndex: 'tax_amount', align: 'right', render: (v: string, r) => fmtAmountNode(v, r.currency) },
     { title: t('field.total_amount'), dataIndex: 'total_amount', align: 'right', render: (v: string, r) => fmtAmountNode(v, r.currency) },
@@ -58,11 +54,26 @@ export function InvoicesPage() {
       dataIndex: 'is_fully_matched',
       width: 80,
       render: (v: boolean) =>
-        v ? <CheckCircleTwoTone twoToneColor="#2F8F69" /> : <WarningTwoTone twoToneColor="#C97B3F" />,
+        v ? (
+          <CheckCircleTwoTone twoToneColor="var(--color-state-success-500)" />
+        ) : (
+          <WarningTwoTone twoToneColor="var(--color-state-warning-500)" />
+        ),
     },
-    { title: t('field.status'), dataIndex: 'status',
-      filters: [{text:'draft',value:'draft'},{text:'pending_match',value:'pending_match'},{text:'matched',value:'matched'},{text:'approved',value:'approved'},{text:'paid',value:'paid'},{text:'cancelled',value:'cancelled'}],
-      onFilter: (value: any, record: any) => record.status === value, render: (s) => <span className={invoiceStatusStateClass[s] ?? 'tag-state tag-state--neutral'}>{t(`status.${s}` as 'status.draft')}</span> },
+    {
+      title: t('field.status'),
+      dataIndex: 'status',
+      filters: [
+        { text: t('status.draft'), value: 'draft' },
+        { text: t('status.pending_match'), value: 'pending_match' },
+        { text: t('status.matched'), value: 'matched' },
+        { text: t('status.approved'), value: 'approved' },
+        { text: t('status.paid'), value: 'paid' },
+        { text: t('status.cancelled'), value: 'cancelled' },
+      ],
+      onFilter: (value: unknown, record: InvoiceListRow) => record.status === value,
+      render: (s: string) => <StatusTag status={s} variant="dot" />,
+    },
   ]
 
   return (

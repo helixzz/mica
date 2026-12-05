@@ -45,7 +45,10 @@ export const Section: React.FC<SectionProps> = ({
         >
           <Space direction="vertical" size={token.marginXXS}>
             {title && (
-              <Title level={isCompact ? 5 : 4} style={{ margin: 0, fontWeight: 600 }}>
+              <Title
+                level={isCompact ? 5 : 4}
+                style={{ margin: 0, fontWeight: 600, letterSpacing: 'var(--tracking-heading-sm)' }}
+              >
                 {title}
               </Title>
             )}

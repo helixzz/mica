@@ -6,6 +6,7 @@ import {
   Empty,
   Input,
   Modal,
+  Skeleton,
   Space,
   Table,
   Typography,
@@ -36,6 +37,7 @@ export function ApprovalsPage() {
   const [comment, setComment] = useState('')
   const [acting, setActing] = useState(false)
   const [prDetail, setPrDetail] = useState<PurchaseRequisition | null>(null)
+  const [prLoading, setPrLoading] = useState(false)
 
   const deepLinkTaskId = searchParams.get('task')
   const activeTask = deepLinkTaskId ? tasks.find((row) => row.id === deepLinkTaskId) ?? null : null
@@ -57,9 +59,11 @@ export function ApprovalsPage() {
   useEffect(() => {
     if (!activeTask?.biz_id || typeof api.getPR !== 'function') {
       setPrDetail(null)
+      setPrLoading(false)
       return
     }
     let cancelled = false
+    setPrLoading(true)
     api
       .getPR(activeTask.biz_id)
       .then((pr) => {
@@ -67,6 +71,9 @@ export function ApprovalsPage() {
       })
       .catch(() => {
         if (!cancelled) setPrDetail(null)
+      })
+      .finally(() => {
+        if (!cancelled) setPrLoading(false)
       })
     return () => {
       cancelled = true
@@ -238,35 +245,41 @@ export function ApprovalsPage() {
               )}
             </Descriptions>
 
-            {prDetail && prDetail.items && prDetail.items.length > 0 && (
-              <Table
-                size="small"
-                rowKey="id"
-                pagination={false}
-                dataSource={prDetail.items}
-                scroll={{ y: 180 }}
-                columns={[
-                  { title: t('field.item_name'), dataIndex: 'item_name', ellipsis: true },
-                  {
-                    title: t('field.qty'),
-                    dataIndex: 'qty',
-                    width: 80,
-                    align: 'right',
-                    render: (v: string, r) => (
-                      <span>
-                        {fmtQtyNode(v)} {r.uom}
-                      </span>
-                    ),
-                  },
-                  {
-                    title: t('field.amount'),
-                    dataIndex: 'amount',
-                    width: 120,
-                    align: 'right',
-                    render: (v: string) => fmtAmountNode(v, prDetail.currency || 'CNY'),
-                  },
-                ]}
-              />
+            {prLoading ? (
+              <Skeleton active title={false} paragraph={{ rows: 2 }} />
+            ) : (
+              prDetail &&
+              prDetail.items &&
+              prDetail.items.length > 0 && (
+                <Table
+                  size="small"
+                  rowKey="id"
+                  pagination={false}
+                  dataSource={prDetail.items}
+                  scroll={{ y: 180 }}
+                  columns={[
+                    { title: t('field.item_name'), dataIndex: 'item_name', ellipsis: true },
+                    {
+                      title: t('field.qty'),
+                      dataIndex: 'qty',
+                      width: 80,
+                      align: 'right',
+                      render: (v: string, r) => (
+                        <span>
+                          {fmtQtyNode(v)} {r.uom}
+                        </span>
+                      ),
+                    },
+                    {
+                      title: t('field.amount'),
+                      dataIndex: 'amount',
+                      width: 120,
+                      align: 'right',
+                      render: (v: string) => fmtAmountNode(v, prDetail.currency || 'CNY'),
+                    },
+                  ]}
+                />
+              )
             )}
 
             <Typography.Text type="secondary">

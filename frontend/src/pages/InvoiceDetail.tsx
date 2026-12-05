@@ -7,11 +7,11 @@ import {
   Input,
   Col,
   Descriptions,
+  Result,
   Row,
   Select,
   Space,
   Table,
-  Tag,
   Modal,
   Typography,
   message,
@@ -35,6 +35,7 @@ export function InvoiceDetailPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const [inv, setInv] = useState<Invoice | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [poItems, setPoItems] = useState<{ id: string; item_name: string; qty: string; po_number: string; unit_price: string }[]>([])
 
   const [editing, setEditing] = useState(false)
@@ -74,11 +75,13 @@ export function InvoiceDetailPage() {
 
   const load = async () => {
     if (!id) return
+    setLoadError(null)
     try {
       const data = await api.getInvoice(id)
       setInv(data)
-    } catch {
+    } catch (e) {
       setInv(null)
+      setLoadError(extractError(e).detail || t('error.load_failed'))
     }
   }
 
@@ -88,6 +91,16 @@ export function InvoiceDetailPage() {
       void api.getInvoiceAvailablePoItems(id).then(setPoItems).catch(() => {})
     }
   }, [id])
+
+  if (loadError) {
+    return (
+      <Result
+        status="warning"
+        title={loadError}
+        extra={<Button onClick={() => navigate('/invoices')}>{t('button.back')}</Button>}
+      />
+    )
+  }
 
   if (!inv) return <div>{t('message.loading')}</div>
 
@@ -115,16 +128,6 @@ export function InvoiceDetailPage() {
     } catch (e) {
       message.error(extractError(e).detail)
     }
-  }
-
-  const statusColor: Record<string, string> = {
-    matched: 'success',
-    pending_match: 'warning',
-    mismatched: 'error',
-    approved: 'processing',
-    paid: 'cyan',
-    cancelled: 'default',
-    draft: 'default',
   }
 
   const poItemOptions = poItems.map((pi) => ({

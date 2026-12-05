@@ -5,6 +5,8 @@ import { useTranslation } from 'react-i18next'
 import { useNavigate, useParams } from 'react-router-dom'
 import { api, type Item, type SKUForecast } from '@/api'
 import { MonoId } from '@/components/ui/Mono'
+import { StatusTag } from '@/components/ui/StatusTag'
+import { fmtAmount } from '@/utils/format'
 
 export default function ItemDetailPage() {
   const { t } = useTranslation()
@@ -56,13 +58,7 @@ export default function ItemDetailPage() {
     flat: { color: 'var(--color-text-tertiary)', icon: <MinusOutlined />, label: t('forecast.trend_flat') },
   }
 
-  const currencyFormatter = (val: number | null) =>
-    val != null
-      ? new Intl.NumberFormat('zh-CN', {
-          style: 'currency',
-          currency: 'CNY',
-        }).format(val)
-      : '-'
+  const currencyFormatter = (val: number | null) => (val != null ? fmtAmount(val, 'CNY') : '—')
 
   return (
     <Space direction="vertical" size="large" style={{ width: '100%' }}>
@@ -77,7 +73,11 @@ export default function ItemDetailPage() {
           <Descriptions.Item label={t('item.category_label')}>{item.category || '-'}</Descriptions.Item>
           <Descriptions.Item label={t('field.uom')}>{item.uom}</Descriptions.Item>
           <Descriptions.Item label={t('field.specification')} span={2}>{item.specification || '-'}</Descriptions.Item>
-          <Descriptions.Item label={t('field.status')}><Tag color={item.is_enabled !== false ? 'success' : 'default'}>{item.is_enabled !== false ? t('item.active') : t('item.inactive')}</Tag></Descriptions.Item>
+          <Descriptions.Item label={t('field.status')}>
+            <StatusTag state={item.is_enabled !== false ? 'success' : 'neutral'} variant="dot">
+              {item.is_enabled !== false ? t('item.active') : t('item.inactive')}
+            </StatusTag>
+          </Descriptions.Item>
         </Descriptions>
       </Card>
 

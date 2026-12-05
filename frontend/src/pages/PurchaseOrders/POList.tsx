@@ -11,6 +11,7 @@ import { api, type PurchaseOrderListItem } from '@/api'
 import { useAuth } from '@/auth/useAuth'
 import { ExportDrawer, canExport } from '@/components/Export'
 import { ResourcePreviewLink } from '@/components/ResourcePreview'
+import { StatusTag } from '@/components/ui/StatusTag'
 import { useTablePagination } from '@/hooks/useTablePagination'
 import { fmtAmount, fmtAmountNode, fmtQty, fmtQtyNode } from '@/utils/format'
 import { MonoId } from '@/components/ui/Mono'
@@ -23,16 +24,6 @@ const PO_STATUSES = [
   'closed',
   'cancelled',
 ]
-
-const poStatusStateClass: Record<string, string> = {
-  draft: 'tag-state tag-state--neutral',
-  confirmed: 'tag-state tag-state--success',
-  shipped: 'tag-state tag-state--info',
-  partially_received: 'tag-state tag-state--progress',
-  fully_received: 'tag-state tag-state--success',
-  closed: 'tag-state tag-state--neutral',
-  cancelled: 'tag-state tag-state--error',
-}
 
 const COLUMN_KEYS = {
   poNumber: 'po_number',
@@ -124,7 +115,7 @@ export function POListPage() {
           value: s,
         })),
         onFilter: (value, record) => record.status === value,
-        render: (s) => <span className={poStatusStateClass[s] ?? 'tag-state tag-state--neutral'}>{t(`status.${s}` as 'status.confirmed')}</span>,
+        render: (s) => <StatusTag status={s} variant="dot" />,
       },
       {
         key: COLUMN_KEYS.totalAmount,

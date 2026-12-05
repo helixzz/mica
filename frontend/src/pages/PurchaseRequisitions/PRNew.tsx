@@ -607,7 +607,7 @@ export function PRNewPage() {
                     onChange={(v, picked) => onItemSelect(line.key, v, picked)}
                   />
                   {line.item_id && refPrices[line.item_id] && (
-                    <Typography.Text type="secondary" style={{ fontSize: 11, display: 'block', marginTop: 2 }}>
+                    <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 2 }}>
                       {t('sku.ref_latest')}: {fmtAmount(refPrices[line.item_id].latest_price, 'CNY')}
                       {refPrices[line.item_id].avg_price ? ` · ${t('sku.ref_avg')}: ${fmtAmount(refPrices[line.item_id].avg_price, 'CNY')}` : ''}
                     </Typography.Text>

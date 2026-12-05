@@ -1,5 +1,5 @@
 import { Col, Row, Space, Tag, Typography, theme, Button, Dropdown, Grid, List, Avatar, Progress, Card, Tabs, Table, Drawer, Switch } from 'antd'
-import { memo, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router-dom'
 import { ResourcePreviewLink } from '@/components/ResourcePreview'

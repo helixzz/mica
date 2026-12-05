@@ -12,17 +12,7 @@ import { useTablePagination } from '@/hooks/useTablePagination'
 import { fmtAmount, fmtAmountNode } from '@/utils/format'
 import { MonoId } from '@/components/ui/Mono'
 import { ResourcePreviewLink } from '@/components/ResourcePreview'
-
-const statusStateClass: Record<string, string> = {
-  draft: 'tag-state tag-state--neutral',
-  submitted: 'tag-state tag-state--progress',
-  approved: 'tag-state tag-state--success',
-  rejected: 'tag-state tag-state--error',
-  returned: 'tag-state tag-state--warning',
-  cancelled: 'tag-state tag-state--neutral',
-  partially_converted: 'tag-state tag-state--progress',
-  converted: 'tag-state tag-state--info',
-}
+import { StatusTag } from '@/components/ui/StatusTag'
 
 const STATUS_OPTIONS = [
   'draft',
@@ -92,9 +82,7 @@ export function PRListPage() {
       dataIndex: 'status',
       filters: STATUS_OPTIONS.map((s) => ({ text: t(`status.${s}` as 'status.draft'), value: s })),
       onFilter: (value, record) => record.status === value,
-      render: (s: string) => (
-        <span className={statusStateClass[s] ?? 'tag-state tag-state--neutral'}>{t(`status.${s}` as 'status.draft')}</span>
-      ),
+      render: (s: string) => <StatusTag status={s} variant="dot" />,
     },
     {
       title: t('field.total_amount'),

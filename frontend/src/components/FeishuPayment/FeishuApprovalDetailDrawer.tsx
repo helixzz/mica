@@ -1,5 +1,6 @@
 import {
   DownloadOutlined,
+  ExportOutlined,
   FileImageOutlined,
   PaperClipOutlined,
   SyncOutlined,
@@ -184,6 +185,18 @@ export function FeishuApprovalDetailDrawer({
               type="warning"
               showIcon
               message={t('feishu.payment.pending_invoice_banner')}
+              action={
+                <Button
+                  size="small"
+                  type="link"
+                  icon={<ExportOutlined />}
+                  href="/payments"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {t('nav.payments')}
+                </Button>
+              }
             />
           )}
 
