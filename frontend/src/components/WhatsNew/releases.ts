@@ -24,6 +24,22 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.78.0',
+    date: '2026-12-05',
+    items: [
+      {
+        kind: 'improvement',
+        zh: '全站主列表与详情页全面统一为圆点 6 态状态标签并消除全部小于 12px 字号，视觉更清爽统一；交付计划筛选改为本地瞬时过滤，响应更流畅。',
+        en: 'Unified all main lists and detail pages onto quiet 6-state dot status badges with zero sub-12px font sizes, and made delivery-plan filtering instant client-side.',
+      },
+      {
+        kind: 'improvement',
+        zh: '全站 6 大详情页补齐权限/异常加载错误态，审批弹窗增加加载骨架防跳动，询价详情头部补回关联采购申请预览链接，飞书待补票横幅新增直达付款记录入口。',
+        en: 'Added clear error states across all 6 detail pages, loading skeletons in the approval modal, linked PR preview on RFQ detail, and a quick link to Payments on awaiting-invoice banners.',
+      },
+    ],
+  },
+  {
     version: '1.77.2',
     date: '2026-12-05',
     items: [

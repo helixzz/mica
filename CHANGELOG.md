@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.78.0] — 2026-12-05
+
+### 改进（全站设计规范零违规收口与交互体验精修）
+
+- **全站 0 违规设计系统收口**：全仓清除剩余 10 处 `< 12px` 字号、移除未使用的 Inter 700 字体包，精细校准 `StatCard`、`Section`、`AppLayout` 字距与边框规范；在 `docs/DESIGN.md` 同步 6 态映射表并增补 `§7.13 ResourcePreviewLink 链接与悬浮预览交互规范`。
+- **5 大主列表与详情页统一 `<StatusTag />`**：`PRList`、`POList`、`Contracts`、`RFQList`、`Invoices`、`DeliveryPlans`、`ContractDetail` 与 `ItemDetail` 全面统一为 6 态 `<StatusTag variant="dot" />`，清除 5 份重复手写状态映射字典，同步修复 `RFQList` 英文状态未翻译与 `Invoices` 硬编码色值。
+- **详情页错误态与高频交互打磨**：`PODetail`、`InvoiceDetail`、`RFQDetail` 与 `SupplierDetail` 全部补齐加载失败 `<Result />` 错误态（全站 6 大详情页告别永久「加载中」）；`DeliveryPlans` 本地筛选改用 `useMemo` 零额外请求瞬滤；`Approvals` 弹窗加加载骨架防跳动；`RFQDetail` 头部补关联 PR 预览链接；`FeishuApprovalDetailDrawer` 待补票横幅补「前往付款记录」快捷入口；`ItemDetail` 价格统一走 `fmtAmount`。
+
 ## [v1.77.2] — 2026-12-05
 
 ### 修复（锁定 `opentelemetry-api<1.46.0` 规避 FastAPI 上游不兼容）
