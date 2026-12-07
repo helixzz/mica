@@ -24,6 +24,27 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.82.0',
+    date: '2026-12-07',
+    items: [
+      {
+        kind: 'new',
+        zh: '全站升级页内 PDF/图片在线预览抽屉：发票原件、合同、PO 附件、发货签收单与飞书回单均可免下载直接对照查看；全站悬浮预览现已覆盖供应商、搜索、通知、SKU、审计日志等全部盲区，并新增一键复制单号与“钉住浮窗”对照模式。',
+        en: 'Added an in-page PDF/image preview drawer across Invoices, Contracts, POs, Shipments, and Feishu receipts; expanded hover previews site-wide with one-click copy ID and Pin-to-compare mode.',
+      },
+      {
+        kind: 'improvement',
+        zh: 'PO / 发票 / 付款 / PR 四大台账全面上线顶部即时搜索、快捷状态胶囊与返回记忆；审批中心支持批量批准、「通过并审下一条」与已处理历史；发货批次支持一键签收，PO 进度条直显未付/未开票差额。',
+        en: 'Added instant search, quick filters, and URL state persistence across PO/Invoices/Payments/PR lists; upgraded Approvals with batch approve, Approve & Next, and History; added one-click shipment receiving and real balance readouts on PO progress.',
+      },
+      {
+        kind: 'improvement',
+        zh: '补传发票与先票付款接入 AI 自动识别；发票详情新增关联订单/付款核销卡片与一键智能匹配；合同详情新增「付款与发票」Tab；⌘K 全局搜索支持键盘上下回车跳转，通知铃铛点击后自动收起。',
+        en: 'Wired AI invoice OCR into payment attach flows; added linked PO/payments cards and auto-match on Invoice Detail, Payments & Invoices tab on Contract Detail, full keyboard nav in ⌘K search, and auto-closing notification popover.',
+      },
+    ],
+  },
+  {
     version: '1.81.0',
     date: '2026-12-07',
     items: [

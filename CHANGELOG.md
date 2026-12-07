@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.82.0] — 2026-12-07
+
+### 重大升级（全站高体感效率与悬浮预览全覆盖：套餐 1–7 全部落地）
+
+- **全站页内 PDF/图片在线预览抽屉 & 修复 2 处坏附件入口**：重写 `DocumentPreview` 为 720px 右侧 Blob 预览抽屉（规避一次性 token 二次请求 403），全面接入发票详情、合同详情、PO 附件（补齐缺失的预览与下载按钮）、发货附件（修复 404 下载路由）、飞书付款弹窗勾选附件与飞书审批回单/补票抽屉。
+- **全站悬浮预览大满贯 + 预览卡增效**：`ResourcePreviewLink` 新增单号一键复制、Pin 固定浮窗对照（按 Esc 收起）、补齐 PO 已开票额/收货联系人/合同生效日/供应商户名 4 个已有字段；全站补齐 `Suppliers`、`SearchResults`、`NotificationCenter`、`Contracts` 检索/临期表、`PO` 全部子 Tab、`PRDetail`、`ContractDetail`、`InvoiceDetail`、`SKU`、`Insights` 异常墙（同步修复 2 条 404 死链）与审计日志的悬浮预览。
+- **四大台账即时搜索 + 快捷胶囊 + URL 状态记忆**：`POList`、`Invoices`（补「供应商」「关联 PO」列与未匹配快筛）、`Payments`（URL 记 Tab + 待补票快筛 + 深链自动弹补票框）与 `PRList` 全部补齐顶部即时搜索、高频状态胶囊与返回状态记忆。
+- **补传发票 & 先票付款接 AI 自动识别 + 修复多页 PDF 回填 Bug**：`Payments` 补传与 `PaymentExecuteModal` 选文件即自动识别 20 位发票号、可编辑开票日与金额；修复 `InvoiceModal` 多页 PDF 跳过自动回填的 Bug。
+- **PO 履约提速、高速审批连审与跨单据闭环**：`POProgressCard` 展示真实数量/金额缺口差额；`ShipmentActions` 新增「按本批发货数一键收货」；`POTabs` 记入 URL；`Approvals` 新增多选批量批准、「通过并审下一条」、驳回必填理由与「我已处理」历史 Tab；`InvoiceDetail` 新增「关联订单与付款核销」卡片与「一键智能匹配」；`ContractDetail` 新增「付款与发票」Tab 与续签自动跳转；`GlobalSearch` 支持 `↑/↓/Enter/⌘+Enter` 全键盘操作；`NotificationBell` 点击跳转后自动收起。
+
 ## [v1.81.0] — 2026-12-07
 
 ### 新增（发票详情页支持一键补传、替换原件与移除附件）
