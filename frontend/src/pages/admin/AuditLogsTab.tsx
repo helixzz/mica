@@ -13,6 +13,8 @@ import dayjs from 'dayjs'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { ResourcePreviewLink, mapBizTypeToPreviewType } from '@/components/ResourcePreview'
+
 import { api } from '@/api'
 
 const { RangePicker } = DatePicker
@@ -141,18 +143,29 @@ export function AuditLogsTab() {
         title: t('audit_log.resource'),
         key: 'resource',
         width: 180,
-        render: (_: unknown, r: AuditLogItem) => (
-          <Space size={4}>
-            {r.resource_type && <Tag>{r.resource_type}</Tag>}
-            <Typography.Text
-              ellipsis
-              style={{ maxWidth: 100, fontSize: 12 }}
-              type="secondary"
-            >
-              {r.resource_id || '-'}
-            </Typography.Text>
-          </Space>
-        ),
+        render: (_: unknown, r: AuditLogItem) => {
+          const previewType = mapBizTypeToPreviewType(r.resource_type)
+          return (
+            <Space size={4}>
+              {r.resource_type && <Tag>{r.resource_type}</Tag>}
+              {previewType && r.resource_id ? (
+                <ResourcePreviewLink
+                  type={previewType}
+                  id={r.resource_id}
+                  label={r.resource_id.slice(0, 8)}
+                />
+              ) : (
+                <Typography.Text
+                  ellipsis
+                  style={{ maxWidth: 100, fontSize: 12 }}
+                  type="secondary"
+                >
+                  {r.resource_id || '-'}
+                </Typography.Text>
+              )}
+            </Space>
+          )
+        },
       },
       {
         title: t('audit_log.comment'),

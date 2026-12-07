@@ -490,11 +490,30 @@ export function PRDetailPage() {
               scroll={{ x: 720 }}
               columns={[
                 { title: t('field.line_no'), dataIndex: 'line_no', width: 60 },
-                { title: t('field.item_name'), dataIndex: 'item_name' },
+                {
+                  title: t('field.item_name'),
+                  dataIndex: 'item_name',
+                  render: (v: string, r: { item_id?: string | null }) =>
+                    r.item_id ? (
+                      <ResourcePreviewLink type="item" id={r.item_id} label={v} mono={false} />
+                    ) : (
+                      v
+                    ),
+                },
                 {
                   title: t('field.supplier'),
                   dataIndex: 'supplier_id',
-                  render: (v: string | null) => (v ? supplierMap[v] ?? v : '-'),
+                  render: (v: string | null) =>
+                    v ? (
+                      <ResourcePreviewLink
+                        type="supplier"
+                        id={v}
+                        label={supplierMap[v] ?? v.slice(0, 8)}
+                        mono={false}
+                      />
+                    ) : (
+                      '-'
+                    ),
                 },
                 { title: t('field.qty'), dataIndex: 'qty', align: 'right', render: (v: string) => fmtQtyNode(v) },
                 { title: t('field.uom'), dataIndex: 'uom', width: 80 },
@@ -611,7 +630,17 @@ export function PRDetailPage() {
                         {
                           title: t('field.supplier'),
                           dataIndex: 'supplier_name',
-                          render: (v: string | null) => v || '-',
+                          render: (v: string | null, r: any) =>
+                            v && r.supplier_id ? (
+                              <ResourcePreviewLink
+                                type="supplier"
+                                id={r.supplier_id}
+                                label={v}
+                                mono={false}
+                              />
+                            ) : (
+                              v || '-'
+                            ),
                         },
                         {
                           title: t('field.total_amount'),
@@ -652,7 +681,17 @@ export function PRDetailPage() {
                         {
                           title: t('field.supplier'),
                           dataIndex: 'supplier_name',
-                          render: (v: string | null) => v || '-',
+                          render: (v: string | null, r: any) =>
+                            v && r.supplier_id ? (
+                              <ResourcePreviewLink
+                                type="supplier"
+                                id={r.supplier_id}
+                                label={v}
+                                mono={false}
+                              />
+                            ) : (
+                              v || '-'
+                            ),
                         },
                         {
                           title: t('field.total_amount'),

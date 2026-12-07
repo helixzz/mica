@@ -7,6 +7,7 @@ import relativeTime from 'dayjs/plugin/relativeTime';
 import { useNotificationStore } from '../stores/notification';
 import { listNotifications, getSubscriptions, updateSubscription, NotificationOut, NotificationSubscription } from '../api/notifications';
 import { getCategoryIconAndColor } from '../components/NotificationBell';
+import { ResourcePreviewLink, mapBizTypeToPreviewType } from '@/components/ResourcePreview';
 
 dayjs.extend(relativeTime);
 
@@ -259,7 +260,20 @@ export const NotificationCenter: React.FC = () => {
                             avatar={<div style={{ color, fontSize: 24, marginTop: 4 }}>{icon}</div>}
                             title={
                               <Space>
-                                <Text strong={isUnread}>{item.title}</Text>
+                                {(() => {
+                                  const previewType = mapBizTypeToPreviewType(item.biz_type);
+                                  if (previewType && item.biz_id) {
+                                    return (
+                                      <ResourcePreviewLink
+                                        type={previewType}
+                                        id={item.biz_id}
+                                        label={item.title}
+                                        mono={false}
+                                      />
+                                    );
+                                  }
+                                  return <Text strong={isUnread}>{item.title}</Text>;
+                                })()}
                                 {isUnread && <Badge status="processing" />}
                               </Space>
                             }

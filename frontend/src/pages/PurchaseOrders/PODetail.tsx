@@ -207,7 +207,7 @@ export function PODetailPage() {
             children: (
               <Space direction="vertical" size="large" style={{ width: '100%' }}>
                 <POInfoCard po={po} />
-                {progress && <POProgressCard progress={progress} />}
+                {progress && <POProgressCard progress={progress} currency={po.currency} />}
                 <POTabs
                   po={po}
                   shipments={shipments}

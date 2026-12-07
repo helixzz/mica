@@ -1,10 +1,13 @@
-import { DeleteOutlined, UploadOutlined } from '@ant-design/icons'
+import { DeleteOutlined, DownloadOutlined, EyeOutlined, UploadOutlined } from '@ant-design/icons'
 import { Button, Popconfirm, Space, Table, Typography, Upload, message } from 'antd'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { useAuth } from '@/auth/useAuth'
 import { api } from '@/api'
+import { extractError } from '@/api/client'
+import { useAuth } from '@/auth/useAuth'
+import { DocumentPreview } from '@/components/DocumentPreview'
+import { fmtDateNode } from '@/utils/format'
 
 interface Attachment {
   document_id: string
@@ -25,6 +28,7 @@ export function POAttachmentsTab({ poId }: Props) {
   const [attachments, setAttachments] = useState<Attachment[]>([])
   const [loading, setLoading] = useState(false)
   const [uploading, setUploading] = useState(false)
+  const [previewDoc, setPreviewDoc] = useState<Attachment | null>(null)
 
   const reload = async () => {
     setLoading(true)
@@ -38,7 +42,23 @@ export function POAttachmentsTab({ poId }: Props) {
     }
   }
 
-  useEffect(() => { void reload() }, [poId])
+  useEffect(() => {
+    void reload()
+  }, [poId])
+
+  const handleDownload = async (att: Attachment) => {
+    try {
+      const tok = await api.getDocumentDownloadUrl(att.document_id)
+      const a = document.createElement('a')
+      a.href = tok.download_url
+      a.download = att.original_filename
+      document.body.appendChild(a)
+      a.click()
+      document.body.removeChild(a)
+    } catch (e) {
+      void message.error(extractError(e).detail || t('error.load_failed'))
+    }
+  }
 
   const handleDelete = async (documentId: string) => {
     try {
@@ -50,8 +70,6 @@ export function POAttachmentsTab({ poId }: Props) {
     }
   }
 
-  // Uploading a document edits the order's dossier, which the API restricts to
-  // procurement roles — showing the button to everyone just earns a 403.
   const canUpload = Boolean(
     user && ['admin', 'procurement_mgr', 'it_buyer'].includes(user.role),
   )
@@ -59,39 +77,30 @@ export function POAttachmentsTab({ poId }: Props) {
   return (
     <Space direction="vertical" style={{ width: '100%' }}>
       {canUpload && (
-      <Upload
-        accept=".pdf,.jpg,.jpeg,.png,.xlsx,.xls,.docx,.doc,.csv,.txt,.zip"
-        showUploadList={false}
-        beforeUpload={async (file) => {
-          setUploading(true)
-          try {
-            const formData = new FormData()
-            formData.append('file', file)
-            const response = await fetch('/api/v1/documents/upload', {
-              method: 'POST',
-              headers: { Authorization: `Bearer ${localStorage.getItem('mica.token')}` },
-              body: formData,
-            })
-            const doc = await response.json()
-            await api.attachPODocument(poId, doc.id, 'attachment')
-            void message.success(t('common.saved'))
-            void reload()
-          } catch {
-            void message.error(t('error.upload_failed'))
-          } finally {
-            setUploading(false)
-          }
-          return false
-        }}
-      >
-        <Button icon={<UploadOutlined />} loading={uploading}>
-          {t('button.upload')}
-        </Button>
-      </Upload>
+        <Upload
+          accept=".pdf,.jpg,.jpeg,.png,.xlsx,.xls,.docx,.doc,.csv,.txt,.zip"
+          showUploadList={false}
+          beforeUpload={async (file) => {
+            setUploading(true)
+            try {
+              const doc = await api.uploadDocument(file, 'po')
+              await api.attachPODocument(poId, doc.id, 'attachment')
+              void message.success(t('common.saved'))
+              void reload()
+            } catch (e) {
+              void message.error(extractError(e).detail || t('error.upload_failed'))
+            } finally {
+              setUploading(false)
+            }
+            return false
+          }}
+        >
+          <Button icon={<UploadOutlined />} loading={uploading}>
+            {t('button.upload')}
+          </Button>
+        </Upload>
       )}
-      <Typography.Text type="secondary">
-        {t('po.attachments_hint')}
-      </Typography.Text>
+      <Typography.Text type="secondary">{t('po.attachments_hint')}</Typography.Text>
       <Table
         rowKey="document_id"
         dataSource={attachments}
@@ -99,18 +108,69 @@ export function POAttachmentsTab({ poId }: Props) {
         pagination={false}
         size="small"
         columns={[
-          { title: t('field.filename'), dataIndex: 'original_filename' },
-          { title: t('field.file_size'), dataIndex: 'file_size', render: (v: number) => `${(v / 1024).toFixed(1)} KB` },
-          { title: t('field.created_at'), dataIndex: 'created_at', render: (v: string) => new Date(v).toLocaleDateString() },
           {
-            title: t('common.actions'), key: 'actions', width: 80,
+            title: t('field.filename'),
+            dataIndex: 'original_filename',
+            render: (v: string, r: Attachment) => (
+              <Button
+                type="link"
+                size="small"
+                style={{ padding: 0 }}
+                onClick={() => setPreviewDoc(r)}
+              >
+                {v}
+              </Button>
+            ),
+          },
+          {
+            title: t('field.file_size'),
+            dataIndex: 'file_size',
+            width: 100,
+            align: 'right',
+            render: (v: number) => `${(v / 1024).toFixed(1)} KB`,
+          },
+          {
+            title: t('field.created_at'),
+            dataIndex: 'created_at',
+            width: 120,
+            render: (v: string) => fmtDateNode(v),
+          },
+          {
+            title: t('common.actions'),
+            key: 'actions',
+            width: 180,
             render: (_: unknown, r: Attachment) => (
-              <Popconfirm title={t('message.confirm_delete')} onConfirm={() => handleDelete(r.document_id)} okText={t('button.delete')} cancelText={t('button.cancel')}>
-                <Button size="small" danger icon={<DeleteOutlined />} />
-              </Popconfirm>
+              <Space size={6}>
+                <Button size="small" icon={<EyeOutlined />} onClick={() => setPreviewDoc(r)}>
+                  {t('common.preview')}
+                </Button>
+                <Button
+                  size="small"
+                  icon={<DownloadOutlined />}
+                  onClick={() => void handleDownload(r)}
+                  aria-label={t('common.download')}
+                />
+                {canUpload && (
+                  <Popconfirm
+                    title={t('message.confirm_delete')}
+                    onConfirm={() => void handleDelete(r.document_id)}
+                    okText={t('button.delete')}
+                    cancelText={t('button.cancel')}
+                  >
+                    <Button size="small" danger icon={<DeleteOutlined />} aria-label={t('button.delete')} />
+                  </Popconfirm>
+                )}
+              </Space>
             ),
           },
         ]}
+      />
+      <DocumentPreview
+        open={previewDoc !== null}
+        documentId={previewDoc?.document_id}
+        title={previewDoc?.original_filename || ''}
+        contentType={previewDoc?.content_type}
+        onClose={() => setPreviewDoc(null)}
       />
     </Space>
   )

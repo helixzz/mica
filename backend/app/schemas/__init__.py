@@ -1092,6 +1092,8 @@ class InvoiceListOut(BaseModel):
     internal_number: str
     invoice_number: str
     supplier_id: UUID
+    supplier_name: str | None = None
+    po_numbers: list[str] = Field(default_factory=list)
     invoice_date: date
     subtotal: Decimal
     tax_amount: Decimal

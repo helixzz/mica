@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { api, type Shipment } from '@/api'
+import { ResourcePreviewLink } from '@/components/ResourcePreview'
 import { ShipmentActions } from '@/components/ShipmentActions'
 import { fmtAmount, fmtAmountNode, fmtQty, fmtQtyNode } from '@/utils/format'
 import { MonoId } from '@/components/ui/Mono'
@@ -62,7 +63,9 @@ export function ShipmentsTab({ shipments, currency, loadAll, onRecordShipment }:
               const files = attachMap[r.id] || []
               return (
                 <div>
-                  <div><MonoId>{val}</MonoId></div>
+                  <div>
+                    <ResourcePreviewLink type="shipment" id={r.id} label={val} />
+                  </div>
                   {files.length > 0 && (
                     <Space size={4} wrap style={{ marginTop: 4 }}>
                       {files.map((f) => (

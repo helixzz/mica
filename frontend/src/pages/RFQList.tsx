@@ -88,9 +88,7 @@ export default function RFQListPage() {
               title: t('rfq.number'),
               dataIndex: 'rfq_number',
               render: (value: string, record: PendingCollectionItem) => (
-                <Link to={`/rfqs/${record.id}`}>
-                  <MonoId>{value}</MonoId>
-                </Link>
+                <ResourcePreviewLink type="rfq" id={record.id} label={value} />
               ),
             },
             { title: t('field.title'), dataIndex: 'title' },

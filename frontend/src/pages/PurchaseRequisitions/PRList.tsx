@@ -1,9 +1,9 @@
 import { CopyOutlined, DownloadOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons'
-import { Button, Input, Space, Table, Typography } from 'antd'
+import { Button, Input, Segmented, Space, Table, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 
 import { api, type PRListItem } from '@/api'
 import { useAuth } from '@/auth/useAuth'
@@ -27,12 +27,27 @@ const STATUS_OPTIONS = [
 export function PRListPage() {
   const { t } = useTranslation()
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
   const user = useAuth((s) => s.user)
   const [rows, setRows] = useState<PRListItem[]>([])
   const [loading, setLoading] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
   const { pagination } = useTablePagination()
   const searchInput = useRef<any>(null)
+
+  const query = searchParams.get('q') || ''
+  const quickFilter = searchParams.get('quick') || 'all'
+  const setParam = (key: string, val: string) => {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        if (!val || val === 'all') next.delete(key)
+        else next.set(key, val)
+        return next
+      },
+      { replace: true },
+    )
+  }
 
   const canExportData = canExport(user?.role)
 
@@ -42,6 +57,24 @@ export function PRListPage() {
   }
 
   useEffect(load, [])
+
+  const readyToConvertCount = useMemo(
+    () => rows.filter((r) => r.status === 'approved' || r.status === 'partially_converted').length,
+    [rows],
+  )
+
+  const filteredRows = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    return rows.filter((r) => {
+      if (quickFilter === 'draft' && !['draft', 'returned'].includes(r.status)) return false
+      if (quickFilter === 'submitted' && r.status !== 'submitted') return false
+      if (quickFilter === 'to_po' && !['approved', 'partially_converted'].includes(r.status)) {
+        return false
+      }
+      if (!q) return true
+      return `${r.pr_number} ${r.title}`.toLowerCase().includes(q)
+    })
+  }, [rows, query, quickFilter])
 
   const getColumnSearchProps = (dataIndex: string) => ({
     filterDropdown: ({ setSelectedKeys, selectedKeys, confirm, clearFilters }: any) => (
@@ -115,11 +148,28 @@ export function PRListPage() {
 
   return (
     <Space direction="vertical" size="large" style={{ width: '100%' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
         <Typography.Title level={3} style={{ margin: 0 }}>
           {t('nav.purchase_requisitions')}
         </Typography.Title>
-        <Space>
+        <Space wrap>
+          <Input.Search
+            allowClear
+            placeholder={t('pr.search_placeholder', '搜索 PR 单号 / 标题')}
+            value={query}
+            onChange={(e) => setParam('q', e.target.value)}
+            style={{ width: 220 }}
+          />
+          <Segmented
+            value={quickFilter}
+            onChange={(v) => setParam('quick', String(v))}
+            options={[
+              { label: t('insights.filter_all'), value: 'all' },
+              { label: t('status.draft'), value: 'draft' },
+              { label: t('status.submitted'), value: 'submitted' },
+              { label: `${t('pr.ready_to_convert', '待转订单')} (${readyToConvertCount})`, value: 'to_po' },
+            ]}
+          />
           {canExportData && (
             <Button icon={<DownloadOutlined />} onClick={() => setExportOpen(true)}>
               {t('button.export')}
@@ -137,7 +187,7 @@ export function PRListPage() {
       />
       <Table<PRListItem>
         rowKey="id"
-        dataSource={rows}
+        dataSource={filteredRows}
         columns={columns}
         loading={loading}
         pagination={pagination}

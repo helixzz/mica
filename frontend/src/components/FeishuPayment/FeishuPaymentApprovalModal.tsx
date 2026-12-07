@@ -1,6 +1,7 @@
 import {
   ExclamationCircleOutlined,
   ExportOutlined,
+  EyeOutlined,
   FileExcelOutlined,
   FileTextOutlined,
   PaperClipOutlined,
@@ -42,6 +43,7 @@ import {
   type FeishuDraftItem,
   type FeishuPaymentApproval,
 } from '@/api/feishuPayment'
+import { DocumentPreview } from '@/components/DocumentPreview'
 import { MonoId } from '@/components/ui/Mono'
 import { StatusTag } from '@/components/ui/StatusTag'
 import { fmtAmountNode } from '@/utils/format'
@@ -93,6 +95,7 @@ export function FeishuPaymentApprovalModal({
   const [expandedKeys, setExpandedKeys] = useState<string[]>([])
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({})
   const [uploadingKey, setUploadingKey] = useState<string | null>(null)
+  const [previewDoc, setPreviewDoc] = useState<FeishuDocBrief | null>(null)
 
   useEffect(() => {
     if (!open || scheduleIds.length === 0) return
@@ -666,9 +669,21 @@ export function FeishuPaymentApprovalModal({
                 >
                   <Space direction="vertical" size={2}>
                     {row.contract_documents.map((doc) => (
-                      <Checkbox key={doc.document_id} value={doc.document_id}>
-                        <Typography.Text style={{ fontSize: 12 }}>{doc.filename}</Typography.Text>
-                      </Checkbox>
+                      <Space key={doc.document_id} size={4}>
+                        <Checkbox value={doc.document_id}>
+                          <Typography.Text style={{ fontSize: 12 }}>{doc.filename}</Typography.Text>
+                        </Checkbox>
+                        <Button
+                          type="text"
+                          size="small"
+                          icon={<EyeOutlined />}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            setPreviewDoc(doc)
+                          }}
+                          aria-label={t('common.preview')}
+                        />
+                      </Space>
                     ))}
                   </Space>
                 </Checkbox.Group>
@@ -747,9 +762,21 @@ export function FeishuPaymentApprovalModal({
                   >
                     <Space direction="vertical" size={2}>
                       {invoiceDocs.map((doc) => (
-                        <Checkbox key={doc.document_id} value={doc.document_id}>
-                          <Typography.Text style={{ fontSize: 12 }}>{doc.filename}</Typography.Text>
-                        </Checkbox>
+                        <Space key={doc.document_id} size={4}>
+                          <Checkbox value={doc.document_id}>
+                            <Typography.Text style={{ fontSize: 12 }}>{doc.filename}</Typography.Text>
+                          </Checkbox>
+                          <Button
+                            type="text"
+                            size="small"
+                            icon={<EyeOutlined />}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              setPreviewDoc(doc)
+                            }}
+                            aria-label={t('common.preview')}
+                          />
+                        </Space>
                       ))}
                     </Space>
                   </Checkbox.Group>
@@ -982,6 +1009,13 @@ export function FeishuPaymentApprovalModal({
           />
         </Space>
       )}
+      <DocumentPreview
+        open={previewDoc !== null}
+        documentId={previewDoc?.document_id}
+        title={previewDoc?.filename || ''}
+        contentType={previewDoc?.content_type}
+        onClose={() => setPreviewDoc(null)}
+      />
     </Modal>
   )
 }

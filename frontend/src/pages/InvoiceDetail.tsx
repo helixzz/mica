@@ -2,6 +2,7 @@ import {
   CheckCircleTwoTone,
   DeleteOutlined,
   DownloadOutlined,
+  EyeOutlined,
   SwapOutlined,
   UploadOutlined,
   WarningTwoTone,
@@ -31,6 +32,7 @@ import { useTranslation } from 'react-i18next'
 import { useNavigate, useParams } from 'react-router-dom'
 
 import { useAuth } from '@/auth/useAuth'
+import { DocumentPreview } from '@/components/DocumentPreview'
 import { ResourcePreviewLink } from '@/components/ResourcePreview'
 import { StatusTag } from '@/components/ui/StatusTag'
 import { fmtDateNode } from '@/utils/format'
@@ -50,7 +52,8 @@ export function InvoiceDetailPage() {
   )
   const [inv, setInv] = useState<Invoice | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
-  const [poItems, setPoItems] = useState<{ id: string; item_name: string; qty: string; po_number: string; unit_price: string }[]>([])
+  const [poItems, setPoItems] = useState<{ id: string; po_id?: string; item_name: string; qty: string; po_number: string; unit_price: string }[]>([])
+  const [autoMatching, setAutoMatching] = useState(false)
 
   const [editing, setEditing] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -58,6 +61,11 @@ export function InvoiceDetailPage() {
   const [draftNumber, setDraftNumber] = useState('')
   const [uploadingAttachment, setUploadingAttachment] = useState(false)
   const [replacingDocId, setReplacingDocId] = useState<string | null>(null)
+  const [previewDoc, setPreviewDoc] = useState<{
+    document_id: string
+    original_filename: string
+    content_type?: string
+  } | null>(null)
 
   const openEdit = () => {
     if (!inv) return
@@ -187,6 +195,49 @@ export function InvoiceDetailPage() {
     }
   }
 
+  const handleAutoMatchAll = async () => {
+    if (!inv || poItems.length === 0) return
+    const unmatched = inv.lines.filter((ln) => !ln.po_item_id)
+    if (unmatched.length === 0) return
+    setAutoMatching(true)
+    let matchedCount = 0
+    try {
+      for (const ln of unmatched) {
+        const lineName = (ln.item_name || '').toLowerCase()
+        const lineQty = Number(ln.qty || 0)
+        // Prefer exact name/substring match, fallback to single available PO item for same qty/amount.
+        let candidate =
+          poItems.find((pi) => pi.item_name.toLowerCase() === lineName) ||
+          poItems.find(
+            (pi) =>
+              lineName.length >= 2 &&
+              (pi.item_name.toLowerCase().includes(lineName) ||
+                lineName.includes(pi.item_name.toLowerCase())),
+          )
+        if (!candidate && poItems.length === 1) {
+          candidate = poItems[0]
+        } else if (!candidate && lineQty > 0) {
+          const sameQty = poItems.filter((pi) => Number(pi.qty) === lineQty)
+          if (sameQty.length === 1) candidate = sameQty[0]
+        }
+        if (candidate) {
+          await api.matchInvoiceLine(inv.id, ln.id, candidate.id)
+          matchedCount += 1
+        }
+      }
+      if (matchedCount > 0) {
+        void message.success(t('invoice.auto_matched_ok', { count: matchedCount }))
+        await load()
+      } else {
+        void message.info(t('invoice.auto_matched_none', '未找到可自动匹配的订单行，请手动选择'))
+      }
+    } catch (e) {
+      void message.error(extractError(e).detail)
+    } finally {
+      setAutoMatching(false)
+    }
+  }
+
   const poItemOptions = poItems.map((pi) => ({
     value: pi.id,
     label: `[${pi.po_number}] ${pi.item_name} (×${pi.qty})`,
@@ -248,6 +299,55 @@ export function InvoiceDetailPage() {
         </Descriptions>
       </Card>
 
+      {((inv.linked_pos && inv.linked_pos.length > 0) ||
+        (inv.linked_payments && inv.linked_payments.length > 0)) && (
+        <Card size="small" title={t('invoice.linked_records', '关联订单与付款核销')}>
+          <Row gutter={[16, 12]}>
+            <Col xs={24} md={12}>
+              <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 6 }}>
+                {t('nav.purchase_orders')}
+              </Typography.Text>
+              {inv.linked_pos && inv.linked_pos.length > 0 ? (
+                <Space direction="vertical" size={6} style={{ width: '100%' }}>
+                  {inv.linked_pos.map((po) => (
+                    <Space key={po.id} size={8} wrap>
+                      <ResourcePreviewLink type="po" id={po.id} label={po.po_number} />
+                      <StatusTag status={po.status} domain="po" variant="dot" />
+                      <span>{fmtAmountNode(po.total_amount, po.currency)}</span>
+                    </Space>
+                  ))}
+                </Space>
+              ) : (
+                <Typography.Text type="secondary">—</Typography.Text>
+              )}
+            </Col>
+            <Col xs={24} md={12}>
+              <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 6 }}>
+                {t('nav.payments')}
+              </Typography.Text>
+              {inv.linked_payments && inv.linked_payments.length > 0 ? (
+                <Space direction="vertical" size={6} style={{ width: '100%' }}>
+                  {inv.linked_payments.map((pay) => (
+                    <Space key={pay.id} size={8} wrap>
+                      <MonoId>{pay.payment_number}</MonoId>
+                      <StatusTag status={pay.status} variant="dot" />
+                      <span>{fmtAmountNode(pay.amount, pay.currency)}</span>
+                      {pay.payment_date && (
+                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                          {fmtDateNode(pay.payment_date)}
+                        </Typography.Text>
+                      )}
+                    </Space>
+                  ))}
+                </Space>
+              ) : (
+                <Typography.Text type="secondary">—</Typography.Text>
+              )}
+            </Col>
+          </Row>
+        </Card>
+      )}
+
       <Modal
         open={editing}
         title={t('invoice.edit_invoice')}
@@ -307,6 +407,13 @@ export function InvoiceDetailPage() {
                     <Space wrap size={6}>
                       <Button
                         size="small"
+                        icon={<EyeOutlined />}
+                        onClick={() => setPreviewDoc(a)}
+                      >
+                        {t('common.preview')}
+                      </Button>
+                      <Button
+                        size="small"
                         icon={<DownloadOutlined />}
                         onClick={() => downloadAttachment(a.document_id, a.original_filename)}
                       >
@@ -351,7 +458,18 @@ export function InvoiceDetailPage() {
         )}
       </Card>
 
-      <Card title={t('invoice.line_items', '发票明细')}>
+      <Card
+        title={t('invoice.line_items', '发票明细')}
+        extra={
+          canManageInvoice &&
+          !inv.is_fully_matched &&
+          poItems.length > 0 && (
+            <Button size="small" loading={autoMatching} onClick={() => void handleAutoMatchAll()}>
+              {t('invoice.auto_match_btn', '一键智能匹配')}
+            </Button>
+          )
+        }
+      >
         <Table
           rowKey="id"
           dataSource={inv.lines}
@@ -366,25 +484,45 @@ export function InvoiceDetailPage() {
             { title: t('field.tax_amount'), dataIndex: 'tax_amount', align: 'right', width: 100, render: (v: string) => fmtAmountNode(v, inv.currency) },
             {
               title: t('invoice.po_item_match', 'PO 匹配'),
-              width: 260,
-              render: (_: unknown, r) => (
-                <Select
-                  size="small"
-                  showSearch
-                  allowClear
-                  optionFilterProp="label"
-                  style={{ width: '100%' }}
-                  value={r.po_item_id}
-                  onChange={(v) => handleMatch(r.id, v ?? null)}
-                  options={poItemOptions}
-                  placeholder={t('invoice.select_po_item')}
-                  popupMatchSelectWidth={false}
-                />
-              ),
+              width: 300,
+              render: (_: unknown, r) => {
+                const matchedPi = r.po_item_id ? poItems.find((pi) => pi.id === r.po_item_id) : null
+                return (
+                  <Space direction="vertical" size={4} style={{ width: '100%' }}>
+                    <Select
+                      size="small"
+                      showSearch
+                      allowClear
+                      optionFilterProp="label"
+                      style={{ width: '100%' }}
+                      value={r.po_item_id}
+                      onChange={(v) => handleMatch(r.id, v ?? null)}
+                      options={poItemOptions}
+                      placeholder={t('invoice.select_po_item')}
+                      popupMatchSelectWidth={false}
+                    />
+                    {matchedPi?.po_id && (
+                      <ResourcePreviewLink
+                        type="po"
+                        id={matchedPi.po_id}
+                        label={matchedPi.po_number}
+                      />
+                    )}
+                  </Space>
+                )
+              },
             },
           ]}
         />
       </Card>
+
+      <DocumentPreview
+        open={previewDoc !== null}
+        documentId={previewDoc?.document_id}
+        title={previewDoc?.original_filename || ''}
+        contentType={previewDoc?.content_type}
+        onClose={() => setPreviewDoc(null)}
+      />
     </Space>
   )
 }

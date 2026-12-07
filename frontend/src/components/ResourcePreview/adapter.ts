@@ -1,6 +1,26 @@
 import type { EntityPreviewData } from '@/api/feishuPayment'
 import type { PreviewEntityType, ResourcePreview } from '@/api/preview'
 
+const BIZ_TYPE_MAP: Record<string, PreviewEntityType> = {
+  pr: 'pr',
+  purchase_requisition: 'pr',
+  po: 'po',
+  purchase_order: 'po',
+  contract: 'contract',
+  contract_doc: 'contract',
+  supplier: 'supplier',
+  invoice: 'invoice',
+  rfq: 'rfq',
+  item: 'item',
+  sku: 'item',
+  shipment: 'shipment',
+}
+
+export function mapBizTypeToPreviewType(raw?: string | null): PreviewEntityType | null {
+  if (!raw) return null
+  return BIZ_TYPE_MAP[raw.toLowerCase()] ?? null
+}
+
 /**
  * Convert an inline pre-fetched schedule/approval entity payload into a
  * `ResourcePreview` so `ResourcePreviewLink` renders instantly with zero API call.

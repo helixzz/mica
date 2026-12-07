@@ -256,16 +256,11 @@ export default function WorkflowKanbanPanel({
                   <Space size={5} style={{ minWidth: 0 }}>
                     {getTypeIcon(item.type)}
                     {item.type === 'approval' ? (
-                      <Link
-                        to={item.url}
-                        style={{
-                          fontFamily: 'var(--font-mono)',
-                          fontSize: 12,
-                          fontWeight: 500,
-                        }}
-                      >
-                        {item.number}
-                      </Link>
+                      <ResourcePreviewLink
+                        type="pr"
+                        id={item.entityId}
+                        label={item.number}
+                      />
                     ) : (
                       <ResourcePreviewLink
                         type={item.type}

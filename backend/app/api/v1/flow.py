@@ -558,8 +558,25 @@ async def list_payments(
         Depends(require_roles("admin", "it_buyer", "procurement_mgr", "finance_auditor")),
     ],
     po_id: UUID | None = None,
+    contract_id: UUID | None = None,
 ):
     payments = await flow.list_payments(db, po_id, actor=user)
+    if contract_id is not None:
+        from app.models import POContractLink
+
+        linked_po_ids = set(
+            (
+                await db.execute(
+                    select(POContractLink.po_id).where(POContractLink.contract_id == contract_id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        contract_obj = await db.get(Contract, contract_id)
+        if contract_obj and contract_obj.po_id:
+            linked_po_ids.add(contract_obj.po_id)
+        payments = [p for p in payments if p.contract_id == contract_id or p.po_id in linked_po_ids]
     po_ids = {p.po_id for p in payments if p.po_id is not None}
     po_map: dict[UUID, str] = {}
     if po_ids:
@@ -678,12 +695,71 @@ async def list_invoices(
         Depends(require_roles("admin", "it_buyer", "procurement_mgr", "finance_auditor")),
     ],
     po_id: UUID | None = None,
+    contract_id: UUID | None = None,
 ):
+    from app.models import InvoiceLine, POContractLink, POItem, PurchaseOrder, Supplier
+
     if po_id:
         rows = await flow.list_invoices_for_po(db, po_id)
+    elif contract_id:
+        linked_po_ids = list(
+            (
+                await db.execute(
+                    select(POContractLink.po_id).where(POContractLink.contract_id == contract_id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        contract_obj = await db.get(Contract, contract_id)
+        if contract_obj and contract_obj.po_id and contract_obj.po_id not in linked_po_ids:
+            linked_po_ids.append(contract_obj.po_id)
+        if not linked_po_ids:
+            rows = []
+        else:
+            seen_ids: set[UUID] = set()
+            rows = []
+            for pid in linked_po_ids:
+                for inv in await flow.list_invoices_for_po(db, pid):
+                    if inv.id not in seen_ids:
+                        seen_ids.add(inv.id)
+                        rows.append(inv)
     else:
         rows = await flow.list_invoices(db, actor=user)
-    return [InvoiceListOut.model_validate(i) for i in rows]
+
+    inv_ids = [i.id for i in rows]
+    supplier_ids = {i.supplier_id for i in rows if i.supplier_id}
+    supplier_map: dict[UUID, str] = {}
+    if supplier_ids:
+        s_rows = (
+            await db.execute(
+                select(Supplier.id, Supplier.name).where(Supplier.id.in_(supplier_ids))
+            )
+        ).all()
+        supplier_map = dict(s_rows)
+
+    po_nums_by_inv: dict[UUID, list[str]] = {}
+    if inv_ids:
+        link_rows = (
+            await db.execute(
+                select(InvoiceLine.invoice_id, PurchaseOrder.po_number)
+                .join(POItem, InvoiceLine.po_item_id == POItem.id)
+                .join(PurchaseOrder, POItem.po_id == PurchaseOrder.id)
+                .where(InvoiceLine.invoice_id.in_(inv_ids))
+            )
+        ).all()
+        for iid, pnum in link_rows:
+            bucket = po_nums_by_inv.setdefault(iid, [])
+            if pnum not in bucket:
+                bucket.append(pnum)
+
+    result: list[InvoiceListOut] = []
+    for i in rows:
+        out = InvoiceListOut.model_validate(i)
+        out.supplier_name = supplier_map.get(i.supplier_id)
+        out.po_numbers = po_nums_by_inv.get(i.id, [])
+        result.append(out)
+    return result
 
 
 @router.patch("/invoices/{invoice_id}", tags=["flow"])
@@ -741,6 +817,65 @@ async def get_invoice(
             "file_size": a.document.file_size,
         }
         for a in inv.attachments
+    ]
+
+    # Linked POs (via matched invoice lines) and linked payment records for cross-document context.
+    from app.models import PaymentRecord, POItem, PurchaseOrder
+
+    po_item_ids = {ln.po_item_id for ln in inv.lines if ln.po_item_id}
+    linked_pos: list[dict] = []
+    if po_item_ids:
+        po_rows = (
+            (
+                await db.execute(
+                    select(PurchaseOrder)
+                    .join(POItem, POItem.po_id == PurchaseOrder.id)
+                    .where(POItem.id.in_(po_item_ids))
+                )
+            )
+            .scalars()
+            .all()
+        )
+        seen_po: set[UUID] = set()
+        for po in po_rows:
+            if po.id in seen_po:
+                continue
+            seen_po.add(po.id)
+            linked_pos.append(
+                {
+                    "id": str(po.id),
+                    "po_number": po.po_number,
+                    "status": po.status,
+                    "total_amount": str(po.total_amount),
+                    "currency": po.currency,
+                }
+            )
+    inv_dict["linked_pos"] = linked_pos
+
+    pay_rows = (
+        (
+            await db.execute(
+                select(PaymentRecord)
+                .where(PaymentRecord.invoice_id == inv.id)
+                .order_by(PaymentRecord.created_at.desc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    inv_dict["linked_payments"] = [
+        {
+            "id": str(p.id),
+            "payment_number": p.payment_number,
+            "po_id": str(p.po_id),
+            "contract_id": str(p.contract_id) if p.contract_id else None,
+            "amount": str(p.amount),
+            "currency": p.currency,
+            "status": p.status,
+            "payment_date": p.payment_date.isoformat() if p.payment_date else None,
+            "due_date": p.due_date.isoformat() if p.due_date else None,
+        }
+        for p in pay_rows
     ]
     return inv_dict
 
@@ -854,6 +989,7 @@ async def get_available_po_items_for_invoice(
     return [
         {
             "id": str(r[0].id),
+            "po_id": str(r[0].po_id),
             "po_number": r[1],
             "item_name": r[0].item_name,
             "qty": str(r[0].qty),

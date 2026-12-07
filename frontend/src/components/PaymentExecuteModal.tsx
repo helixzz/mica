@@ -46,18 +46,48 @@ export function PaymentExecuteModal({
   const [form] = Form.useForm()
   const [timing, setTiming] = useState<InvoiceTiming>(defaultTiming)
   const [file, setFile] = useState<File | null>(null)
+  const [extracting, setExtracting] = useState(false)
   const [submitting, setSubmitting] = useState(false)
 
   useEffect(() => {
     if (!open) return
     setTiming(defaultTiming)
     setFile(null)
+    setExtracting(false)
     form.setFieldsValue({
       invoice_number: '',
       amount: item ? Number(item.planned_amount) : 0,
       invoice_date: dayjs(),
     })
   }, [open, defaultTiming, item, form])
+
+  const handleSelectInvoiceFile = async (selected: File) => {
+    setFile(selected)
+    setExtracting(true)
+    try {
+      const doc = await api.uploadDocument(selected, 'invoice')
+      const ex = await api.extractInvoice(doc.id)
+      const fn20 = selected.name.match(/(?<!\d)(\d{20})(?!\d)/)?.[1]
+      const invNum =
+        fn20 && (!ex.invoice_number || fn20.startsWith(ex.invoice_number) || ex.invoice_number.length < 20)
+          ? fn20
+          : ex.invoice_number
+      const patch: Record<string, unknown> = {}
+      if (invNum) patch.invoice_number = invNum
+      if (ex.total_amount && Number(ex.total_amount) > 0) patch.amount = Number(ex.total_amount)
+      if (ex.invoice_date && /^\d{4}-\d{1,2}-\d{1,2}$/.test(ex.invoice_date)) {
+        patch.invoice_date = dayjs(ex.invoice_date)
+      }
+      if (Object.keys(patch).length > 0) {
+        form.setFieldsValue(patch)
+        void message.success(t('message.invoice_date_from_ai'))
+      }
+    } catch {
+      // Fallback gracefully to manual entry if OCR is unavailable.
+    } finally {
+      setExtracting(false)
+    }
+  }
 
   const submit = async () => {
     if (timing === 'prepaid' && !file) {
@@ -127,14 +157,15 @@ export function PaymentExecuteModal({
                 <Upload
                   maxCount={1}
                   beforeUpload={(selected) => {
-                    setFile(selected)
+                    void handleSelectInvoiceFile(selected)
                     return false
                   }}
                   onRemove={() => setFile(null)}
                   accept="application/pdf,image/*"
                 >
                   <Typography.Link>
-                    <InboxOutlined /> {t('pay.invoice_upload')}
+                    <InboxOutlined />{' '}
+                    {extracting ? t('message.ai_thinking') : t('pay.invoice_upload')}
                   </Typography.Link>
                 </Upload>
               </Form.Item>

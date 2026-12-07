@@ -1,5 +1,6 @@
 import { Tabs } from 'antd'
 import { useTranslation } from 'react-i18next'
+import { useSearchParams } from 'react-router-dom'
 
 import { type Contract, type InvoiceListRow, type PaymentRecord, type PaymentScheduleItem, type PurchaseOrder, type Shipment } from '@/api'
 import { PaymentScheduleTab } from '@/components/PaymentScheduleTab'
@@ -62,9 +63,23 @@ export function POTabs({
   onExecuteSchedulePayment,
 }: POTabsProps) {
   const { t } = useTranslation()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const activeTab = searchParams.get('tab') || 'items'
 
   return (
     <Tabs
+      activeKey={activeTab}
+      onChange={(key) => {
+        setSearchParams(
+          (prev) => {
+            const next = new URLSearchParams(prev)
+            if (key === 'items') next.delete('tab')
+            else next.set('tab', key)
+            return next
+          },
+          { replace: true },
+        )
+      }}
       items={[
         {
           key: 'items',

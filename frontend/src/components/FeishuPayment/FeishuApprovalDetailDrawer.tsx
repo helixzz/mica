@@ -1,6 +1,7 @@
 import {
   DownloadOutlined,
   ExportOutlined,
+  EyeOutlined,
   FileImageOutlined,
   PaperClipOutlined,
   SyncOutlined,
@@ -27,6 +28,7 @@ import {
   type FeishuPaymentApproval,
   type FeishuPaymentApprovalItemOut,
 } from '@/api/feishuPayment'
+import { DocumentPreview } from '@/components/DocumentPreview'
 import {
   ResourcePreviewLink,
   buildInitialEntityPreview,
@@ -71,6 +73,11 @@ export function FeishuApprovalDetailDrawer({
 }: FeishuApprovalDetailDrawerProps) {
   const { t } = useTranslation()
   const [syncing, setSyncing] = useState(false)
+  const [previewDoc, setPreviewDoc] = useState<{
+    document_id: string
+    filename: string
+    content_type?: string | null
+  } | null>(null)
 
   const handleSync = async () => {
     if (!approval) return
@@ -180,25 +187,33 @@ export function FeishuApprovalDetailDrawer({
             </Space>
           </div>
 
-          {approval.business_stage === 'paid_pending_invoice' && (
-            <Alert
-              type="warning"
-              showIcon
-              message={t('feishu.payment.pending_invoice_banner')}
-              action={
-                <Button
-                  size="small"
-                  type="link"
-                  icon={<ExportOutlined />}
-                  href="/payments"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  {t('nav.payments')}
-                </Button>
-              }
-            />
-          )}
+          {approval.business_stage === 'paid_pending_invoice' && (() => {
+            const pendingPaymentId = approval.items.find(
+              (it) => it.payment_record_id && !it.invoice_id,
+            )?.payment_record_id
+            const attachHref = pendingPaymentId
+              ? `/payments?attach_payment_id=${pendingPaymentId}`
+              : '/payments'
+            return (
+              <Alert
+                type="warning"
+                showIcon
+                message={t('feishu.payment.pending_invoice_banner')}
+                action={
+                  <Button
+                    size="small"
+                    type="link"
+                    icon={<ExportOutlined />}
+                    href={attachHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {t('pay.attach_invoice')}
+                  </Button>
+                }
+              />
+            )
+          })()}
 
           {approval.sync_error && (
             <Alert type="warning" showIcon message={approval.sync_error} />
@@ -253,14 +268,21 @@ export function FeishuApprovalDetailDrawer({
             ) : (
               <Space wrap>
                 {approval.receipt_documents.map((doc) => (
-                  <Button
-                    key={doc.document_id}
-                    size="small"
-                    icon={<DownloadOutlined />}
-                    onClick={() => void handleOpenDoc(doc.document_id)}
-                  >
-                    {doc.filename}
-                  </Button>
+                  <Space.Compact key={doc.document_id} size="small">
+                    <Button
+                      size="small"
+                      icon={<EyeOutlined />}
+                      onClick={() => setPreviewDoc(doc)}
+                    >
+                      {doc.filename}
+                    </Button>
+                    <Button
+                      size="small"
+                      icon={<DownloadOutlined />}
+                      onClick={() => void handleOpenDoc(doc.document_id)}
+                      aria-label={t('common.download')}
+                    />
+                  </Space.Compact>
                 ))}
               </Space>
             )}
@@ -278,14 +300,21 @@ export function FeishuApprovalDetailDrawer({
             >
               <Space wrap>
                 {approval.supplement_invoice_documents.map((doc) => (
-                  <Button
-                    key={doc.document_id}
-                    size="small"
-                    icon={<DownloadOutlined />}
-                    onClick={() => void handleOpenDoc(doc.document_id)}
-                  >
-                    {doc.filename}
-                  </Button>
+                  <Space.Compact key={doc.document_id} size="small">
+                    <Button
+                      size="small"
+                      icon={<EyeOutlined />}
+                      onClick={() => setPreviewDoc(doc)}
+                    >
+                      {doc.filename}
+                    </Button>
+                    <Button
+                      size="small"
+                      icon={<DownloadOutlined />}
+                      onClick={() => void handleOpenDoc(doc.document_id)}
+                      aria-label={t('common.download')}
+                    />
+                  </Space.Compact>
                 ))}
               </Space>
             </Card>
@@ -344,6 +373,13 @@ export function FeishuApprovalDetailDrawer({
           )}
         </Space>
       )}
+      <DocumentPreview
+        open={previewDoc !== null}
+        documentId={previewDoc?.document_id}
+        title={previewDoc?.filename || ''}
+        contentType={previewDoc?.content_type}
+        onClose={() => setPreviewDoc(null)}
+      />
     </Drawer>
   )
 }

@@ -1,5 +1,12 @@
-import { ExportOutlined, ReloadOutlined } from '@ant-design/icons'
-import { Button, Divider, Popover, Progress, Skeleton, Space, Tag, Typography } from 'antd'
+import {
+  CheckOutlined,
+  CopyOutlined,
+  ExportOutlined,
+  PushpinFilled,
+  PushpinOutlined,
+  ReloadOutlined,
+} from '@ant-design/icons'
+import { Button, Divider, Popover, Progress, Skeleton, Space, Tag, Tooltip, Typography } from 'antd'
 import type { TooltipPlacement } from 'antd/es/tooltip'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -79,6 +86,9 @@ export function ResourcePreviewLink({
   const [data, setData] = useState<ResourcePreview | null>(initialData)
   const [loading, setLoading] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [pinned, setPinned] = useState(false)
+  const [popoverOpen, setPopoverOpen] = useState(false)
+  const [copiedCode, setCopiedCode] = useState(false)
 
   useEffect(() => {
     mountedRef.current = true
@@ -93,6 +103,28 @@ export function ResourcePreviewLink({
       setFailed(false)
     }
   }, [initialData])
+
+  useEffect(() => {
+    if (!pinned) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setPinned(false)
+        setPopoverOpen(false)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [pinned])
+
+  const handleCopyCode = (text: string) => {
+    void navigator.clipboard?.writeText(text).then(() => {
+      if (!mountedRef.current) return
+      setCopiedCode(true)
+      window.setTimeout(() => {
+        if (mountedRef.current) setCopiedCode(false)
+      }, 1500)
+    })
+  }
 
   if (!id) {
     if (children) return <>{children}</>
@@ -143,6 +175,8 @@ export function ResourcePreviewLink({
   }
 
   const handleOpenChange = (visible: boolean) => {
+    if (!visible && pinned) return
+    setPopoverOpen(visible)
     if (!visible || loading || initialData) return
     loadPreview(false)
   }
@@ -233,19 +267,61 @@ export function ResourcePreviewLink({
               gap: 8,
             }}
           >
-            <Typography.Text strong style={{ fontSize: 13, lineHeight: 1.4 }}>
+            <Typography.Text strong style={{ fontSize: 13, lineHeight: 1.4, flex: 1 }}>
               {data.title || data.code}
             </Typography.Text>
-            {data.status && (
-              <span style={{ flexShrink: 0 }}>
+            <Space size={4} style={{ flexShrink: 0 }}>
+              {data.status && (
                 <StatusTag status={data.status} domain={type === 'po' ? 'po' : undefined} />
-              </span>
-            )}
+              )}
+              <Tooltip title={pinned ? t('preview.unpin', '取消固定') : t('preview.pin', '固定对照')}>
+                <Button
+                  type="text"
+                  size="small"
+                  icon={
+                    pinned ? (
+                      <PushpinFilled style={{ color: 'var(--color-primary-500)' }} />
+                    ) : (
+                      <PushpinOutlined />
+                    )
+                  }
+                  onClick={() => {
+                    const next = !pinned
+                    setPinned(next)
+                    if (!next) setPopoverOpen(false)
+                  }}
+                  aria-label={pinned ? t('preview.unpin', '取消固定') : t('preview.pin', '固定对照')}
+                />
+              </Tooltip>
+            </Space>
           </div>
 
-          <Space size={6} wrap>
-            <Tag style={{ marginInlineEnd: 0 }}>
+          <Space size={6} wrap align="center">
+            <Tag style={{ marginInlineEnd: 0, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
               <MonoId>{data.code}</MonoId>
+              <Tooltip title={copiedCode ? t('common.copied', '已复制') : t('common.copy', '复制')}>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    handleCopyCode(data.code)
+                  }}
+                  style={{
+                    border: 'none',
+                    background: 'transparent',
+                    padding: 0,
+                    cursor: 'pointer',
+                    color: copiedCode
+                      ? 'var(--color-state-success-600)'
+                      : 'var(--color-text-tertiary)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                  }}
+                  aria-label={t('common.copy', '复制')}
+                >
+                  {copiedCode ? <CheckOutlined style={{ fontSize: 12 }} /> : <CopyOutlined style={{ fontSize: 12 }} />}
+                </button>
+              </Tooltip>
             </Tag>
             {data.secondary_code && (
               <Tag style={{ marginInlineEnd: 0 }}>
@@ -296,6 +372,24 @@ export function ResourcePreviewLink({
                     <Typography.Text type="secondary">{t('preview.paid_amount')}</Typography.Text>
                     <span>{fmtAmountNode(data.amount_paid!, currency)}</span>
                   </div>
+                  {type === 'po' &&
+                    data.amount_invoiced !== null &&
+                    data.amount_invoiced !== undefined &&
+                    Number(data.amount_invoiced) > 0 && (
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          fontSize: 12,
+                          marginTop: 2,
+                        }}
+                      >
+                        <Typography.Text type="secondary">
+                          {t('preview.invoiced_amount', '已开票')}
+                        </Typography.Text>
+                        <span>{fmtAmountNode(data.amount_invoiced, currency)}</span>
+                      </div>
+                    )}
                   <Progress
                     percent={paidPct}
                     size="small"
@@ -332,6 +426,15 @@ export function ResourcePreviewLink({
               label={t('preview.signed_date')}
               value={data.signed_date ? fmtDateNode(data.signed_date) : null}
             />
+            <RowField
+              label={t('field.effective_date')}
+              value={data.effective_date ? fmtDateNode(data.effective_date) : null}
+            />
+            <RowField
+              label={t('preview.delivery_contact', '收货联系人')}
+              value={data.delivery_contact_name}
+            />
+            <RowField label={t('feishu.payment.payee_name')} value={data.payee_name} />
             <RowField
               label={t('preview.expiry_date')}
               value={data.expiry_date ? fmtDateNode(data.expiry_date) : null}
@@ -494,10 +597,11 @@ export function ResourcePreviewLink({
 
   return (
     <Popover
+      open={popoverOpen}
       content={renderCardContent}
       trigger={['hover', 'focus']}
       placement={placement}
-      mouseEnterDelay={0.28}
+      mouseEnterDelay={isPrimary ? 0.42 : 0.28}
       mouseLeaveDelay={0.15}
       onOpenChange={handleOpenChange}
     >

@@ -433,6 +433,26 @@ export interface InvoiceAttachment {
   file_size: number
 }
 
+export interface InvoiceLinkedPO {
+  id: string
+  po_number: string
+  status: string
+  total_amount: string
+  currency: string
+}
+
+export interface InvoiceLinkedPayment {
+  id: string
+  payment_number: string
+  po_id: string
+  contract_id?: string | null
+  amount: string
+  currency: string
+  status: string
+  payment_date?: string | null
+  due_date?: string | null
+}
+
 export interface Invoice {
   id: string
   internal_number: string
@@ -452,6 +472,8 @@ export interface Invoice {
   created_at: string
   lines: InvoiceLine[]
   attachments: InvoiceAttachment[]
+  linked_pos?: InvoiceLinkedPO[]
+  linked_payments?: InvoiceLinkedPayment[]
 }
 
 export interface InvoiceListRow {
@@ -459,6 +481,8 @@ export interface InvoiceListRow {
   internal_number: string
   invoice_number: string
   supplier_id: string
+  supplier_name?: string | null
+  po_numbers?: string[]
   invoice_date: string
   subtotal: string
   tax_amount: string
@@ -1055,6 +1079,9 @@ export interface AnomalyItem {
   title: string
   description: string
   link: string | null
+  entity_type?: 'pr' | 'po' | 'contract' | 'supplier' | 'invoice' | 'rfq' | 'item' | 'shipment' | null
+  entity_id?: string | null
+  entity_label?: string | null
   created_at: string
 }
 
@@ -1916,8 +1943,13 @@ export const api = {
     const { data } = await client.get<PendingCollectionItem[]>('/rfqs/pending-collection')
     return data
   },
-  async listPayments(po_id?: string): Promise<PaymentRecord[]> {
-    const { data } = await client.get<PaymentRecord[]>('/payments', { params: { po_id } })
+  async listPayments(po_id?: string, contract_id?: string): Promise<PaymentRecord[]> {
+    const params: Record<string, string> = {}
+    if (po_id) params.po_id = po_id
+    if (contract_id) params.contract_id = contract_id
+    const { data } = await client.get<PaymentRecord[]>('/payments', {
+      params: Object.keys(params).length > 0 ? params : undefined,
+    })
     return data
   },
   async createPayment(payload: {
@@ -1955,8 +1987,13 @@ export const api = {
     const { data } = await client.post<PaymentRecord>(`/payments/${id}/confirm`, payload)
     return data
   },
-  async listInvoices(po_id?: string): Promise<InvoiceListRow[]> {
-    const { data } = await client.get<InvoiceListRow[]>('/invoices', { params: { po_id } })
+  async listInvoices(po_id?: string, contract_id?: string): Promise<InvoiceListRow[]> {
+    const params: Record<string, string> = {}
+    if (po_id) params.po_id = po_id
+    if (contract_id) params.contract_id = contract_id
+    const { data } = await client.get<InvoiceListRow[]>('/invoices', {
+      params: Object.keys(params).length > 0 ? params : undefined,
+    })
     return data
   },
   async updateInvoice(
@@ -2028,12 +2065,16 @@ export const api = {
     const { data } = await client.patch(`/invoices/${invoiceId}/lines/${lineId}/match`, { po_item_id: poItemId })
     return data as { line_id: string; po_item_id: string | null }
   },
-  async getInvoiceAvailablePoItems(invoiceId: string): Promise<{ id: string; po_number: string; item_name: string; qty: string; unit_price: string }[]> {
+  async getInvoiceAvailablePoItems(invoiceId: string): Promise<{ id: string; po_id?: string; po_number: string; item_name: string; qty: string; unit_price: string }[]> {
     const { data } = await client.get(`/invoices/${invoiceId}/available-po-items`)
-    return data as { id: string; po_number: string; item_name: string; qty: string; unit_price: string }[]
+    return data as { id: string; po_id?: string; po_number: string; item_name: string; qty: string; unit_price: string }[]
   },
   async myPendingApprovals(): Promise<ApprovalTask[]> {
     const { data } = await client.get<ApprovalTask[]>('/approval/pending')
+    return data
+  },
+  async myApprovalHistory(limit = 50): Promise<ApprovalTask[]> {
+    const { data } = await client.get<ApprovalTask[]>('/approval/history', { params: { limit } })
     return data
   },
   async actOnApprovalTask(

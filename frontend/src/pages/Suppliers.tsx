@@ -36,6 +36,7 @@ import { usePersistedColumns } from "@/hooks/usePersistedColumns";
 import { api, type Supplier } from "@/api";
 import { useAuth } from "@/auth/useAuth";
 import { ExportDrawer, canExport } from "@/components/Export";
+import { ResourcePreviewLink } from "@/components/ResourcePreview";
 import { showUndoToast } from "@/utils/undo";
 import { MonoId } from '@/components/ui/Mono'
 
@@ -245,6 +246,7 @@ export default function SuppliersPage() {
         width: 120,
         fixed: "left" as const,
         sorter: (a: Supplier, b: Supplier) => a.code.localeCompare(b.code),
+        render: (v: string) => <MonoId>{v}</MonoId>,
       },
       {
         key: COLUMN_KEYS.name,
@@ -254,7 +256,7 @@ export default function SuppliersPage() {
         fixed: "left" as const,
         sorter: (a: Supplier, b: Supplier) => a.name.localeCompare(b.name),
         render: (v: string, r: Supplier) => (
-          <Link to={`/suppliers/${r.id}`}>{v}</Link>
+          <ResourcePreviewLink type="supplier" variant="primary" id={r.id} label={v} mono={false} />
         ),
       },
       {

@@ -45,8 +45,10 @@ async def get_insights(db: AsyncSession, item_id: UUID, window_days: int = 365) 
 async def _purchase_history(db: AsyncSession, item_id: UUID, cutoff: date) -> list[dict]:
     stmt = (
         select(
+            PurchaseOrder.id.label("po_id"),
             PurchaseOrder.created_at.label("po_date"),
             PurchaseOrder.po_number,
+            PurchaseOrder.supplier_id,
             POItem.unit_price,
             POItem.qty,
             POItem.amount,
@@ -60,6 +62,8 @@ async def _purchase_history(db: AsyncSession, item_id: UUID, cutoff: date) -> li
     rows = (await db.execute(stmt)).all()
     return [
         {
+            "po_id": str(r.po_id),
+            "supplier_id": str(r.supplier_id) if r.supplier_id else None,
             "date": r.po_date.date().isoformat()
             if hasattr(r.po_date, "date")
             else str(r.po_date)[:10],
@@ -143,6 +147,7 @@ async def _market_stats(db: AsyncSession, item_id: UUID, cutoff: date) -> dict |
 async def _supplier_comparison(db: AsyncSession, item_id: UUID, cutoff: date) -> list[dict]:
     stmt = (
         select(
+            Supplier.id.label("supplier_id"),
             Supplier.name.label("supplier_name"),
             func.avg(POItem.unit_price).label("avg_price"),
             func.count(POItem.id).label("count"),
@@ -151,12 +156,13 @@ async def _supplier_comparison(db: AsyncSession, item_id: UUID, cutoff: date) ->
         .join(PurchaseOrder, POItem.po_id == PurchaseOrder.id)
         .join(Supplier, PurchaseOrder.supplier_id == Supplier.id)
         .where(POItem.item_id == item_id, PurchaseOrder.created_at >= cutoff)
-        .group_by(Supplier.name)
+        .group_by(Supplier.id, Supplier.name)
         .order_by(func.avg(POItem.unit_price))
     )
     rows = (await db.execute(stmt)).all()
     return [
         {
+            "supplier_id": str(r.supplier_id),
             "supplier_name": r.supplier_name,
             "avg_price": round(float(r.avg_price), 2),
             "count": r.count,

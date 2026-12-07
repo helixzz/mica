@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 
 import { api, type PendingCollectionItem } from '@/api'
-import { MonoId } from '@/components/ui'
+import { ResourcePreviewLink } from '@/components/ResourcePreview'
 
 /**
  * Quotations that went out and still owe us answers.
@@ -58,9 +58,7 @@ export function PendingCollectionCard() {
                 title: t('rfq.number'),
                 dataIndex: 'rfq_number',
                 render: (value: string, record: PendingCollectionItem) => (
-                  <Link to={`/rfqs/${record.id}`}>
-                    <MonoId>{value}</MonoId>
-                  </Link>
+                  <ResourcePreviewLink type="rfq" id={record.id} label={value} />
                 ),
               },
               {

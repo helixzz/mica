@@ -39,25 +39,69 @@ export const GlobalSearch: React.FC = () => {
   const [results, setResults] = useState<SearchResponse | null>(null);
   const inputRef = useRef<any>(null);
   const [isMobileModalOpen, setIsMobileModalOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
 
   const debouncedQuery = useDebounce(query, 300);
 
+  const flatHits = useMemo(() => {
+    if (!results) return [];
+    const list: { entity_id: string; link_url: string }[] = [];
+    Object.values(results.by_type).forEach((hits) => {
+      hits.forEach((h) => list.push({ entity_id: h.entity_id, link_url: h.link_url }));
+    });
+    return list;
+  }, [results]);
+
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [results]);
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         inputRef.current?.focus();
         setOpen(true);
-      }
-      if (e.key === 'Escape') {
-        setOpen(false);
-        setQuery('');
-        inputRef.current?.blur();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
+
+  const handleInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Escape') {
+      setOpen(false);
+      setQuery('');
+      inputRef.current?.blur();
+      return;
+    }
+    if (!open || flatHits.length === 0) {
+      if (e.key === 'Enter' && query.trim().length >= 2) {
+        e.preventDefault();
+        handleSeeAll();
+      }
+      return;
+    }
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setActiveIndex((prev) => (prev + 1) % flatHits.length);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setActiveIndex((prev) => (prev - 1 + flatHits.length) % flatHits.length);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const target = flatHits[activeIndex];
+      if (!target) {
+        handleSeeAll();
+        return;
+      }
+      if (e.metaKey || e.ctrlKey) {
+        window.open(target.link_url, '_blank', 'noopener,noreferrer');
+      } else {
+        handleSelect(target.link_url);
+      }
+    }
+  };
 
   useEffect(() => {
     if (debouncedQuery.length >= 2) {
@@ -104,18 +148,31 @@ export const GlobalSearch: React.FC = () => {
       menuItems.push({
         type: 'group',
         label: t(`search.types.${type}`, type.toUpperCase()),
-        children: hits.map(hit => ({
-          key: hit.entity_id,
-          label: (
-            <div onClick={() => handleSelect(hit.link_url)} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <Text strong ellipsis style={{ maxWidth: 200 }}>{hit.title}</Text>
-                <Tag color={TYPE_COLORS[type] || 'default'}>{t(`search.types.${type}`, type)}</Tag>
+        children: hits.map(hit => {
+          const isHighlighted = flatHits[activeIndex]?.entity_id === hit.entity_id;
+          return {
+            key: hit.entity_id,
+            label: (
+              <div
+                onClick={() => handleSelect(hit.link_url)}
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 4,
+                  padding: '2px 4px',
+                  borderRadius: 'var(--radius-sm)',
+                  background: isHighlighted ? 'var(--color-primary-50)' : undefined,
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <Text strong ellipsis style={{ maxWidth: 200 }}>{hit.title}</Text>
+                  <Tag color={TYPE_COLORS[type] || 'default'}>{t(`search.types.${type}`, type)}</Tag>
+                </div>
+                {hit.snippet && <Text type="secondary" ellipsis style={{ fontSize: 12 }}>{hit.snippet}</Text>}
               </div>
-              {hit.snippet && <Text type="secondary" ellipsis style={{ fontSize: 12 }}>{hit.snippet}</Text>}
-            </div>
-          ),
-        })),
+            ),
+          };
+        }),
       });
     });
 
@@ -130,7 +187,7 @@ export const GlobalSearch: React.FC = () => {
     });
 
     return menuItems;
-  }, [results, loading, t, query]);
+  }, [results, loading, t, query, activeIndex, flatHits]);
 
   const searchInput = (
     <Dropdown
@@ -146,6 +203,7 @@ export const GlobalSearch: React.FC = () => {
         prefix={<SearchOutlined />}
         value={query}
         onChange={e => setQuery(e.target.value)}
+        onKeyDown={handleInputKeyDown}
         onFocus={() => query.length >= 2 && setOpen(true)}
         style={{ width: 300 }}
         allowClear

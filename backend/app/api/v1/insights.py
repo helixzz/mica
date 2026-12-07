@@ -1104,7 +1104,10 @@ async def anomaly_wall(
                 "severity": anomaly.severity,
                 "title": f"SKU price anomaly: {item_name}",
                 "description": f"Observed price deviates {anomaly.deviation_pct}% from benchmark.",
-                "link": f"/sku/anomalies/{anomaly.id}",
+                "link": f"/items/{anomaly.item_id}",
+                "entity_type": "item",
+                "entity_id": str(anomaly.item_id),
+                "entity_label": item_name,
                 "created_at": anomaly.created_at.isoformat(),
             }
         )
@@ -1135,14 +1138,23 @@ async def anomaly_wall(
                 "title": f"Overdue PO delivery: {po_number}",
                 "description": f"{title or po_number} has no shipment after 30 days.",
                 "link": f"/purchase-orders/{po_id}",
+                "entity_type": "po",
+                "entity_id": str(po_id),
+                "entity_label": po_number,
                 "created_at": created_at.isoformat(),
             }
         )
 
     stale_rows = (
         await db.execute(
-            select(ApprovalTask, User.display_name)
+            select(
+                ApprovalTask,
+                User.display_name,
+                ApprovalInstance.biz_id,
+                ApprovalInstance.biz_number,
+            )
             .join(User, ApprovalTask.assignee_id == User.id)
+            .join(ApprovalInstance, ApprovalTask.instance_id == ApprovalInstance.id)
             .where(
                 ApprovalTask.status == "pending",
                 ApprovalTask.assigned_at <= now - timedelta(hours=72),
@@ -1151,15 +1163,18 @@ async def anomaly_wall(
             .limit(30)
         )
     ).all()
-    for task, display_name in stale_rows:
+    for task, display_name, biz_id, biz_number in stale_rows:
         age = int((now - task.assigned_at).total_seconds() // 3600)
         anomalies.append(
             {
                 "type": "approval_stale",
                 "severity": "warning",
-                "title": f"Approval pending over 72h: {task.stage_name}",
+                "title": f"Approval pending over 72h: {biz_number or task.stage_name}",
                 "description": f"Pending with {display_name} for {age} hours.",
-                "link": f"/approval/{task.instance_id}",
+                "link": f"/purchase-requisitions/{biz_id}" if biz_id else "/approvals",
+                "entity_type": "pr" if biz_id else None,
+                "entity_id": str(biz_id) if biz_id else None,
+                "entity_label": biz_number or task.stage_name,
                 "created_at": task.assigned_at.isoformat(),
             }
         )
@@ -1202,6 +1217,9 @@ async def anomaly_wall(
                     "title": f"Supplier concentration: {category_name or '未分类'}",
                     "description": f"{supplier_name} accounts for {share}% of category spend in 90 days.",
                     "link": f"/suppliers/{supplier_id}",
+                    "entity_type": "supplier",
+                    "entity_id": str(supplier_id),
+                    "entity_label": supplier_name,
                     "created_at": now.isoformat(),
                 }
             )

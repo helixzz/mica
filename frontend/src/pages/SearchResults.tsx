@@ -3,6 +3,7 @@ import { useSearchParams, useNavigate } from 'react-router-dom';
 import { Typography, Tabs, List, Tag, Spin, Empty, Card } from 'antd';
 import { useTranslation } from 'react-i18next';
 import { searchAll, SearchResponse, SearchHit } from '@/api/search';
+import { ResourcePreviewLink, mapBizTypeToPreviewType } from '@/components/ResourcePreview';
 
 const { Title, Text } = Typography;
 
@@ -84,7 +85,9 @@ export const SearchResults: React.FC = () => {
     setActiveTab(key);
   };
 
-  const renderHit = (hit: SearchHit) => (
+  const renderHit = (hit: SearchHit) => {
+    const previewType = mapBizTypeToPreviewType(hit.entity_type);
+    return (
     <List.Item
       key={hit.entity_id}
       onClick={() => navigate(hit.link_url)}
@@ -94,7 +97,17 @@ export const SearchResults: React.FC = () => {
       <List.Item.Meta
         title={
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Text strong style={{ fontSize: '16px' }}>{hit.title}</Text>
+            {previewType ? (
+              <ResourcePreviewLink
+                type={previewType}
+                variant="primary"
+                id={hit.entity_id}
+                label={hit.title}
+                mono={false}
+              />
+            ) : (
+              <Text strong style={{ fontSize: '16px' }}>{hit.title}</Text>
+            )}
             <Tag color={TYPE_COLORS[hit.entity_type] || 'default'}>
               {t(`search.types.${hit.entity_type}`, hit.entity_type)}
             </Tag>
@@ -120,7 +133,8 @@ export const SearchResults: React.FC = () => {
         }
       />
     </List.Item>
-  );
+    );
+  };
 
   if (!query) {
     return (

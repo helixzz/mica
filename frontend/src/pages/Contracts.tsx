@@ -299,7 +299,7 @@ export function ContractsPage() {
               {
                 title: t('field.contract_number'),
                 dataIndex: 'contract_number',
-                render: (v, r) => <Link to={`/contracts/${r.id}`}><MonoId>{v}</MonoId></Link>,
+                render: (v, r) => <ResourcePreviewLink type="contract" id={r.id} label={v} />,
               },
               { title: t('field.title'), dataIndex: 'title' },
               {
@@ -327,7 +327,7 @@ export function ContractsPage() {
               {
                 title: t('field.contract_number'),
                 dataIndex: 'contract_number',
-                render: (v, r) => <Link to={`/contracts/${r.id}`}><MonoId>{v}</MonoId></Link>,
+                render: (v, r) => <ResourcePreviewLink type="contract" id={r.id} label={v} />,
               },
               { title: t('field.title'), dataIndex: 'title' },
               { title: t('field.expiry_date'), dataIndex: 'expiry_date' },

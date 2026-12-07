@@ -40,6 +40,8 @@ import {
   type Contract,
   type ContractAttachment,
   type ContractVersion,
+  type InvoiceListRow,
+  type PaymentRecord,
   type Shipment,
 } from '@/api'
 import { extractError } from '@/api/client'
@@ -65,6 +67,8 @@ export function ContractDetailPage() {
   const [attachments, setAttachments] = useState<ContractAttachment[]>([])
   const [uploading, setUploading] = useState(false)
   const [versions, setVersions] = useState<ContractVersion[]>([])
+  const [contractPayments, setContractPayments] = useState<PaymentRecord[]>([])
+  const [contractInvoices, setContractInvoices] = useState<InvoiceListRow[]>([])
   const [shipments, setShipments] = useState<Shipment[]>([])
   const [deliveryPlans, setDeliveryPlans] = useState<any[]>([])
   const [editOpen, setEditOpen] = useState(false)
@@ -167,6 +171,8 @@ export function ContractDetailPage() {
     void load()
     if (id) {
       void api.listContractVersions(id).then(setVersions).catch(() => setVersions([]))
+      void api.listPayments(undefined, id).then(setContractPayments).catch(() => setContractPayments([]))
+      void api.listInvoices(undefined, id).then(setContractInvoices).catch(() => setContractInvoices([]))
     }
   }, [load, id])
 
@@ -497,7 +503,16 @@ export function ContractDetailPage() {
             pagination={false}
             columns={[
               { title: t('delivery_plan.planned_date'), dataIndex: 'planned_date', render: (v: string) => new Date(v).toLocaleDateString() },
-              { title: t('nav.items'), dataIndex: 'item_name' },
+              {
+                title: t('nav.items'),
+                dataIndex: 'item_name',
+                render: (v: string, r: { item_id?: string | null }) =>
+                  r.item_id ? (
+                    <ResourcePreviewLink type="item" id={r.item_id} label={v} mono={false} />
+                  ) : (
+                    v
+                  ),
+              },
               { title: t('delivery_plan.plan_name'), dataIndex: 'plan_name' },
               { title: t('delivery_plan.planned_qty'), dataIndex: 'planned_qty', align: 'right' },
               { title: t('delivery_plan.actual_qty'), dataIndex: 'actual_qty', align: 'right' },
@@ -521,6 +536,60 @@ export function ContractDetailPage() {
           currency={contract.currency}
           canWrite={canEditSchedule}
         />
+      ),
+    },
+    {
+      key: 'payments-invoices',
+      label: `${t('contract.payments_and_invoices', '付款与发票')} (${contractPayments.length}/${contractInvoices.length})`,
+      children: (
+        <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+          <Card size="small" title={`${t('nav.payments')} (${contractPayments.length})`}>
+            <Table<PaymentRecord>
+              rowKey="id"
+              size="small"
+              pagination={false}
+              dataSource={contractPayments}
+              locale={{ emptyText: t('message.no_data') }}
+              columns={[
+                { title: t('field.payment_number'), dataIndex: 'payment_number', render: (v: string) => <MonoId>{v}</MonoId> },
+                { title: t('field.amount'), align: 'right', render: (_, r) => fmtAmountNode(r.amount, r.currency) },
+                { title: t('field.status'), dataIndex: 'status', render: (s: string) => <StatusTag status={s} variant="dot" /> },
+                { title: t('field.payment_date'), dataIndex: 'payment_date', render: (v: string | null) => (v ? v.slice(0, 10) : '—') },
+                {
+                  title: t('pay.invoice_timing'),
+                  render: (_, r) =>
+                    r.invoice_id ? (
+                      <ResourcePreviewLink type="invoice" id={r.invoice_id} label={t('pay.invoice_settled')} mono={false}>
+                        <StatusTag state="success">{t('pay.invoice_settled')}</StatusTag>
+                      </ResourcePreviewLink>
+                    ) : (
+                      <Typography.Text type="secondary">—</Typography.Text>
+                    ),
+                },
+              ]}
+            />
+          </Card>
+          <Card size="small" title={`${t('nav.invoices')} (${contractInvoices.length})`}>
+            <Table<InvoiceListRow>
+              rowKey="id"
+              size="small"
+              pagination={false}
+              dataSource={contractInvoices}
+              locale={{ emptyText: t('message.no_data') }}
+              columns={[
+                {
+                  title: t('field.internal_number'),
+                  dataIndex: 'internal_number',
+                  render: (v: string, r) => <ResourcePreviewLink type="invoice" id={r.id} label={v} />,
+                },
+                { title: t('field.invoice_number'), dataIndex: 'invoice_number', render: (v: string) => <MonoId>{v}</MonoId> },
+                { title: t('field.invoice_date'), dataIndex: 'invoice_date' },
+                { title: t('field.total_amount'), align: 'right', render: (_, r) => fmtAmountNode(r.total_amount, r.currency) },
+                { title: t('field.status'), dataIndex: 'status', render: (s: string) => <StatusTag status={s} variant="dot" /> },
+              ]}
+            />
+          </Card>
+        </Space>
       ),
     },
     {
@@ -722,9 +791,10 @@ export function ContractDetailPage() {
           supplier_name: contract.supplier_name,
         }}
         onClose={() => setRenewOpen(false)}
-        onSaved={(_saved) => {
+        onSaved={(saved) => {
           setRenewOpen(false)
           void message.success(t('contract.renew_ok'))
+          if (saved?.id) navigate(`/contracts/${saved.id}`)
         }}
       />
 

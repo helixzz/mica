@@ -1,4 +1,5 @@
 import { CheckOutlined, DatabaseOutlined, DownloadOutlined, EditOutlined, DeleteOutlined, LineChartOutlined, PlusOutlined, WarningOutlined } from '@ant-design/icons'
+import { ResourcePreviewLink } from '@/components/ResourcePreview'
 import {
   Alert,
   Button,
@@ -121,7 +122,14 @@ export function SKUPage() {
     {
       title: t('sku.item_col'),
       dataIndex: 'item_id',
-      render: (id: string) => itemMap[id]?.name || id.slice(0, 8),
+      render: (id: string) => (
+        <ResourcePreviewLink
+          type="item"
+          id={id}
+          label={itemMap[id]?.name || id.slice(0, 8)}
+          mono={false}
+        />
+      ),
     },
     {
       title: t('sku.benchmark_avg'),
@@ -171,12 +179,29 @@ export function SKUPage() {
     {
       title: t('sku.item_col'),
       dataIndex: 'item_id',
-      render: (id: string) => itemMap[id]?.name || id.slice(0, 8),
+      render: (id: string) => (
+        <ResourcePreviewLink
+          type="item"
+          id={id}
+          label={itemMap[id]?.name || id.slice(0, 8)}
+          mono={false}
+        />
+      ),
     },
     {
       title: t('sku.supplier_col'),
       dataIndex: 'supplier_id',
-      render: (id: string | null) => (id ? supplierMap[id]?.name : '-'),
+      render: (id: string | null) =>
+        id ? (
+          <ResourcePreviewLink
+            type="supplier"
+            id={id}
+            label={supplierMap[id]?.name || id.slice(0, 8)}
+            mono={false}
+          />
+        ) : (
+          '-'
+        ),
     },
     {
       title: t('sku.price_col'),

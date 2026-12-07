@@ -7,6 +7,8 @@ import { useNavigate } from 'react-router-dom'
 import { api, type PaymentRecord } from '@/api'
 import { extractError } from '@/api/client'
 import { useAuth } from '@/auth/useAuth'
+import { ResourcePreviewLink } from '@/components/ResourcePreview'
+import { StatusTag } from '@/components/ui/StatusTag'
 import { fmtAmount, fmtAmountNode } from '@/utils/format'
 import { MonoId } from '@/components/ui/Mono'
 
@@ -46,7 +48,7 @@ export function PaymentsTab({ payments, currency, loadAll, onRecordPayment, onEd
             dataIndex: 'contract_number',
             render: (v: string | null, r: PaymentRecord) =>
               v && r.contract_id ? (
-                <a onClick={() => navigate(`/contracts/${r.contract_id}`)}><MonoId>{v}</MonoId></a>
+                <ResourcePreviewLink type="contract" id={r.contract_id} label={v} />
               ) : (
                 <Typography.Text type="secondary">-</Typography.Text>
               ),
@@ -63,11 +65,7 @@ export function PaymentsTab({ payments, currency, loadAll, onRecordPayment, onEd
           {
             title: t('field.status'),
             dataIndex: 'status',
-            render: (s: string) => (
-              <Tag color={s === 'confirmed' ? 'success' : 'default'}>
-                {t(`status.${s}` as 'status.pending')}
-              </Tag>
-            ),
+            render: (s: string) => <StatusTag status={s} variant="dot" />,
           },
           {
             title: t('common.actions'),

@@ -1,9 +1,9 @@
 import { DownloadOutlined } from '@ant-design/icons'
-import { Button, Space, Table, Tag, Typography } from 'antd'
+import { Button, Input, Segmented, Space, Table, Tag, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 
 import { ColumnSettings, type ColumnOption } from '@/components/ColumnSettings'
 import { usePersistedColumns } from '@/hooks/usePersistedColumns'
@@ -52,12 +52,46 @@ const DEFAULT_VISIBLE: string[] = [
 export function POListPage() {
   const { t } = useTranslation()
   const user = useAuth((s) => s.user)
+  const [searchParams, setSearchParams] = useSearchParams()
   const [rows, setRows] = useState<PurchaseOrderListItem[]>([])
   const [loading, setLoading] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
-  const [statusFilter, setStatusFilter] = useState<string[]>([])
+  const [statusFilter, setStatusFilter] = useState<string[]>(() => {
+    const s = searchParams.get('status')
+    return s ? s.split(',').filter(Boolean) : []
+  })
+  const query = searchParams.get('q') || ''
+  const quickStatus = searchParams.get('quick') || 'all'
   const { pagination } = useTablePagination()
   const cols = usePersistedColumns('po-list', DEFAULT_VISIBLE)
+
+  const setUrlParam = (key: string, val: string) => {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        if (!val || val === 'all') next.delete(key)
+        else next.set(key, val)
+        return next
+      },
+      { replace: true },
+    )
+  }
+
+  const filteredRows = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    return rows.filter((r) => {
+      if (quickStatus === 'confirmed' && r.status !== 'confirmed') return false
+      if (quickStatus === 'in_delivery' && !['shipped', 'partially_received'].includes(r.status)) {
+        return false
+      }
+      if (quickStatus === 'done' && !['fully_received', 'closed'].includes(r.status)) return false
+      if (!q) return true
+      const hay = [r.po_number, r.pr_number || '', r.pr_title || '', r.supplier_name || '']
+        .join(' ')
+        .toLowerCase()
+      return hay.includes(q)
+    })
+  }, [rows, query, quickStatus])
 
   const canExportLedger = canExport(user?.role)
 
@@ -187,11 +221,28 @@ export function POListPage() {
 
   return (
     <Space direction="vertical" size="large" style={{ width: '100%' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
         <Typography.Title level={3} style={{ margin: 0 }}>
           {t('nav.purchase_orders')}
         </Typography.Title>
-        <Space>
+        <Space wrap>
+          <Input.Search
+            allowClear
+            placeholder={t('po.search_placeholder', '搜索 PO 号 / PR 号 / 标题 / 供应商')}
+            value={query}
+            onChange={(e) => setUrlParam('q', e.target.value)}
+            style={{ width: 250 }}
+          />
+          <Segmented
+            value={quickStatus}
+            onChange={(v) => setUrlParam('quick', String(v))}
+            options={[
+              { label: t('insights.filter_all'), value: 'all' },
+              { label: t('status.confirmed'), value: 'confirmed' },
+              { label: t('po.quick_in_delivery', '在途/部分收货'), value: 'in_delivery' },
+              { label: t('status.fully_received'), value: 'done' },
+            ]}
+          />
           {canExportLedger && (
             <Button icon={<DownloadOutlined />} onClick={() => setExportOpen(true)}>
               {t('button.export_ledger')}
@@ -207,11 +258,13 @@ export function POListPage() {
       </div>
       <Table<PurchaseOrderListItem>
         rowKey="id"
-        dataSource={rows}
+        dataSource={filteredRows}
         columns={visibleColumns}
         loading={loading}
         onChange={(_, filters) => {
-          setStatusFilter((filters[COLUMN_KEYS.status] ?? []).map(String))
+          const next = (filters[COLUMN_KEYS.status] ?? []).map(String)
+          setStatusFilter(next)
+          setUrlParam('status', next.join(','))
         }}
         pagination={pagination}
         size="small"

@@ -13,6 +13,7 @@ import relativeTime from 'dayjs/plugin/relativeTime'
 import { useTranslation } from 'react-i18next'
 
 import { api, type AnomalyItem } from '@/api'
+import { ResourcePreviewLink } from '@/components/ResourcePreview'
 import { StatusTag } from '@/components/ui/StatusTag'
 
 import { type PanelProps } from '../PanelRegistry'
@@ -135,7 +136,14 @@ export default function AnomalyWallPanel({ refreshKey = 0, onHeaderExtra }: Pane
               <Text type="secondary" style={{ fontSize: 12, flex: 1 }}>
                 {anomaly.description}
               </Text>
-              {anomaly.link && (
+              {anomaly.entity_type && anomaly.entity_id ? (
+                <ResourcePreviewLink
+                  type={anomaly.entity_type}
+                  id={anomaly.entity_id}
+                  label={anomaly.entity_label || t('insights.view_details')}
+                  mono={anomaly.entity_type !== 'supplier' && anomaly.entity_type !== 'item'}
+                />
+              ) : anomaly.link ? (
                 <a
                   href={anomaly.link}
                   target="_blank"
@@ -144,7 +152,7 @@ export default function AnomalyWallPanel({ refreshKey = 0, onHeaderExtra }: Pane
                 >
                   {t('insights.view_details')} <ExportOutlined style={{ fontSize: 12 }} />
                 </a>
-              )}
+              ) : null}
             </div>
           </div>
         )

@@ -194,6 +194,21 @@ export default function DeliveryCalendarPanel({
         ),
     },
     {
+      title: t('field.shipment_number'),
+      key: 'shipment_number',
+      width: 150,
+      render: (_, record) =>
+        record.latestShipment ? (
+          <ResourcePreviewLink
+            type="shipment"
+            id={record.latestShipment.id}
+            label={record.latestShipment.shipment_number}
+          />
+        ) : (
+          <Text type="secondary">—</Text>
+        ),
+    },
+    {
       title: t('field.status'),
       key: 'status',
       width: 120,

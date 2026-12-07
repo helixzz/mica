@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Badge, Button, Popover, List, Typography, Space, theme, Empty } from 'antd';
 import { 
   BellOutlined, 
@@ -55,6 +55,7 @@ export const NotificationBell: React.FC = () => {
   const { token } = theme.useToken();
   const { unreadCount, recentItems, refresh, markRead, markAllRead } = useNotificationStore();
   const { connected } = useNotificationSocket();
+  const [popoverOpen, setPopoverOpen] = useState(false);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
@@ -79,6 +80,7 @@ export const NotificationBell: React.FC = () => {
   }, [refresh, connected]);
 
   const handleItemClick = async (item: NotificationOut) => {
+    setPopoverOpen(false);
     if (!item.read_at) {
       await markRead([item.id]);
     }
@@ -95,7 +97,7 @@ export const NotificationBell: React.FC = () => {
           <Button type="link" size="small" onClick={() => markAllRead()} disabled={unreadCount === 0}>
             {t('notification.markAllRead', '全部标记已读')}
           </Button>
-          <Button type="text" size="small" icon={<SettingOutlined />} onClick={() => navigate('/notifications?tab=subscriptions')} />
+          <Button type="text" size="small" icon={<SettingOutlined />} onClick={() => { setPopoverOpen(false); navigate('/notifications?tab=subscriptions'); }} />
         </Space>
       </div>
       
@@ -140,7 +142,7 @@ export const NotificationBell: React.FC = () => {
       </div>
       
       <div style={{ textAlign: 'center', paddingTop: 12, borderTop: `1px solid ${token.colorBorderSecondary}` }}>
-        <Button type="link" block onClick={() => navigate('/notifications')}>
+        <Button type="link" block onClick={() => { setPopoverOpen(false); navigate('/notifications'); }}>
           {t('notification.viewAll', '查看全部')}
         </Button>
       </div>
@@ -148,7 +150,14 @@ export const NotificationBell: React.FC = () => {
   );
 
   return (
-    <Popover content={content} trigger="click" placement="bottomRight" arrow={false}>
+    <Popover
+      content={content}
+      trigger="click"
+      placement="bottomRight"
+      arrow={false}
+      open={popoverOpen}
+      onOpenChange={setPopoverOpen}
+    >
       <Badge count={unreadCount} size="small" offset={[-4, 4]}>
         <Button type="text" icon={<BellOutlined style={{ fontSize: 18 }} />} />
       </Badge>

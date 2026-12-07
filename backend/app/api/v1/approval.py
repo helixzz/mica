@@ -57,6 +57,59 @@ async def my_pending(user: CurrentUser, db: Annotated[AsyncSession, Depends(get_
     return result
 
 
+@router.get("/approval/history", response_model=list[ApprovalTaskOut], tags=["approval"])
+async def my_approval_history(
+    user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    limit: int = 50,
+):
+    from sqlalchemy import select
+    from sqlalchemy.orm import selectinload
+
+    from app.models import ApprovalInstance, PurchaseRequisition
+
+    stmt = (
+        select(ApprovalTask)
+        .where(
+            ApprovalTask.assignee_id == user.id,
+            ApprovalTask.status != "pending",
+        )
+        .options(selectinload(ApprovalTask.instance).selectinload(ApprovalInstance.submitter))
+        .order_by(ApprovalTask.acted_at.desc().nullslast(), ApprovalTask.assigned_at.desc())
+        .limit(min(max(limit, 1), 200))
+    )
+    tasks = list((await db.execute(stmt)).scalars().all())
+    pr_ids = {
+        t.instance.biz_id
+        for t in tasks
+        if t.instance and t.instance.biz_type == "PR" and t.instance.biz_id is not None
+    }
+    pr_currency_map: dict[UUID, str] = {}
+    if pr_ids:
+        rows = (
+            await db.execute(
+                select(PurchaseRequisition.id, PurchaseRequisition.currency).where(
+                    PurchaseRequisition.id.in_(pr_ids)
+                )
+            )
+        ).all()
+        pr_currency_map = {row[0]: row[1] for row in rows}
+
+    result = []
+    for t in tasks:
+        out = ApprovalTaskOut.model_validate(t)
+        if t.instance:
+            out.biz_id = t.instance.biz_id
+            out.biz_number = t.instance.biz_number
+            out.biz_title = t.instance.title
+            out.biz_amount = t.instance.amount
+            out.biz_currency = pr_currency_map.get(t.instance.biz_id, "CNY")
+            if hasattr(t.instance, "submitter") and t.instance.submitter:
+                out.submitter_name = t.instance.submitter.display_name
+        result.append(out)
+    return result
+
+
 @router.get(
     "/approval/instances/by-biz", response_model=ApprovalInstanceOut | None, tags=["approval"]
 )

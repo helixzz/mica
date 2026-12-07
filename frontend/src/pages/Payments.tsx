@@ -9,10 +9,12 @@ import {
   Alert,
   Badge,
   Button,
+  DatePicker,
   Input,
   InputNumber,
   Modal,
   Radio,
+  Segmented,
   Select,
   Space,
   Table,
@@ -22,8 +24,10 @@ import {
   message,
 } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
+import dayjs, { type Dayjs } from 'dayjs'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useSearchParams } from 'react-router-dom'
 
 import { api, type InvoiceListRow, type PaymentRecord } from '@/api'
 import { extractError } from '@/api/client'
@@ -52,7 +56,32 @@ import { fmtAmountNode, fmtDateNode } from '@/utils/format'
 export function PaymentsPage() {
   const { t } = useTranslation()
   const user = useAuth((s) => s.user)
-  const [activeTab, setActiveTab] = useState('records')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const activeTab = searchParams.get('tab') || 'records'
+  const recordQuery = searchParams.get('q') || ''
+  const recordFilter = searchParams.get('inv') || 'all'
+  const setActiveTab = (tab: string) => {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        if (tab === 'records') next.delete('tab')
+        else next.set('tab', tab)
+        return next
+      },
+      { replace: true },
+    )
+  }
+  const setParam = (key: string, val: string) => {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        if (!val || val === 'all') next.delete(key)
+        else next.set(key, val)
+        return next
+      },
+      { replace: true },
+    )
+  }
   const [rows, setRows] = useState<PaymentRecord[]>([])
   const [loading, setLoading] = useState(false)
   const { pagination } = useTablePagination()
@@ -64,8 +93,13 @@ export function PaymentsPage() {
   const [existingInvoices, setExistingInvoices] = useState<InvoiceListRow[]>([])
   const [selectedExistingInvoiceId, setSelectedExistingInvoiceId] = useState<string | null>(null)
   const [attachFile, setAttachFile] = useState<File | null>(null)
+  const [attachDocId, setAttachDocId] = useState<string | null>(null)
   const [attachNumber, setAttachNumber] = useState('')
+  const [attachDate, setAttachDate] = useState<Dayjs>(dayjs())
   const [attachAmount, setAttachAmount] = useState<number | null>(null)
+  const [attachSubtotal, setAttachSubtotal] = useState<number | null>(null)
+  const [attachTax, setAttachTax] = useState<number | null>(null)
+  const [attachExtracting, setAttachExtracting] = useState(false)
   const [attachingBusy, setAttachingBusy] = useState(false)
 
   // Feishu payment approval tabs state
@@ -128,6 +162,49 @@ export function PaymentsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  // Support deep link ?attach_payment_id=<id> from FeishuApprovalDetailDrawer.
+  const deepAttachId = searchParams.get('attach_payment_id')
+  useEffect(() => {
+    if (!deepAttachId || rows.length === 0 || attaching !== null) return
+    const match = rows.find((r) => r.id === deepAttachId)
+    if (match && !match.invoice_id) {
+      void openAttach(match)
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev)
+          next.delete('attach_payment_id')
+          return next
+        },
+        { replace: true },
+      )
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deepAttachId, rows])
+
+  const outstandingInvoiceCount = useMemo(
+    () => rows.filter((r) => Boolean(r.invoice_timing) && !r.invoice_id && r.status !== 'cancelled').length,
+    [rows],
+  )
+
+  const filteredRecords = useMemo(() => {
+    const q = recordQuery.trim().toLowerCase()
+    return rows.filter((r) => {
+      if (recordFilter === 'outstanding' && !(Boolean(r.invoice_timing) && !r.invoice_id)) {
+        return false
+      }
+      if (!q) return true
+      const hay = [
+        r.payment_number,
+        r.po_number || '',
+        r.contract_number || '',
+        r.transaction_ref || '',
+      ]
+        .join(' ')
+        .toLowerCase()
+      return hay.includes(q)
+    })
+  }, [rows, recordQuery, recordFilter])
+
   const activeApprovalCount = useMemo(
     () =>
       approvals.filter((a) => !['completed', 'rejected', 'canceled'].includes(a.business_stage))
@@ -166,8 +243,13 @@ export function PaymentsPage() {
   const openAttach = async (payment: PaymentRecord) => {
     setAttaching(payment)
     setAttachFile(null)
+    setAttachDocId(null)
     setAttachNumber('')
+    setAttachDate(dayjs())
     setAttachAmount(Number(payment.amount))
+    setAttachSubtotal(null)
+    setAttachTax(null)
+    setAttachExtracting(false)
     setSelectedExistingInvoiceId(null)
     try {
       const [po, invs] = await Promise.all([
@@ -185,6 +267,36 @@ export function PaymentsPage() {
     }
   }
 
+  const handleAttachFileSelected = async (selected: File) => {
+    setAttachFile(selected)
+    setAttachDocId(null)
+    setAttachExtracting(true)
+    try {
+      const uploaded = await api.uploadDocument(selected, 'invoice')
+      setAttachDocId(uploaded.id)
+      const ex = await api.extractInvoice(uploaded.id)
+      const fn20 = selected.name.match(/(?<!\d)(\d{20})(?!\d)/)?.[1]
+      const invNum =
+        fn20 && (!ex.invoice_number || fn20.startsWith(ex.invoice_number) || ex.invoice_number.length < 20)
+          ? fn20
+          : ex.invoice_number
+      if (invNum) setAttachNumber(invNum)
+      if (ex.invoice_date && /^\d{4}-\d{1,2}-\d{1,2}$/.test(ex.invoice_date)) {
+        setAttachDate(dayjs(ex.invoice_date))
+      }
+      if (ex.total_amount && Number(ex.total_amount) > 0) setAttachAmount(Number(ex.total_amount))
+      if (ex.subtotal && Number(ex.subtotal) > 0) setAttachSubtotal(Number(ex.subtotal))
+      if (ex.tax_amount && Number(ex.tax_amount) >= 0) setAttachTax(Number(ex.tax_amount))
+      if (invNum || ex.total_amount) {
+        void message.success(t('message.invoice_date_from_ai'))
+      }
+    } catch {
+      // Fall back silently to manual inputs.
+    } finally {
+      setAttachExtracting(false)
+    }
+  }
+
   const submitAttach = async () => {
     if (!attaching) return
     setAttachingBusy(true)
@@ -197,24 +309,32 @@ export function PaymentsPage() {
         }
         await api.attachPaymentInvoice(attaching.id, selectedExistingInvoiceId)
       } else {
-        if (!attachFile || !attachNumber) {
+        if (!attachFile || !attachNumber.trim()) {
           void message.warning(t('pay.attach_required'))
           setAttachingBusy(false)
           return
         }
         const po = await api.getPO(attaching.po_id)
-        const document = await api.uploadDocument(attachFile, 'invoice')
+        const docId = attachDocId || (await api.uploadDocument(attachFile, 'invoice')).id
+        const unitPrice =
+          attachSubtotal != null && attachTax != null
+            ? attachSubtotal
+            : (attachAmount ?? Number(attaching.amount))
+        const taxAmount = attachSubtotal != null && attachTax != null ? attachTax : 0
+        const singlePoItem = po.items?.length === 1 ? po.items[0] : null
         const created = await api.createInvoice({
           supplier_id: po.supplier_id,
-          invoice_number: attachNumber,
-          invoice_date: new Date().toISOString().slice(0, 10),
-          attachment_document_ids: [document.id],
+          invoice_number: attachNumber.trim(),
+          invoice_date: attachDate.format('YYYY-MM-DD'),
+          attachment_document_ids: [docId],
           lines: [
             {
-              line_type: 'note',
-              item_name: t('pay.execution_line'),
+              line_type: singlePoItem ? 'product' : 'note',
+              po_item_id: singlePoItem?.id,
+              item_name: singlePoItem?.item_name || t('pay.execution_line'),
               qty: 1,
-              unit_price: attachAmount ?? Number(attaching.amount),
+              unit_price: unitPrice,
+              tax_amount: taxAmount,
             },
           ],
         })
@@ -445,14 +565,36 @@ export function PaymentsPage() {
       key: 'records',
       label: t('feishu.payment.tab_records'),
       children: (
-        <Table<PaymentRecord>
-          rowKey="id"
-          dataSource={rows}
-          columns={columns}
-          loading={loading}
-          pagination={pagination}
-          scroll={{ x: 'max-content' }}
-        />
+        <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+            <Input.Search
+              allowClear
+              placeholder={t('pay.search_placeholder', '搜索付款号 / 合同 / PO / 流水号')}
+              value={recordQuery}
+              onChange={(e) => setParam('q', e.target.value)}
+              style={{ width: 260 }}
+            />
+            <Segmented
+              value={recordFilter}
+              onChange={(v) => setParam('inv', String(v))}
+              options={[
+                { label: `${t('insights.filter_all')} (${rows.length})`, value: 'all' },
+                {
+                  label: `${t('pay.outstanding_invoice')} (${outstandingInvoiceCount})`,
+                  value: 'outstanding',
+                },
+              ]}
+            />
+          </div>
+          <Table<PaymentRecord>
+            rowKey="id"
+            dataSource={filteredRecords}
+            columns={columns}
+            loading={loading}
+            pagination={pagination}
+            scroll={{ x: 'max-content' }}
+          />
+        </Space>
       ),
     },
     ...(canViewFeishuApprovals
@@ -672,22 +814,37 @@ export function PaymentsPage() {
                 maxCount={1}
                 accept="application/pdf,image/*"
                 beforeUpload={(selected) => {
-                  setAttachFile(selected)
+                  void handleAttachFileSelected(selected)
                   return false
                 }}
-                onRemove={() => setAttachFile(null)}
+                onRemove={() => {
+                  setAttachFile(null)
+                  setAttachDocId(null)
+                }}
               >
-                <Button icon={<UploadOutlined />}>{t('pay.invoice_upload')}</Button>
+                <Button icon={<UploadOutlined />} loading={attachExtracting}>
+                  {attachExtracting ? t('message.ai_thinking') : t('pay.invoice_upload')}
+                </Button>
               </Upload>
               <Input
                 placeholder={t('field.invoice_number')}
                 value={attachNumber}
                 onChange={(e) => setAttachNumber(e.target.value)}
               />
+              <DatePicker
+                style={{ width: '100%' }}
+                value={attachDate}
+                onChange={(d) => d && setAttachDate(d)}
+                placeholder={t('field.invoice_date')}
+              />
               <InputNumber
                 style={{ width: '100%' }}
                 value={attachAmount ?? undefined}
-                onChange={(value) => setAttachAmount(value === null ? null : Number(value))}
+                onChange={(value) => {
+                  setAttachAmount(value === null ? null : Number(value))
+                  setAttachSubtotal(null)
+                  setAttachTax(null)
+                }}
                 placeholder={t('field.invoice_amount')}
               />
             </>
