@@ -1826,3 +1826,72 @@ async def test_contract_inherits_the_ordering_entity(seeded_db_session):
     assert contract.company_id == po.company_id
     out = ContractOut.model_validate(contract)
     assert out.company_id == po.company_id
+
+
+async def test_invoice_attachment_add_replace_and_delete(seeded_db_session):
+    from app.models import InvoiceDocument
+
+    db = seeded_db_session
+    user, supplier, _pr, po = await _create_confirmed_po(db)
+
+    def _make_doc(name: str) -> Document:
+        d = Document(
+            id=new_uuid(),
+            storage_key=f"inv/{new_uuid()}.pdf",
+            storage_backend="local",
+            original_filename=name,
+            content_type="application/pdf",
+            file_size=1024,
+            content_hash=f"h-{new_uuid()}",
+            doc_category="invoice",
+            uploaded_by_id=user.id,
+        )
+        db.add(d)
+        return d
+
+    doc1 = _make_doc("old.pdf")
+    doc2 = _make_doc("extra.pdf")
+    doc3 = _make_doc("intact.pdf")
+    await db.flush()
+
+    inv, _ = await flow_svc.create_invoice(
+        db,
+        user,
+        supplier_id=supplier.id,
+        invoice_number=f"INV-ATT-{str(new_uuid())[:8]}",
+        invoice_date=date(2026, 12, 7),
+        lines_in=[
+            {
+                "line_type": "product",
+                "po_item_id": po.items[0].id,
+                "item_name": "ACME Server",
+                "qty": Decimal("1"),
+                "unit_price": Decimal("100"),
+                "tax_amount": Decimal("13"),
+            }
+        ],
+        attachment_document_ids=[doc1.id],
+    )
+
+    # Cannot delete the sole remaining attachment.
+    with pytest.raises(HTTPException) as exc_last:
+        await flow_svc.delete_invoice_attachment(db, user, inv.id, doc1.id)
+    assert exc_last.value.status_code == 400
+
+    # Replace in-place preserves order and swaps document_id.
+    replaced = await flow_svc.replace_invoice_attachment(db, user, inv.id, doc1.id, doc3.id)
+    assert replaced.document_id == doc3.id
+    assert replaced.display_order == 0
+
+    # Add a second attachment, then delete it cleanly.
+    added = await flow_svc.add_invoice_attachment(db, user, inv.id, doc2.id)
+    assert added.document_id == doc2.id
+    assert added.display_order == 1
+
+    await flow_svc.delete_invoice_attachment(db, user, inv.id, doc2.id)
+    remaining = (
+        (await db.execute(select(InvoiceDocument).where(InvoiceDocument.invoice_id == inv.id)))
+        .scalars()
+        .all()
+    )
+    assert [r.document_id for r in remaining] == [doc3.id]

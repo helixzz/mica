@@ -2000,6 +2000,30 @@ export const api = {
   async deleteInvoice(invoiceId: string): Promise<void> {
     await client.delete(`/invoices/${invoiceId}`)
   },
+  async addInvoiceAttachment(
+    invoiceId: string,
+    documentId: string,
+    role = 'invoice'
+  ): Promise<{ invoice_id: string; document_id: string; role: string; display_order: number }> {
+    const { data } = await client.post(`/invoices/${invoiceId}/attachments`, {
+      document_id: documentId,
+      role,
+    })
+    return data
+  },
+  async replaceInvoiceAttachment(
+    invoiceId: string,
+    oldDocumentId: string,
+    newDocumentId: string
+  ): Promise<{ invoice_id: string; document_id: string; role: string; display_order: number }> {
+    const { data } = await client.put(`/invoices/${invoiceId}/attachments/${oldDocumentId}`, {
+      document_id: newDocumentId,
+    })
+    return data
+  },
+  async deleteInvoiceAttachment(invoiceId: string, documentId: string): Promise<void> {
+    await client.delete(`/invoices/${invoiceId}/attachments/${documentId}`)
+  },
   async matchInvoiceLine(invoiceId: string, lineId: string, poItemId: string | null): Promise<{ line_id: string; po_item_id: string | null }> {
     const { data } = await client.patch(`/invoices/${invoiceId}/lines/${lineId}/match`, { po_item_id: poItemId })
     return data as { line_id: string; po_item_id: string | null }

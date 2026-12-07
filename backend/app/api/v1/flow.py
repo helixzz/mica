@@ -745,6 +745,72 @@ async def get_invoice(
     return inv_dict
 
 
+class InvoiceAttachmentIn(BaseModel):
+    document_id: UUID
+    role: str = "invoice"
+
+
+@router.post("/invoices/{invoice_id}/attachments", status_code=201, tags=["flow"])
+async def add_invoice_attachment(
+    invoice_id: UUID,
+    payload: InvoiceAttachmentIn,
+    user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    _role: Annotated[
+        None, Depends(require_roles("admin", "procurement_mgr", "it_buyer", "finance_auditor"))
+    ],
+):
+    link = await flow.add_invoice_attachment(
+        db, user, invoice_id, payload.document_id, role=payload.role
+    )
+    return {
+        "invoice_id": str(link.invoice_id),
+        "document_id": str(link.document_id),
+        "role": link.role,
+        "display_order": link.display_order,
+    }
+
+
+@router.put("/invoices/{invoice_id}/attachments/{document_id}", tags=["flow"])
+async def replace_invoice_attachment(
+    invoice_id: UUID,
+    document_id: UUID,
+    payload: InvoiceAttachmentIn,
+    user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    _role: Annotated[
+        None, Depends(require_roles("admin", "procurement_mgr", "it_buyer", "finance_auditor"))
+    ],
+):
+    link = await flow.replace_invoice_attachment(
+        db, user, invoice_id, document_id, payload.document_id
+    )
+    return {
+        "invoice_id": str(link.invoice_id),
+        "document_id": str(link.document_id),
+        "role": link.role,
+        "display_order": link.display_order,
+    }
+
+
+@router.delete(
+    "/invoices/{invoice_id}/attachments/{document_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    tags=["flow"],
+)
+async def delete_invoice_attachment(
+    invoice_id: UUID,
+    document_id: UUID,
+    user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    _role: Annotated[
+        None, Depends(require_roles("admin", "procurement_mgr", "it_buyer", "finance_auditor"))
+    ],
+):
+    await flow.delete_invoice_attachment(db, user, invoice_id, document_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.delete(
     "/invoices/{invoice_id}",
     status_code=status.HTTP_204_NO_CONTENT,

@@ -610,6 +610,8 @@
     "not_found": "Invoice not found",
     "attachment_document_not_found": "Attachment document not found",
     "attachments_required": "Attachments required",
+    "attachment_not_found": "Invoice attachment not found",
+    "last_attachment_required": "An invoice must keep at least one attachment; use Replace instead",
     "number_duplicate": "This supplier already has an invoice with the same number"
   },
   "user": {

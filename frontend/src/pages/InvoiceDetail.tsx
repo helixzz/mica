@@ -1,4 +1,11 @@
-import { CheckCircleTwoTone, DownloadOutlined, WarningTwoTone } from '@ant-design/icons'
+import {
+  CheckCircleTwoTone,
+  DeleteOutlined,
+  DownloadOutlined,
+  SwapOutlined,
+  UploadOutlined,
+  WarningTwoTone,
+} from '@ant-design/icons'
 import {
   Button,
   Card,
@@ -7,6 +14,7 @@ import {
   Input,
   Col,
   Descriptions,
+  Popconfirm,
   Result,
   Row,
   Select,
@@ -14,6 +22,7 @@ import {
   Table,
   Modal,
   Typography,
+  Upload,
   message,
 } from 'antd'
 import { useEffect, useState } from 'react'
@@ -21,6 +30,7 @@ import dayjs, { type Dayjs } from 'dayjs'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useParams } from 'react-router-dom'
 
+import { useAuth } from '@/auth/useAuth'
 import { ResourcePreviewLink } from '@/components/ResourcePreview'
 import { StatusTag } from '@/components/ui/StatusTag'
 import { fmtDateNode } from '@/utils/format'
@@ -34,6 +44,10 @@ export function InvoiceDetailPage() {
   const { t } = useTranslation()
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
+  const user = useAuth((s) => s.user)
+  const canManageInvoice = Boolean(
+    user && ['admin', 'procurement_mgr', 'it_buyer', 'finance_auditor'].includes(user.role),
+  )
   const [inv, setInv] = useState<Invoice | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [poItems, setPoItems] = useState<{ id: string; item_name: string; qty: string; po_number: string; unit_price: string }[]>([])
@@ -42,6 +56,8 @@ export function InvoiceDetailPage() {
   const [saving, setSaving] = useState(false)
   const [draftDate, setDraftDate] = useState<Dayjs | null>(null)
   const [draftNumber, setDraftNumber] = useState('')
+  const [uploadingAttachment, setUploadingAttachment] = useState(false)
+  const [replacingDocId, setReplacingDocId] = useState<string | null>(null)
 
   const openEdit = () => {
     if (!inv) return
@@ -130,6 +146,47 @@ export function InvoiceDetailPage() {
     }
   }
 
+  const handleAddAttachment = async (file: File) => {
+    if (!id) return
+    setUploadingAttachment(true)
+    try {
+      const uploaded = await api.uploadDocument(file, 'invoice')
+      await api.addInvoiceAttachment(id, uploaded.id, 'invoice')
+      void message.success(t('invoice.attachment_added'))
+      await load()
+    } catch (e) {
+      void message.error(extractError(e).detail)
+    } finally {
+      setUploadingAttachment(false)
+    }
+  }
+
+  const handleReplaceAttachment = async (oldDocumentId: string, file: File) => {
+    if (!id) return
+    setReplacingDocId(oldDocumentId)
+    try {
+      const uploaded = await api.uploadDocument(file, 'invoice')
+      await api.replaceInvoiceAttachment(id, oldDocumentId, uploaded.id)
+      void message.success(t('invoice.attachment_replaced'))
+      await load()
+    } catch (e) {
+      void message.error(extractError(e).detail)
+    } finally {
+      setReplacingDocId(null)
+    }
+  }
+
+  const handleDeleteAttachment = async (documentId: string) => {
+    if (!id) return
+    try {
+      await api.deleteInvoiceAttachment(id, documentId)
+      void message.success(t('invoice.attachment_deleted'))
+      await load()
+    } catch (e) {
+      void message.error(extractError(e).detail)
+    }
+  }
+
   const poItemOptions = poItems.map((pi) => ({
     value: pi.id,
     label: `[${pi.po_number}] ${pi.item_name} (×${pi.qty})`,
@@ -150,7 +207,7 @@ export function InvoiceDetailPage() {
           )}
         </Space>
         <Space>
-          <Button onClick={openEdit}>{t('button.edit')}</Button>
+          {canManageInvoice && <Button onClick={openEdit}>{t('button.edit')}</Button>}
           <Button onClick={() => navigate('/invoices')}>{t('button.back')}</Button>
         </Space>
       </div>
@@ -216,25 +273,74 @@ export function InvoiceDetailPage() {
         </Form>
       </Modal>
 
-      <Card title={t('invoice.attachments')}>
+      <Card
+        title={t('invoice.attachments')}
+        extra={
+          canManageInvoice && (
+            <Upload
+              showUploadList={false}
+              accept=".pdf,.xml,.ofd,image/*"
+              beforeUpload={(file) => {
+                void handleAddAttachment(file)
+                return false
+              }}
+            >
+              <Button size="small" icon={<UploadOutlined />} loading={uploadingAttachment}>
+                {t('invoice.add_attachment')}
+              </Button>
+            </Upload>
+          )
+        }
+      >
         {inv.attachments && inv.attachments.length > 0 ? (
           <Row gutter={[12, 12]}>
             {inv.attachments.map((a) => (
               <Col key={a.document_id} xs={24} md={12} lg={8}>
                 <Card size="small" type="inner">
                   <Space direction="vertical" style={{ width: '100%' }}>
-                    <Typography.Text strong>{a.original_filename}</Typography.Text>
+                    <Typography.Text strong ellipsis={{ tooltip: a.original_filename }}>
+                      {a.original_filename}
+                    </Typography.Text>
                     <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                       {a.content_type} · {(a.file_size / 1024).toFixed(1)} KB · {a.role}
                     </Typography.Text>
-                    <Button
-                      size="small"
-                      icon={<DownloadOutlined />}
-                      onClick={() => downloadAttachment(a.document_id, a.original_filename)}
-                      block
-                    >
-                      {t('common.download')}
-                    </Button>
+                    <Space wrap size={6}>
+                      <Button
+                        size="small"
+                        icon={<DownloadOutlined />}
+                        onClick={() => downloadAttachment(a.document_id, a.original_filename)}
+                      >
+                        {t('common.download')}
+                      </Button>
+                      {canManageInvoice && (
+                        <Upload
+                          showUploadList={false}
+                          accept=".pdf,.xml,.ofd,image/*"
+                          beforeUpload={(file) => {
+                            void handleReplaceAttachment(a.document_id, file)
+                            return false
+                          }}
+                        >
+                          <Button
+                            size="small"
+                            icon={<SwapOutlined />}
+                            loading={replacingDocId === a.document_id}
+                          >
+                            {t('invoice.replace_attachment')}
+                          </Button>
+                        </Upload>
+                      )}
+                      {canManageInvoice && (inv.attachments?.length ?? 0) > 1 && (
+                        <Popconfirm
+                          title={t('invoice.confirm_delete_attachment')}
+                          onConfirm={() => void handleDeleteAttachment(a.document_id)}
+                        >
+                          <Button size="small" danger icon={<DeleteOutlined />}>
+                            {t('button.delete')}
+                          </Button>
+                        </Popconfirm>
+                      )}
+                    </Space>
                   </Space>
                 </Card>
               </Col>

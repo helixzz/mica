@@ -1535,7 +1535,13 @@
     "confirm_delete_body": "确认删除发票 {{number}}（金额 {{amount}}）？此操作不可撤销。",
     "deleted": "发票已删除",
     "edit_invoice": "编辑发票信息",
-    "invoice_fixed_hint": "金额与明细不可修改（已参与采购订单匹配）"
+    "invoice_fixed_hint": "金额与明细不可修改（已参与采购订单匹配）",
+    "add_attachment": "补传附件",
+    "replace_attachment": "替换原件",
+    "attachment_added": "附件已补传",
+    "attachment_replaced": "原件已替换为新上传文件",
+    "attachment_deleted": "附件已移除",
+    "confirm_delete_attachment": "确认从该发票移除此附件？"
   },
   "po": {
     "company_label": "我司采购主体：{{name}}",

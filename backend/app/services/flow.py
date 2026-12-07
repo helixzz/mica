@@ -2783,3 +2783,157 @@ async def match_invoice_line(
     await db.commit()
     await db.refresh(line)
     return line
+
+
+async def add_invoice_attachment(
+    db: AsyncSession,
+    actor: User,
+    invoice_id: UUID,
+    document_id: UUID,
+    *,
+    role: str = "invoice",
+) -> InvoiceDocument:
+    """Attach an uploaded Document to an existing Invoice (idempotent if already attached)."""
+    inv = await db.get(Invoice, invoice_id)
+    if inv is None:
+        raise HTTPException(404, "invoice.not_found")
+    doc = await db.get(Document, document_id)
+    if doc is None or doc.deleted_at is not None:
+        raise HTTPException(404, "invoice.attachment_document_not_found")
+
+    existing = (
+        await db.execute(
+            select(InvoiceDocument).where(
+                InvoiceDocument.invoice_id == invoice_id,
+                InvoiceDocument.document_id == document_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if existing is not None:
+        return existing
+
+    max_order = (
+        await db.execute(
+            select(func.max(InvoiceDocument.display_order)).where(
+                InvoiceDocument.invoice_id == invoice_id
+            )
+        )
+    ).scalar_one_or_none()
+    link = InvoiceDocument(
+        invoice_id=invoice_id,
+        document_id=document_id,
+        role=(role or "invoice")[:32],
+        display_order=(max_order + 1) if max_order is not None else 0,
+    )
+    db.add(link)
+    await _audit_write(
+        db,
+        actor,
+        "invoice.attachment_added",
+        "invoice",
+        str(invoice_id),
+        meta={"document_id": str(document_id), "filename": doc.original_filename},
+    )
+    await db.commit()
+    return link
+
+
+async def replace_invoice_attachment(
+    db: AsyncSession,
+    actor: User,
+    invoice_id: UUID,
+    old_document_id: UUID,
+    new_document_id: UUID,
+) -> InvoiceDocument:
+    """Replace an existing Invoice attachment in-place while preserving role and order."""
+    inv = await db.get(Invoice, invoice_id)
+    if inv is None:
+        raise HTTPException(404, "invoice.not_found")
+    old_link = (
+        await db.execute(
+            select(InvoiceDocument).where(
+                InvoiceDocument.invoice_id == invoice_id,
+                InvoiceDocument.document_id == old_document_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if old_link is None:
+        raise HTTPException(404, "invoice.attachment_not_found")
+    new_doc = await db.get(Document, new_document_id)
+    if new_doc is None or new_doc.deleted_at is not None:
+        raise HTTPException(404, "invoice.attachment_document_not_found")
+
+    if old_document_id == new_document_id:
+        return old_link
+
+    preserved_role = old_link.role
+    preserved_order = old_link.display_order
+    await db.delete(old_link)
+    await db.flush()
+
+    existing_new = (
+        await db.execute(
+            select(InvoiceDocument).where(
+                InvoiceDocument.invoice_id == invoice_id,
+                InvoiceDocument.document_id == new_document_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if existing_new is not None:
+        link = existing_new
+    else:
+        link = InvoiceDocument(
+            invoice_id=invoice_id,
+            document_id=new_document_id,
+            role=preserved_role,
+            display_order=preserved_order,
+        )
+        db.add(link)
+
+    await _audit_write(
+        db,
+        actor,
+        "invoice.attachment_replaced",
+        "invoice",
+        str(invoice_id),
+        meta={
+            "old_document_id": str(old_document_id),
+            "new_document_id": str(new_document_id),
+            "new_filename": new_doc.original_filename,
+        },
+    )
+    await db.commit()
+    return link
+
+
+async def delete_invoice_attachment(
+    db: AsyncSession,
+    actor: User,
+    invoice_id: UUID,
+    document_id: UUID,
+) -> None:
+    """Remove an attachment from an Invoice, keeping at least one attachment."""
+    inv = await db.get(Invoice, invoice_id)
+    if inv is None:
+        raise HTTPException(404, "invoice.not_found")
+    links = (
+        (await db.execute(select(InvoiceDocument).where(InvoiceDocument.invoice_id == invoice_id)))
+        .scalars()
+        .all()
+    )
+    target = next((link for link in links if link.document_id == document_id), None)
+    if target is None:
+        raise HTTPException(404, "invoice.attachment_not_found")
+    if len(links) <= 1:
+        raise HTTPException(400, "invoice.last_attachment_required")
+
+    await db.delete(target)
+    await _audit_write(
+        db,
+        actor,
+        "invoice.attachment_deleted",
+        "invoice",
+        str(invoice_id),
+        meta={"document_id": str(document_id)},
+    )
+    await db.commit()

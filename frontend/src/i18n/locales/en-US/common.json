@@ -1530,7 +1530,13 @@
     "confirm_delete_body": "Delete invoice {{number}} (amount {{amount}})? This cannot be undone.",
     "deleted": "Invoice deleted",
     "edit_invoice": "Edit invoice details",
-    "invoice_fixed_hint": "Amounts and lines are locked — they are matched against purchase orders"
+    "invoice_fixed_hint": "Amounts and lines are locked — they are matched against purchase orders",
+    "add_attachment": "Add Attachment",
+    "replace_attachment": "Replace File",
+    "attachment_added": "Attachment added",
+    "attachment_replaced": "Attachment replaced",
+    "attachment_deleted": "Attachment removed",
+    "confirm_delete_attachment": "Remove this attachment from the invoice?"
   },
   "po": {
     "company_label": "Purchasing entity: {{name}}",
