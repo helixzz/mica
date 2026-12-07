@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.78.1] — 2026-12-05
+
+### 改进与修复（终审 P2/P3 细项全部清零）
+
+- **补齐双语缺失键与 RFQ 状态映射**：在 `zh-CN` / `en-US` 词典补全 `error.load_failed` 及 RFQ 状态（`sent / quoting / evaluation / awarded`），`StatusTag` 补充 `evaluation → warning`。
+- **RFQ 详情返回真实 `pr_number`**：`GET /api/v1/rfqs/{id}` 补充 `pr_number`，彻底告别 RFQ 详情页头部 PR 链接回退为 8 位 UUID。
+- **全站 `<StatusTag />` 最终收口与死代码清理**：将 `Dashboard` 剩余 6 处手写 `tag-state`、`RFQDetail`、`Shipments` 与 `ContractDetail` 版本抽屉统一迁移至 `<StatusTag />`；清理 `Dashboard` SLA 老化行重复同链、`DeliveryPlans` 未调用函数、`ItemDetail` 无用导入与 `docs/DESIGN.md` 错位尾注。
+
 ## [v1.78.0] — 2026-12-05
 
 ### 改进（全站设计规范零违规收口与交互体验精修）

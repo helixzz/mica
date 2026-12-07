@@ -24,6 +24,17 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.78.1',
+    date: '2026-12-05',
+    items: [
+      {
+        kind: 'fix',
+        zh: '补全询价流转状态（已发送/报价中/比价评标中/已定标）与加载失败双语翻译，询价详情页头部直接展示真实 PR 单号。',
+        en: 'Completed bilingual translations for RFQ statuses and load errors, and added real PR numbers to the RFQ detail header.',
+      },
+    ],
+  },
+  {
     version: '1.78.0',
     date: '2026-12-05',
     items: [
