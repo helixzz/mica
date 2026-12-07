@@ -277,9 +277,15 @@ async def _resolve_approver_labels(
     """Resolve Feishu open_ids to human-readable display names without requiring
     contact directory scope when Mica users or admin fallback labels cover them.
     """
-    users = (await db.execute(select(User))).scalars().all()
-    by_open: dict[str, str] = {u.feishu_open_id: u.display_name for u in users if u.feishu_open_id}
-    by_uid: dict[str, str] = {u.feishu_user_id: u.display_name for u in users if u.feishu_user_id}
+    users = (await db.execute(select(User).where(User.is_active.is_(True)))).scalars().all()
+    # Process built-in `admin` first so real named users always win on any shared Feishu ID.
+    users_ordered = sorted(users, key=lambda u: (0 if u.username == "admin" else 1, u.username))
+    by_open: dict[str, str] = {
+        u.feishu_open_id: u.display_name for u in users_ordered if u.feishu_open_id
+    }
+    by_uid: dict[str, str] = {
+        u.feishu_user_id: u.display_name for u in users_ordered if u.feishu_user_id
+    }
 
     fallback_raw = await system_params.get(db, "feishu.payment_approver_labels", {})
     fallback_labels: dict[str, str] = (
@@ -811,6 +817,20 @@ async def _allocate_payment_number(db: AsyncSession, prefix_label: str) -> str:
     return f"{prefix}{next_number:03d}"
 
 
+def _format_mica_initiated_reason(reason: str, actor: User) -> str:
+    """Append a clear Mica origin footnote onto Feishu approval reasons (idempotent)."""
+    base = reason.strip()
+    if "由 Mica 采购管理系统" in base:
+        return base
+    actor_label = (actor.display_name or actor.username or "").strip()
+    tag = (
+        f"（由 Mica 采购管理系统为用户 {actor_label} 自动发起）"
+        if actor_label
+        else "（由 Mica 采购管理系统自动发起）"
+    )
+    return f"{base}\n{tag}" if base else tag
+
+
 def build_feishu_form_payload(
     parsed_def: ParsedDefinition,
     *,
@@ -1095,9 +1115,10 @@ async def submit_payment_approval(
                 }
             )
 
+        final_reason = _format_mica_initiated_reason(reason, actor)
         form_payload = build_feishu_form_payload(
             parsed_def,
-            reason=reason.strip(),
+            reason=final_reason,
             payment_deadline=payment_deadline,
             rows=resolved_rows,
         )
@@ -1125,7 +1146,7 @@ async def submit_payment_approval(
             idempotency_uuid=idempotency_uuid,
             initiator_id=actor.id,
             initiator_feishu_user_id=actor.feishu_user_id or actor.feishu_open_id,
-            reason=reason.strip(),
+            reason=final_reason,
             payment_deadline=payment_deadline,
             feishu_status="PENDING",
             business_stage=FeishuPaymentStage.IN_REVIEW.value,

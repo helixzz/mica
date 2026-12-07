@@ -543,6 +543,7 @@ async def test_draft_submit_sync_and_idempotency(seeded_db_session, tmp_path, mo
         assert approval.instance_code == "INST-TEST-001"
         assert approval.serial_number == "202612030001"
         assert approval.business_stage == FeishuPaymentStage.IN_REVIEW.value
+        assert f"（由 Mica 采购管理系统为用户 {buyer.display_name} 自动发起）" in approval.reason
         assert len(approval.items) == 1
 
         # Verify PO.amount_paid is still 0 while pending approval.
@@ -800,3 +801,31 @@ async def test_list_pending_schedules_includes_contract_and_po_preview_metadata(
     assert r2["contract_id"] == str(contract.id)
     assert r2["contract_number"] == contract.contract_number
     assert r2["po_id"] == str(po.id)
+
+
+async def test_format_mica_reason_is_idempotent_and_approver_labels_prefer_named_users(
+    seeded_db_session,
+):
+    db = seeded_db_session
+    alice = (await db.execute(select(User).where(User.username == "alice"))).scalar_one()
+    admin = (await db.execute(select(User).where(User.username == "admin"))).scalar_one()
+
+    once = svc._format_mica_initiated_reason("支付首付款", alice)
+    assert once == f"支付首付款\n（由 Mica 采购管理系统为用户 {alice.display_name} 自动发起）"
+    # Calling twice must not duplicate the footnote.
+    assert svc._format_mica_initiated_reason(once, alice) == once
+
+    # Even if built-in admin shares a Feishu user_id with a named colleague,
+    # the named colleague's display_name must win in the approver picker.
+    shared_uid = "uid_shared_test_001"
+    admin.feishu_user_id = shared_uid
+    alice.feishu_user_id = shared_uid
+    await db.flush()
+
+    labels, _ = await svc._resolve_approver_labels(
+        db,
+        ["ou_shared_001"],
+        {"ou_shared_001": shared_uid},
+        client=None,
+    )
+    assert labels["ou_shared_001"] == alice.display_name
