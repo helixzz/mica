@@ -24,6 +24,17 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.79.1',
+    date: '2026-12-07',
+    items: [
+      {
+        kind: 'improvement',
+        zh: '由 Mica 自动发起的飞书付款审批单现会在申请事由末尾自动标注「（由 Mica 采购管理系统为用户 XXX 自动发起）」，方便审批人识别来源；同时加固审批候选人名称解析，避免内置 admin 遮蔽实名同事。',
+        en: 'Feishu payment approvals initiated from Mica now automatically append an origin footnote identifying the submitting user, and approver labels prioritize named colleagues over the built-in admin account.',
+      },
+    ],
+  },
+  {
     version: '1.79.0',
     date: '2026-12-07',
     items: [
