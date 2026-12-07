@@ -24,6 +24,22 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.78.2',
+    date: '2026-12-07',
+    items: [
+      {
+        kind: 'improvement',
+        zh: '订单「待发货」状态颜色由绿色调整为醒目的琥珀黄，更准确表达“尚有下一步发货动作待跟进”；付款已确认状态仍保持绿色。',
+        en: 'Changed PO "Awaiting Shipment" status from green to amber warning to reflect pending follow-up action while keeping confirmed payments green.',
+      },
+      {
+        kind: 'new',
+        zh: 'PR、PO、合同、询价、发票、交货批次与物料主列表现已全部支持鼠标悬停预览浮窗（含交货批次物流单号与物料已收/已发明细），同时保持点击页内流畅打开不炸标签页。',
+        en: 'Enabled hover preview cards across all main list pages (PR, PO, Contract, RFQ, Invoice, Shipments, and Items) including shipment batch items & tracking info while keeping clean in-tab navigation.',
+      },
+    ],
+  },
+  {
     version: '1.78.1',
     date: '2026-12-05',
     items: [

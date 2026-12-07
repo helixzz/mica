@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.78.2] — 2026-12-07
+
+### 改进（PO「待发货」琥珀黄语义校准 & 全站主列表/交货批次悬浮预览）
+
+- **PO「待发货」状态改用琥珀黄（`warning`）**：为 `<StatusTag />` 新增 `domain="po"` 语义区分，将订单 `confirmed`（待发货，有下一步动作需关注）由绿色调整为琥珀黄，同时保留付款记录 `confirmed`（已确认付款）为绿色；同步更新 `POList`、`POHeader`、`PRDetail`、`ContractDetail`、`DeliveryCalendarPanel` 与 `ResourcePreviewLink`。
+- **全站主列表全面开启悬浮预览**：PR / PO / 合同 / 询价 / 发票 / 物料主列表第 1 列在保持当前页 SPA 点击与常态零噪音的前提下，鼠标悬停即可弹出摘要浮窗，减少反复点进详情再返回的切换成本。
+- **交货批次悬浮预览**：新增 `GET /api/v1/preview/shipment/{id}` 及前端 `Shipments` 列表发货单号浮窗预览（展示承运商、物流单号、预计/实际到货日、本批物料已收/已发明细及关联订单/合同直达入口）。
+
 ## [v1.78.1] — 2026-12-05
 
 ### 改进与修复（终审 P2/P3 细项全部清零）
