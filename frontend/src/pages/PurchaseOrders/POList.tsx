@@ -115,7 +115,7 @@ export function POListPage() {
           value: s,
         })),
         onFilter: (value, record) => record.status === value,
-        render: (s) => <StatusTag status={s} variant="dot" />,
+        render: (s) => <StatusTag status={s} domain="po" variant="dot" />,
       },
       {
         key: COLUMN_KEYS.totalAmount,

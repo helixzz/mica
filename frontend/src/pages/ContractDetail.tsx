@@ -337,7 +337,9 @@ export function ContractDetailPage() {
                   {
                     title: t('field.po_status'),
                     dataIndex: 'status',
-                    render: (value: string) => <StatusTag status={value} variant="dot" />,
+                    render: (value: string) => (
+                      <StatusTag status={value} domain="po" variant="dot" />
+                    ),
                   },
                   {
                     title: t('field.total_amount'),

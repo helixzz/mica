@@ -265,8 +265,8 @@ border: {
 |---|---|---|---|
 | `state-info` | `#3B82F6` | 已提交、核验中、待确认信息态 | PR submitted、RFQ sent/quoting、finance_review、matched |
 | `state-progress` | `#8B5E3C` ★ | **进行中、流转中、处理中** | in_review、paying、partially_converted、PO shipped/partially_received |
-| `state-success` | `#22C55E` | 完成、成功、通过 | PR approved、PO confirmed/fully_received、payment paid、completed |
-| `state-warning` | `#F59E0B` | 注意、待跟进、临期 | due、returned、waiting_paper、paid_pending_invoice、mismatched |
+| `state-success` | `#22C55E` | 完成、成功、通过 | PR approved、PO fully_received、payment confirmed/paid、completed |
+| `state-warning` | `#F59E0B` | 注意、待跟进、临期 | PO confirmed（待发货）、due、returned、waiting_paper、paid_pending_invoice、mismatched |
 | `state-error` | `#EF4444` | 错误、失败、超期、异常 | rejected、overdue、terminated、expired、unmatched |
 | `state-neutral` | `#8F8881` | 草稿、未开始、已归档/取消 | draft、planned、closed、cancelled、superseded、inactive |
 
@@ -979,7 +979,7 @@ Dashboard 的核心组件，体现 VI 升级最直观的位置。
 
 全站业务单号与实体引用统一使用 `<ResourcePreviewLink />`，按语义分为两类：
 
-- **`variant="primary"`（主列表主键列）**：如 PR/PO/合同/询价/发票/物料列表第 1 列。使用 React Router `<Link>` 当前页 SPA 导航，常态**无虚线、无外链图标、默认不弹悬浮卡**（避免标签页爆炸与视觉噪音），仅在 `:hover` / `:focus-visible` 展示 1px 细下划线。
+- **`variant="primary"`（主列表主键列）**：如 PR/PO/合同/询价/发票/交货批次/物料列表第 1 列。点击使用 React Router `<Link>` 当前页 SPA 导航（避免标签页爆炸），常态**无虚线、无外链图标**（零表格视觉噪音），仅在 `:hover` / `:focus-visible` 展示 1px 细下划线并弹出悬浮预览卡片，让用户无需进详情再返回即可秒查关键进度。
 - **`variant="reference"`（跨实体引用列）**：如 PO 表里的 PR 号与供应商、付款表里的合同/PO、抽屉/弹窗里的关联单据。默认 `target="_blank"` 新标签页打开以保留原页筛选与勾选态；常态无虚线，外链图标默认 `opacity: 0` 仅在 `:hover` / `:focus-visible` 时柔和淡入。
 - **预览卡片规则**：固定宽度 `320px`（loading 骨架 `minHeight: 168px` 防跳变）、`borderRadius: var(--radius-md)`、状态统一 `<StatusTag />`、金额/数量/日期强制 Mono；触发方式为 `trigger={['hover', 'focus']}`（触屏 `(hover: none)` 自动降级直跳）；卡片底部操作按钮禁用 `type="primary"`；Drawer/Modal 内嵌调用必须传 `placement="bottomLeft"`；数据优先使用 `initialData`，按需拉取走 60s TTL 内存缓存与 15s 失败冷却。
 

@@ -32,12 +32,15 @@ from app.models import (
     PurchaseOrder,
     PurchaseRequisition,
     RFQQuote,
+    Shipment,
     Supplier,
     User,
     UserRole,
 )
 
-PreviewEntityType = Literal["pr", "po", "contract", "supplier", "invoice", "rfq", "item"]
+PreviewEntityType = Literal[
+    "pr", "po", "contract", "supplier", "invoice", "rfq", "item", "shipment"
+]
 
 
 def _mask_bank_account(value: str | None) -> str | None:
@@ -339,6 +342,56 @@ async def _preview_item(db: AsyncSession, user: User, entity_id: UUID) -> dict[s
     }
 
 
+async def _preview_shipment(db: AsyncSession, user: User, entity_id: UUID) -> dict[str, Any]:
+    stmt = (
+        select(Shipment)
+        .where(Shipment.id == entity_id)
+        .options(
+            selectinload(Shipment.po).selectinload(PurchaseOrder.supplier),
+            selectinload(Shipment.contract),
+            selectinload(Shipment.items),
+        )
+    )
+    visible_po_ids = await visible_po_id_subquery(db, user)
+    if visible_po_ids is not None:
+        stmt = stmt.where(Shipment.po_id.in_(visible_po_ids))
+    sh = (await db.execute(stmt)).scalar_one_or_none()
+    if sh is None:
+        raise HTTPException(404, "shipment.not_found")
+
+    qty_shipped = sum((it.qty_shipped for it in (sh.items or [])), Decimal("0"))
+    qty_received = sum((it.qty_received for it in (sh.items or [])), Decimal("0"))
+    href = f"/contracts/{sh.contract_id}" if sh.contract_id else f"/purchase-orders/{sh.po_id}"
+    return {
+        "entity_type": "shipment",
+        "id": str(sh.id),
+        "code": sh.shipment_number,
+        "title": f"{sh.shipment_number} (#{sh.batch_no})",
+        "status": sh.status,
+        "href": href,
+        "po_id": str(sh.po_id),
+        "po_number": sh.po.po_number if sh.po else None,
+        "contract_id": str(sh.contract_id) if sh.contract_id else None,
+        "contract_number": sh.contract.contract_number if sh.contract else None,
+        "supplier_name": sh.po.supplier.name if (sh.po and sh.po.supplier) else None,
+        "carrier": sh.carrier,
+        "tracking_number": sh.tracking_number,
+        "expected_delivery_date": sh.expected_date.isoformat() if sh.expected_date else None,
+        "actual_date": sh.actual_date.isoformat() if sh.actual_date else None,
+        "qty_ordered": str(qty_shipped),
+        "qty_received": str(qty_received),
+        "item_count": len(sh.items or []),
+        "shipment_items": [
+            {
+                "item_name": it.item_name,
+                "qty_shipped": str(it.qty_shipped),
+                "qty_received": str(it.qty_received),
+            }
+            for it in (sh.items or [])[:4]
+        ],
+    }
+
+
 async def get_entity_preview(
     db: AsyncSession,
     user: User,
@@ -353,5 +406,6 @@ async def get_entity_preview(
         "invoice": _preview_invoice,
         "rfq": _preview_rfq,
         "item": _preview_item,
+        "shipment": _preview_shipment,
     }
     return await handlers[entity_type](db, user, entity_id)

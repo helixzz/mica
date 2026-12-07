@@ -109,10 +109,10 @@ export function ResourcePreviewLink({
 
   const isPrimary = variant === 'primary'
   const resolvedOpenNewTab = openInNewTab ?? !isPrimary
-  const resolvedPreview = (preview ?? !isPrimary) && !isTouchOnlyDevice()
+  const resolvedPreview = (preview ?? true) && !isTouchOnlyDevice()
   const resolvedShowIcon = showIcon ?? (!isPrimary && resolvedOpenNewTab)
   const useMono = mono ?? type !== 'supplier'
-  const href = defaultEntityHref(type, id)
+  const href = initialData?.href || defaultEntityHref(type, id)
   const displayLabel = label || id.slice(0, 8)
 
   const loadPreview = (force = false) => {
@@ -238,7 +238,7 @@ export function ResourcePreviewLink({
             </Typography.Text>
             {data.status && (
               <span style={{ flexShrink: 0 }}>
-                <StatusTag status={data.status} />
+                <StatusTag status={data.status} domain={type === 'po' ? 'po' : undefined} />
               </span>
             )}
           </div>
@@ -392,6 +392,15 @@ export function ResourcePreviewLink({
             <RowField label={t('preview.category')} value={data.category_name} />
             <RowField label={t('preview.specification')} value={data.specification} />
             <RowField label={t('preview.uom')} value={data.uom} />
+            <RowField label={t('preview.carrier')} value={data.carrier} />
+            <RowField
+              label={t('preview.tracking_number')}
+              value={data.tracking_number ? <MonoId>{data.tracking_number}</MonoId> : null}
+            />
+            <RowField
+              label={t('preview.actual_date')}
+              value={data.actual_date ? fmtDateNode(data.actual_date) : null}
+            />
             {data.reference_price && (
               <RowField
                 label={t('preview.latest_price')}
@@ -400,19 +409,51 @@ export function ResourcePreviewLink({
             )}
           </Space>
 
+          {data.shipment_items && data.shipment_items.length > 0 && (
+            <div
+              style={{
+                background: 'var(--color-bg-subtle)',
+                borderRadius: 'var(--radius-md)',
+                padding: '6px 10px',
+                fontSize: 12,
+              }}
+            >
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                {t('preview.shipment_items')}
+              </Typography.Text>
+              <Space direction="vertical" size={2} style={{ width: '100%', marginTop: 4 }}>
+                {data.shipment_items.map((line, i) => (
+                  <div
+                    key={`${line.item_name}-${i}`}
+                    style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}
+                  >
+                    <Typography.Text ellipsis style={{ flex: 1 }}>
+                      {line.item_name}
+                    </Typography.Text>
+                    <span style={{ flexShrink: 0 }}>
+                      {fmtQtyNode(line.qty_received)} / {fmtQtyNode(line.qty_shipped)}
+                    </span>
+                  </div>
+                ))}
+              </Space>
+            </div>
+          )}
+
           <Divider style={{ margin: '4px 0' }} />
 
           <Space wrap size={8}>
-            <Button
-              size="small"
-              icon={<ExportOutlined />}
-              href={data.href || href}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              {t(`preview.open_${type}` as 'preview.open_contract')}
-            </Button>
-            {type === 'po' && data.contract_id && (
+            {type !== 'shipment' && (
+              <Button
+                size="small"
+                icon={<ExportOutlined />}
+                href={data.href || href}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {t(`preview.open_${type}` as 'preview.open_contract')}
+              </Button>
+            )}
+            {(type === 'po' || type === 'shipment') && data.contract_id && (
               <Button
                 size="small"
                 icon={<ExportOutlined />}
@@ -423,7 +464,7 @@ export function ResourcePreviewLink({
                 {t('preview.open_contract')}
               </Button>
             )}
-            {type === 'contract' && data.po_id && (
+            {(type === 'contract' || type === 'shipment') && data.po_id && (
               <Button
                 size="small"
                 icon={<ExportOutlined />}

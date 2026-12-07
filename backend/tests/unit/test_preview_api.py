@@ -19,6 +19,8 @@ from app.models import (
     ProcurementCategory,
     PurchaseOrder,
     PurchaseRequisition,
+    Shipment,
+    ShipmentItem,
     Supplier,
     User,
     new_uuid,
@@ -126,17 +128,41 @@ async def test_preview_returns_rich_summaries_and_enforces_scoping(seeded_db_ses
     )
     db.add(po)
     await db.flush()
+    po_item = POItem(
+        id=new_uuid(),
+        po_id=po.id,
+        line_no=1,
+        item_id=item.id,
+        item_name="400G 光模块",
+        qty=Decimal("50"),
+        uom="pcs",
+        unit_price=Decimal("4800"),
+        amount=Decimal("240000"),
+    )
+    db.add(po_item)
+    await db.flush()
+
+    shipment = Shipment(
+        id=new_uuid(),
+        shipment_number=f"SH-2026-{str(new_uuid())[:4]}",
+        po_id=po.id,
+        batch_no=1,
+        status="in_transit",
+        carrier="顺丰速运",
+        tracking_number="SF1234567890",
+    )
+    db.add(shipment)
+    await db.flush()
     db.add(
-        POItem(
+        ShipmentItem(
             id=new_uuid(),
-            po_id=po.id,
+            shipment_id=shipment.id,
+            po_item_id=po_item.id,
             line_no=1,
-            item_id=item.id,
             item_name="400G 光模块",
-            qty=Decimal("50"),
-            uom="pcs",
+            qty_shipped=Decimal("20"),
+            qty_received=Decimal("10"),
             unit_price=Decimal("4800"),
-            amount=Decimal("240000"),
         )
     )
     await db.flush()
@@ -206,6 +232,16 @@ async def test_preview_returns_rich_summaries_and_enforces_scoping(seeded_db_ses
     assert item_p["specification"] == "OSFP DR4"
     assert item_p["category_name"] == "网络硬件"
     assert Decimal(item_p["reference_price"]) == Decimal("4800")
+
+    sh_p = await get_entity_preview(db, admin, "shipment", shipment.id)
+    assert sh_p["code"] == shipment.shipment_number
+    assert sh_p["carrier"] == "顺丰速运"
+    assert sh_p["tracking_number"] == "SF1234567890"
+    assert len(sh_p["shipment_items"]) == 1
+
+    with pytest.raises(HTTPException) as exc_sh:
+        await get_entity_preview(db, req_user, "shipment", shipment.id)
+    assert exc_sh.value.status_code in (403, 404)
 
     # Requester cannot preview other users' PO/Contract/RFQ/Invoice.
     with pytest.raises(HTTPException) as exc_po:

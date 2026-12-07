@@ -6,6 +6,13 @@ export type PreviewEntityType =
   | 'invoice'
   | 'rfq'
   | 'item'
+  | 'shipment'
+
+export interface ShipmentPreviewLine {
+  item_name: string
+  qty_shipped: string
+  qty_received: string
+}
 
 export interface ResourcePreview {
   entity_type: PreviewEntityType
@@ -55,6 +62,10 @@ export interface ResourcePreview {
   uom?: string | null
   category_name?: string | null
   reference_price?: string | null
+  carrier?: string | null
+  tracking_number?: string | null
+  actual_date?: string | null
+  shipment_items?: ShipmentPreviewLine[] | null
 }
 
 const CACHE_TTL_MS = 60_000
@@ -94,6 +105,8 @@ export function defaultEntityHref(type: PreviewEntityType, id: string): string {
       return `/rfqs/${id}`
     case 'item':
       return `/items/${id}`
+    case 'shipment':
+      return '/shipments'
   }
 }
 

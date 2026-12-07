@@ -46,6 +46,9 @@ describe('ResourcePreviewLink', () => {
     fireEvent.mouseEnter(trigger)
     expect(await screen.findByText('Compute Cluster Expansion')).toBeInTheDocument()
     expect(screen.getByText('Acme Supplier')).toBeInTheDocument()
+    // PO confirmed (awaiting shipment) must render warning state, not green success.
+    const poStatusEl = screen.getByText('confirmed')
+    expect(poStatusEl.className).toContain('tag-state--warning')
     expect(getSpy).toHaveBeenCalledTimes(1)
     expect(getSpy).toHaveBeenCalledWith('/preview/po/po-1')
 
@@ -69,8 +72,20 @@ describe('ResourcePreviewLink', () => {
     expect(fallbackBtn).toHaveAttribute('href', '/purchase-requisitions/pr-9')
   })
 
-  it('renders primary list links as in-tab SPA links with zero hover fetch', () => {
-    const getSpy = vi.spyOn(client, 'get')
+  it('renders primary list links as in-tab SPA links while still supporting hover preview', async () => {
+    const getSpy = vi.spyOn(client, 'get').mockResolvedValueOnce({
+      data: {
+        entity_type: 'contract',
+        id: 'c-99',
+        code: 'ACME-2026-099',
+        title: 'Primary List Hover Contract',
+        status: 'active',
+        href: '/contracts/c-99',
+        currency: 'CNY',
+        total_amount: '88000',
+      },
+    } as never)
+
     renderWithProviders(
       <ResourcePreviewLink type="contract" variant="primary" id="c-99" label="ACME-2026-099" />,
     )
@@ -78,8 +93,10 @@ describe('ResourcePreviewLink', () => {
     const link = screen.getByRole('link', { name: /ACME-2026-099/ })
     expect(link).toHaveAttribute('href', '/contracts/c-99')
     expect(link).not.toHaveAttribute('target', '_blank')
+
     fireEvent.mouseEnter(link)
-    expect(getSpy).not.toHaveBeenCalled()
+    expect(await screen.findByText('Primary List Hover Contract')).toBeInTheDocument()
+    expect(getSpy).toHaveBeenCalledWith('/preview/contract/c-99')
   })
 
   it('uses initialData without issuing any API request', async () => {

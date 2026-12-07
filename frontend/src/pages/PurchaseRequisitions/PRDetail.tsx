@@ -22,6 +22,7 @@ import { useTranslation } from 'react-i18next'
 import { useNavigate, useParams } from 'react-router-dom'
 
 import { ResourcePreviewLink } from '@/components/ResourcePreview'
+import { StatusTag } from '@/components/ui/StatusTag'
 
 import {
   api,
@@ -605,9 +606,7 @@ export function PRDetailPage() {
                         {
                           title: t('field.status'),
                           dataIndex: 'status',
-                          render: (v: string) => (
-                            <span className={poStatusStateClass[v] ?? 'tag-state tag-state--neutral'}>{t(`status.${v}` as 'status.confirmed')}</span>
-                          ),
+                          render: (v: string) => <StatusTag status={v} domain="po" variant="dot" />,
                         },
                         {
                           title: t('field.supplier'),

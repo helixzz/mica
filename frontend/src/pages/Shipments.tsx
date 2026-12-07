@@ -118,7 +118,49 @@ export function ShipmentsPage() {
   }
 
   const columns: ColumnsType<Shipment> = [
-    { title: t('field.shipment_number'), dataIndex: 'shipment_number', width: 150, render: (v: string) => <MonoId>{v}</MonoId> },
+    {
+      title: t('field.shipment_number'),
+      dataIndex: 'shipment_number',
+      width: 160,
+      render: (v: string, r: Shipment) => {
+        const po = poList.find((p) => p.id === r.po_id)
+        const qtyShipped = (r.items || []).reduce((acc, it) => acc + Number(it.qty_shipped || 0), 0)
+        const qtyReceived = (r.items || []).reduce((acc, it) => acc + Number(it.qty_received || 0), 0)
+        return (
+          <ResourcePreviewLink
+            type="shipment"
+            variant="primary"
+            id={r.id}
+            label={v}
+            initialData={{
+              entity_type: 'shipment',
+              id: r.id,
+              code: r.shipment_number,
+              title: `${r.shipment_number} (#${r.batch_no})`,
+              status: r.status,
+              href: r.contract_id ? `/contracts/${r.contract_id}` : `/purchase-orders/${r.po_id}`,
+              po_id: r.po_id,
+              po_number: r.po_number || po?.po_number || null,
+              contract_id: r.contract_id,
+              contract_number: r.contract_number || null,
+              supplier_name: po?.supplier_name || null,
+              carrier: r.carrier,
+              tracking_number: r.tracking_number,
+              expected_delivery_date: r.expected_date,
+              actual_date: r.actual_date,
+              qty_ordered: String(qtyShipped),
+              qty_received: String(qtyReceived),
+              item_count: r.items?.length || 0,
+              shipment_items: (r.items || []).slice(0, 4).map((it) => ({
+                item_name: it.item_name,
+                qty_shipped: it.qty_shipped,
+                qty_received: it.qty_received,
+              })),
+            }}
+          />
+        )
+      },
+    },
     {
       title: t('feishu.payment.col_contract_or_po'),
       key: 'po_or_contract',

@@ -6,6 +6,7 @@ import { useNavigate } from 'react-router-dom'
 import { type PurchaseOrder } from '@/api'
 import { getToken } from '@/api/client'
 import { MonoId } from '@/components/ui/Mono'
+import { StatusTag } from '@/components/ui/StatusTag'
 
 interface POHeaderProps {
   po: PurchaseOrder
@@ -16,20 +17,6 @@ interface POHeaderProps {
   onDelete?: () => void
   canAddSupplementary?: boolean
   onAddSupplementary?: () => void
-}
-
-function statusTag(s: string): string {
-  return s
-}
-
-const poStatusStateClass: Record<string, string> = {
-  draft: 'tag-state tag-state--neutral',
-  confirmed: 'tag-state tag-state--success',
-  shipped: 'tag-state tag-state--info',
-  partially_received: 'tag-state tag-state--progress',
-  fully_received: 'tag-state tag-state--success',
-  closed: 'tag-state tag-state--neutral',
-  cancelled: 'tag-state tag-state--error',
 }
 
 export function POHeader({
@@ -51,9 +38,7 @@ export function POHeader({
         <Typography.Title level={3} style={{ margin: 0 }}>
           <MonoId>{po.po_number}</MonoId>
         </Typography.Title>
-        <span className={poStatusStateClass[po.status] ?? 'tag-state tag-state--neutral'}>
-          {t(`status.${statusTag(po.status)}` as 'status.confirmed')}
-        </span>
+        <StatusTag status={po.status} domain="po" />
         {po.company_name && (
           <Typography.Text type="secondary">
             {t('po.company_label', { name: po.company_name })}

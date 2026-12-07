@@ -6,6 +6,7 @@ import { useNavigate } from 'react-router-dom';
 import dayjs from 'dayjs';
 import { PanelProps } from '../PanelRegistry';
 import { ResourcePreviewLink } from '@/components/ResourcePreview';
+import { StatusTag } from '@/components/ui/StatusTag';
 
 const { Text } = Typography;
 const { useBreakpoint } = Grid;
@@ -172,7 +173,13 @@ export default function DeliveryCalendarPanel({ maxItems = 20, width, height }: 
       render: (_: any, record: AggregatedDelivery) => {
         // Show PO status if PO exists, else PR status
         const status = record.po ? record.po.status : record.pr.status;
-        return <Tag color={getStatusColor(status)}>{t(`status.${status}`, status)}</Tag>;
+        return (
+          <StatusTag
+            status={status}
+            domain={record.po ? 'po' : undefined}
+            variant="dot"
+          />
+        );
       }
     },
     {

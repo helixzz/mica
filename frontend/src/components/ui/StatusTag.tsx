@@ -60,13 +60,25 @@ const STATUS_TO_STATE: Record<string, SemanticState> = {
   failed: 'error',
 }
 
-export function resolveBusinessStatusState(status: string): SemanticState {
+export type StatusDomain = 'po' | 'payment'
+
+export function resolveBusinessStatusState(
+  status: string,
+  domain?: StatusDomain,
+): SemanticState {
+  // PO "confirmed" means "Awaiting Shipment" (待发货) — needs follow-up action,
+  // not completed — whereas payment "confirmed" means payment settled (success).
+  if (domain === 'po' && status === 'confirmed') {
+    return 'warning'
+  }
   return STATUS_TO_STATE[status] ?? 'neutral'
 }
 
 export interface StatusTagProps {
   /** Business status value (auto-mapped to one of the 6 semantic states). */
   status?: string
+  /** Optional business domain to disambiguate shared status names (e.g. PO confirmed = awaiting shipment). */
+  domain?: StatusDomain
   /** Explicit semantic state override. */
   state?: SemanticState
   /** Render as pill tag (`.tag-state--*`) or quiet dot badge (`.status-badge--*`) for dense tables. */
@@ -75,9 +87,15 @@ export interface StatusTagProps {
   children?: ReactNode
 }
 
-export function StatusTag({ status, state, variant = 'tag', children }: StatusTagProps) {
+export function StatusTag({
+  status,
+  domain,
+  state,
+  variant = 'tag',
+  children,
+}: StatusTagProps) {
   const { t } = useTranslation()
-  const resolvedState = state ?? (status ? resolveBusinessStatusState(status) : 'neutral')
+  const resolvedState = state ?? (status ? resolveBusinessStatusState(status, domain) : 'neutral')
   const label = children ?? (status ? t(`status.${status}` as 'status.active', status) : '—')
 
   if (variant === 'dot') {
