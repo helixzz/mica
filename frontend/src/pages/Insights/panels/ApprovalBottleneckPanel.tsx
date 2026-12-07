@@ -41,7 +41,8 @@ export default function ApprovalBottleneckPanel({ refreshKey = 0 }: PanelProps) 
     return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} />
   }
 
-  const maxStageHours = Math.max(...data.stages.map((s) => s.avg_hours), 1)
+  const maxStageHours = Math.max(...(data.stages || []).map((s) => Number(s.avg_hours ?? 0)), 1)
+  const avgApproveHours = Number(data.avg_time_to_approve ?? 0)
 
   const columns: ColumnsType<ApprovalBottleneckData['top_pending_approvers'][number]> = [
     {
@@ -64,14 +65,15 @@ export default function ApprovalBottleneckPanel({ refreshKey = 0 }: PanelProps) 
       key: 'avg_age_hours',
       align: 'right',
       width: 84,
-      render: (hours: number) => (
-        <Text
-          type={hours > 48 ? 'danger' : undefined}
-          style={{ fontFamily: 'var(--font-mono)' }}
-        >
-          {hours.toFixed(1)}h
-        </Text>
-      ),
+      render: (hours: number | null | undefined) => {
+        if (hours == null || !Number.isFinite(Number(hours))) return <Text type="secondary">—</Text>
+        const n = Number(hours)
+        return (
+          <Text type={n > 48 ? 'danger' : undefined} style={{ fontFamily: 'var(--font-mono)' }}>
+            {n.toFixed(1)}h
+          </Text>
+        )
+      },
     },
   ]
 
@@ -92,9 +94,8 @@ export default function ApprovalBottleneckPanel({ refreshKey = 0 }: PanelProps) 
           },
           {
             label: t('insights.avg_hours'),
-            value: `${data.avg_time_to_approve.toFixed(1)}h`,
-            color:
-              data.avg_time_to_approve > 48 ? 'var(--color-state-error-600)' : undefined,
+            value: `${avgApproveHours.toFixed(1)}h`,
+            color: avgApproveHours > 48 ? 'var(--color-state-error-600)' : undefined,
           },
         ].map((kpi) => (
           <Col span={8} key={kpi.label}>
@@ -134,30 +135,33 @@ export default function ApprovalBottleneckPanel({ refreshKey = 0 }: PanelProps) 
             <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} />
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {data.stages.map((stage) => (
+              {data.stages.map((stage) => {
+                const hrs = Number(stage.avg_hours ?? 0)
+                return (
                 <div key={stage.stage_label}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
                     <Text style={{ fontSize: 12 }}>{stage.stage_label}</Text>
                     <Text
-                      type={stage.avg_hours > 48 ? 'danger' : 'secondary'}
+                      type={hrs > 48 ? 'danger' : 'secondary'}
                       style={{ fontSize: 12, fontFamily: 'var(--font-mono)' }}
                     >
-                      {stage.avg_hours.toFixed(1)}h
+                      {hrs.toFixed(1)}h
                     </Text>
                   </div>
                   <Progress
-                    percent={(stage.avg_hours / maxStageHours) * 100}
+                    percent={(hrs / maxStageHours) * 100}
                     showInfo={false}
                     size="small"
                     strokeColor={
-                      stage.avg_hours > 48
+                      hrs > 48
                         ? 'var(--color-state-error-500)'
                         : 'var(--color-primary-500)'
                     }
                     style={{ marginBottom: 0 }}
                   />
                 </div>
-              ))}
+                )
+              })}
             </div>
           )}
         </Col>

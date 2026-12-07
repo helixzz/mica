@@ -23,7 +23,11 @@ export default function CategoryRadarPanel({ refreshKey = 0 }: PanelProps) {
         setLoading(true)
         const result = await api.getInsightsCategoryTrends()
         if (!cancelled) {
-          setData([...result].sort((a, b) => Math.abs(b.change_pct) - Math.abs(a.change_pct)))
+          setData(
+            [...result].sort(
+              (a, b) => Math.abs(Number(b.change_pct ?? 0)) - Math.abs(Number(a.change_pct ?? 0)),
+            ),
+          )
         }
       } catch (error) {
         console.error('Failed to fetch category trends data:', error)
@@ -51,18 +55,22 @@ export default function CategoryRadarPanel({ refreshKey = 0 }: PanelProps) {
       key: 'change_pct',
       align: 'right',
       width: 96,
-      render: (pct: number) => {
-        if (pct > 0) {
+      render: (pct: number | null | undefined) => {
+        if (pct == null || !Number.isFinite(Number(pct))) {
+          return <Text type="secondary">—</Text>
+        }
+        const n = Number(pct)
+        if (n > 0) {
           return (
             <Text type="danger" style={{ fontFamily: 'var(--font-mono)' }}>
-              <ArrowUpOutlined /> {pct.toFixed(1)}%
+              <ArrowUpOutlined /> {n.toFixed(1)}%
             </Text>
           )
         }
-        if (pct < 0) {
+        if (n < 0) {
           return (
             <Text type="success" style={{ fontFamily: 'var(--font-mono)' }}>
-              <ArrowDownOutlined /> {Math.abs(pct).toFixed(1)}%
+              <ArrowDownOutlined /> {Math.abs(n).toFixed(1)}%
             </Text>
           )
         }

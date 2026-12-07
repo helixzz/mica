@@ -1,5 +1,5 @@
-import { Suspense, useCallback, useState, type ReactNode } from 'react'
-import { Button, Skeleton, Tooltip, Typography, theme } from 'antd'
+import { Component, Suspense, useCallback, useState, type ErrorInfo, type ReactNode } from 'react'
+import { Alert, Button, Skeleton, Tooltip, Typography, theme } from 'antd'
 import {
   CloseOutlined,
   ColumnWidthOutlined,
@@ -12,6 +12,38 @@ import { CSS } from '@dnd-kit/utilities'
 
 import { type PanelConfig } from '../../api'
 import { type PanelDefinition } from './PanelRegistry'
+
+class PanelErrorBoundary extends Component<
+  { children: ReactNode; resetKey: number; fallbackTitle: string },
+  { hasError: boolean; message: string }
+> {
+  state = { hasError: false, message: '' }
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error?.message || 'Render error' }
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error('Insights panel render error:', error, info)
+  }
+
+  componentDidUpdate(prevProps: { resetKey: number }) {
+    if (prevProps.resetKey !== this.props.resetKey && this.state.hasError) {
+      this.setState({ hasError: false, message: '' })
+    }
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div style={{ padding: 14 }}>
+          <Alert type="warning" showIcon message={this.props.fallbackTitle} description={this.state.message} />
+        </div>
+      )
+    }
+    return this.props.children
+  }
+}
 
 interface PanelWrapperProps {
   panelDef: PanelDefinition
@@ -167,20 +199,25 @@ export default function PanelWrapper({
             padding: panelDef.flushBody ? 0 : '12px 14px',
           }}
         >
-          <Suspense
-            fallback={
-              <div style={{ padding: 14 }}>
-                <Skeleton active paragraph={{ rows: 4 }} />
-              </div>
-            }
+          <PanelErrorBoundary
+            resetKey={effectiveRefreshKey}
+            fallbackTitle={t('error.load_failed')}
           >
-            <PanelComponent
-              width={config.w}
-              height={config.h}
-              refreshKey={effectiveRefreshKey}
-              onHeaderExtra={handleHeaderExtra}
-            />
-          </Suspense>
+            <Suspense
+              fallback={
+                <div style={{ padding: 14 }}>
+                  <Skeleton active paragraph={{ rows: 4 }} />
+                </div>
+              }
+            >
+              <PanelComponent
+                width={config.w}
+                height={config.h}
+                refreshKey={effectiveRefreshKey}
+                onHeaderExtra={handleHeaderExtra}
+              />
+            </Suspense>
+          </PanelErrorBoundary>
         </div>
       </section>
     </div>

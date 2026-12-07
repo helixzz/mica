@@ -22,7 +22,7 @@ export default function SupplierScorecardPanel({ refreshKey = 0 }: PanelProps) {
         setLoading(true)
         const result = await api.getInsightsSupplierScorecard()
         if (!cancelled) {
-          setData([...result].sort((a, b) => b.score - a.score))
+          setData([...result].sort((a, b) => Number(b.score ?? -1) - Number(a.score ?? -1)))
         }
       } catch (error) {
         console.error('Failed to fetch supplier scorecard data:', error)
@@ -57,41 +57,57 @@ export default function SupplierScorecardPanel({ refreshKey = 0 }: PanelProps) {
       key: 'score',
       width: 72,
       align: 'center',
-      render: (score: number) => (
-        <StatusTag state={score >= 80 ? 'success' : score >= 60 ? 'warning' : 'error'}>
-          {score}
-        </StatusTag>
-      ),
+      render: (score: number | null | undefined) => {
+        if (score == null || !Number.isFinite(Number(score))) {
+          return <span style={{ color: 'var(--color-text-tertiary)' }}>—</span>
+        }
+        const n = Number(score)
+        return (
+          <StatusTag state={n >= 80 ? 'success' : n >= 60 ? 'warning' : 'error'}>
+            {Math.round(n)}
+          </StatusTag>
+        )
+      },
     },
     {
       title: t('insights.on_time_rate'),
       dataIndex: 'on_time_rate',
       key: 'on_time_rate',
       width: 120,
-      render: (rate: number) => (
-        <Progress
-          percent={Math.round(rate)}
-          size="small"
-          status={rate >= 90 ? 'success' : rate >= 70 ? 'normal' : 'exception'}
-        />
-      ),
+      render: (rate: number | null | undefined) => {
+        if (rate == null || !Number.isFinite(Number(rate))) {
+          return <span style={{ color: 'var(--color-text-tertiary)' }}>—</span>
+        }
+        const n = Number(rate)
+        return (
+          <Progress
+            percent={Math.round(n)}
+            size="small"
+            status={n >= 90 ? 'success' : n >= 70 ? 'normal' : 'exception'}
+          />
+        )
+      },
     },
     {
       title: t('insights.avg_days'),
       dataIndex: 'avg_delivery_days',
       key: 'avg_delivery_days',
-      width: 72,
+      width: 76,
       align: 'right',
-      render: (days: number) => (
-        <span style={{ fontFamily: 'var(--font-mono)' }}>{days.toFixed(1)}d</span>
-      ),
+      render: (days: number | null | undefined) =>
+        days != null && Number.isFinite(Number(days)) ? (
+          <span style={{ fontFamily: 'var(--font-mono)' }}>{Number(days).toFixed(1)}d</span>
+        ) : (
+          <span style={{ color: 'var(--color-text-tertiary)' }}>—</span>
+        ),
     },
     {
       title: t('field.total_amount'),
       dataIndex: 'total_amount',
       key: 'total_amount',
       align: 'right',
-      render: (amount: number) => fmtAmountNode(amount),
+      render: (amount: number | null | undefined) =>
+        amount != null ? fmtAmountNode(amount) : '—',
     },
   ]
 

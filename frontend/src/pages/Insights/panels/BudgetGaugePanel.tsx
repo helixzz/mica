@@ -86,7 +86,7 @@ export default function BudgetGaugePanel({ refreshKey = 0, onHeaderExtra }: Pane
                   color: getProgressColor(item.execution_pct),
                 }}
               >
-                {item.execution_pct.toFixed(1)}%
+                {Number(item.execution_pct ?? 0).toFixed(1)}%
               </Text>
             </Space>
           </div>
