@@ -24,6 +24,17 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.80.1',
+    date: '2026-12-07',
+    items: [
+      {
+        kind: 'fix',
+        zh: '紧急修复：彻底禁止对电子发票、回单、带数字签章/内嵌 XML 及小于 1 MB 的 PDF 进行压缩重编码，根治数电发票导出中文乱码、字距错位与签章破坏问题；同时优化单行 PO 发票自动带入数量并完成三单匹配。',
+        en: 'Critical fix: disabled PDF re-encoding for invoices, receipts, digitally signed/embedded-XML/CJK-CID PDFs, and PDFs under 1 MiB to prevent garbled Chinese fonts and broken layouts; added automatic PO line 3-way matching for single-line POs.',
+      },
+    ],
+  },
+  {
     version: '1.80.0',
     date: '2026-12-07',
     items: [

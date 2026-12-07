@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.80.1] — 2026-12-07
+
+### 紧急修复（禁止压缩电子发票与签章/小体积 PDF，根治数电票乱码与版式错位）
+
+- **根治 PDF 上传压缩损坏数电发票**：`pdf_compress` 新增四重保护闸门——① `invoice` / `payment_receipt` / `receipt` 类文档 **100% 跳过压缩、原字节无损保存**；② 小于 `1 MiB` 的数字 PDF 跳过压缩；③ 含数字签章（`/ByteRange` + `/Sig`）、内嵌附件（`/EmbeddedFiles`）或非嵌入中文字体（`UniGB-UCS2` / `STSong-Light` 等）的 PDF 跳过压缩，彻底杜绝 Ghostscript 在 Linux 容器里重编码导致的中文字体乱码、数字重叠和签章破坏。
+- **单行 PO 发票自动三单匹配**：飞书提交自动入库发票时，若对应 PO 为单行商品明细且单价整除无误差，自动带入 PO 数量与 `po_item_id` 并完成三单匹配。
+
 ## [v1.80.0] — 2026-12-07
 
 ### 新增与修复（飞书审批上传发票自动识别入库 & 付款记录票据时点展示）
