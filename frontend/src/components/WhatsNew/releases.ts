@@ -24,6 +24,22 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.83.0',
+    date: '2026-12-08',
+    items: [
+      {
+        kind: 'improvement',
+        zh: '全站表单版式与暗色视觉层次大幅升级：PR 创建/编辑重构为 5 组清晰分区与紧凑账册明细表，全站 52 处冗长字段说明收入标题旁 `?` 悬浮提示，必填校验报错完整恢复，暗色输入框层次更清晰。',
+        en: 'Major form design overhaul: rebuilt PR create/edit into 5 crisp sections with a compact line-item ledger and sticky action bar, migrated 52 inline help walls into `?` tooltips, and refined dark-mode input wells.',
+      },
+      {
+        kind: 'fix',
+        zh: '彻底修复长期存在的「检测到 刚刚 的未保存草稿」误报：自动暂存现在仅在底栏安静显示“草稿已自动暂存 HH:mm”，仅当存在上次遗留的真实草稿时才以暖色横幅提示恢复。',
+        en: 'Fixed the false "unsaved draft from just now" banner: current-session saves now show quietly in the sticky footer while restore prompts appear only for real prior-session drafts.',
+      },
+    ],
+  },
+  {
     version: '1.82.1',
     date: '2026-12-07',
     items: [
