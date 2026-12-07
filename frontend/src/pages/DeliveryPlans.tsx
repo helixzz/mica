@@ -1,5 +1,5 @@
 import { DeleteOutlined, DownloadOutlined, EditOutlined, PlusOutlined, SplitCellsOutlined } from '@ant-design/icons'
-import { Button, Card, Col, DatePicker, Input, Popconfirm, Progress, Row, Select, Space, Table, Tag, Tooltip, Typography, message, theme } from 'antd'
+import { Button, Card, Col, DatePicker, Input, Popconfirm, Progress, Row, Select, Space, Table, Tooltip, Typography, message, theme } from 'antd'
 import dayjs from 'dayjs'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -114,16 +114,6 @@ export function DeliveryPlansPage() {
       status: 'planned',
     })
     setModalOpen(true)
-  }
-
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'planned': return 'blue'
-      case 'in_transit': return 'orange'
-      case 'partial': return 'gold'
-      case 'complete': return 'green'
-      default: return 'default'
-    }
   }
 
   const getProgressColor = (status: string) => {

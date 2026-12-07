@@ -13,16 +13,7 @@ import { useTablePagination } from '@/hooks/useTablePagination'
 import { ShipmentActions } from '@/components/ShipmentActions'
 import { fmtAmount, fmtQtyNode } from '@/utils/format'
 import { MonoId } from '@/components/ui/Mono'
-
-const shipmentStatusStateClass: Record<string, string> = {
-  pending: 'tag-state tag-state--neutral',
-  in_transit: 'tag-state tag-state--progress',
-  arrived: 'tag-state tag-state--info',
-  accepted: 'tag-state tag-state--success',
-  partially_accepted: 'tag-state tag-state--warning',
-  rejected: 'tag-state tag-state--error',
-  cancelled: 'tag-state tag-state--neutral',
-}
+import { StatusTag } from '@/components/ui/StatusTag'
 
 export function ShipmentsPage() {
   const { t } = useTranslation()
@@ -152,7 +143,7 @@ export function ShipmentsPage() {
         )
       },
     },
-    { title: t('field.status'), dataIndex: 'status', width: 120, render: (s: string) => <span className={shipmentStatusStateClass[s] ?? 'tag-state tag-state--neutral'}>{t(`status.${s}` as 'status.pending')}</span> },
+    { title: t('field.status'), dataIndex: 'status', width: 120, render: (s: string) => <StatusTag status={s} variant="dot" /> },
     { title: t('field.carrier'), dataIndex: 'carrier', render: (v: string | null) => v || '-' },
     { title: t('field.tracking_number'), dataIndex: 'tracking_number', render: (v: string | null) => v ? <MonoId>{v}</MonoId> : '-' },
     { title: t('field.expected_date'), dataIndex: 'expected_date', render: (v: string | null) => v || '-' },

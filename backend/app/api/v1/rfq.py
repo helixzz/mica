@@ -102,6 +102,7 @@ class RFQQuoteOut(BaseModel):
 
 
 class RFQDetailOut(RFQOut):
+    pr_number: str | None = None
     items: list[RFQItemOut] = []
     suppliers: list[RFQSupplierOut] = []
     quotes: list[RFQQuoteOut] = []
@@ -137,7 +138,14 @@ async def get_rfq(
     if is_rfq_hidden(user):
         raise HTTPException(status_code=403, detail="insufficient_role")
     rfq = await svc.get_rfq(db, rfq_id)
-    return _to_detail(rfq)
+    pr_number: str | None = None
+    if rfq.pr_id:
+        from app.models import PurchaseRequisition
+
+        pr = await db.get(PurchaseRequisition, rfq.pr_id)
+        if pr is not None:
+            pr_number = pr.pr_number
+    return _to_detail(rfq, pr_number=pr_number)
 
 
 @router.post("/rfqs", response_model=RFQOut, status_code=201)
@@ -412,13 +420,14 @@ async def delete_rfq(
     await svc.delete_rfq(db, rfq_id)
 
 
-def _to_detail(rfq) -> dict:
+def _to_detail(rfq, *, pr_number: str | None = None) -> dict:
     return {
         "id": rfq.id,
         "rfq_number": rfq.rfq_number,
         "title": rfq.title,
         "status": rfq.status,
         "pr_id": rfq.pr_id,
+        "pr_number": pr_number,
         "deadline": rfq.deadline,
         "notes": rfq.notes,
         "created_by_id": rfq.created_by_id,

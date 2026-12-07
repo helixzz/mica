@@ -13,16 +13,6 @@ import { ActivityTimeline } from '@/components/ActivityTimeline'
 import { ResourcePreviewLink } from '@/components/ResourcePreview'
 import { StatusTag } from '@/components/ui/StatusTag'
 
-const statusStateClass: Record<string, string> = {
-  draft: 'tag-state tag-state--neutral',
-  sent: 'tag-state tag-state--progress',
-  quoting: 'tag-state tag-state--info',
-  evaluation: 'tag-state tag-state--warning',
-  awarded: 'tag-state tag-state--success',
-  closed: 'tag-state tag-state--neutral',
-  cancelled: 'tag-state tag-state--error',
-}
-
 export default function RFQDetailPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
@@ -173,9 +163,7 @@ export default function RFQDetailPage() {
               <Descriptions.Item label={t('field.title')}>{rfq.title}</Descriptions.Item>
               <Descriptions.Item label={t('field.deadline')}>{rfq.deadline || '-'}</Descriptions.Item>
               <Descriptions.Item label={t('field.status')}>
-                <span className={statusStateClass[rfq.status] ?? 'tag-state tag-state--neutral'}>
-                  {String(t(`status.${rfq.status}` as 'status.draft', rfq.status))}
-                </span>
+                <StatusTag status={rfq.status} />
               </Descriptions.Item>
               <Descriptions.Item label={t('field.created_at')}>{rfq.created_at?.slice(0, 10)}</Descriptions.Item>
               {rfq.notes && <Descriptions.Item label={t('field.notes')} span={2}>{rfq.notes}</Descriptions.Item>}

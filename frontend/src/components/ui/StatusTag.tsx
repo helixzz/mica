@@ -34,6 +34,7 @@ const STATUS_TO_STATE: Record<string, SemanticState> = {
   partial: 'progress',
   // Warning / Attention
   due: 'warning',
+  evaluation: 'warning',
   returned: 'warning',
   waiting_paper: 'warning',
   paid_pending_invoice: 'warning',

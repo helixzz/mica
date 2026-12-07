@@ -268,6 +268,10 @@
   "status": {
     "processing": "Working…",
     "draft": "Draft",
+    "sent": "Sent",
+    "quoting": "Quoting",
+    "evaluation": "Evaluating",
+    "awarded": "Awarded",
     "submitted": "Pending Approval",
     "approved": "Approved",
     "rejected": "Rejected",
@@ -378,7 +382,8 @@
     "save_failed": "Save failed",
     "send_failed": "Send failed",
     "delete_failed": "Delete failed",
-    "upload_failed": "Upload failed"
+    "upload_failed": "Upload failed",
+    "load_failed": "Failed to load"
   },
   "language": {
     "switch": "Language",

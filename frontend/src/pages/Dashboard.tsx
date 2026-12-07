@@ -435,7 +435,7 @@ export function DashboardPage() {
                             <Text style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                               {item.biz_title || item.stage_name}
                             </Text>
-                            <span className="tag-state tag-state--warning">{item.stage_name}</span>
+                            <StatusTag state="warning">{item.stage_name}</StatusTag>
                             {item.submitter_name && <Text type="secondary" style={{ fontSize: 12 }}>{item.submitter_name}</Text>}
                           </Space>
                         </List.Item>
@@ -468,7 +468,7 @@ export function DashboardPage() {
                                   id={item.id}
                                   label={item.contract_number}
                                 />
-                                <span className="tag-state tag-state--error">{item.expiry_date}</span>
+                                <StatusTag state="error">{item.expiry_date}</StatusTag>
                               </Space>
                             </List.Item>
                           )}
@@ -492,7 +492,7 @@ export function DashboardPage() {
                                     {item.item_name}
                                   </Text>
                                 )}
-                                <span className="tag-state tag-state--error">{item.deviation_pct}%</span>
+                                <StatusTag state="error">{item.deviation_pct}%</StatusTag>
                                 <Text type="secondary" style={{ fontSize: 12 }}>
                                   {fmtAmountNode(item.observed_price, 'CNY')}
                                 </Text>
@@ -519,9 +519,9 @@ export function DashboardPage() {
                               actions={[<Link key="v" to="/invoices">{t('dashboard.view_all')}</Link>]}
                             >
                               <Space size="small">
-                                <span className={item.kind === 'mismatched' ? 'tag-state tag-state--error' : 'tag-state tag-state--warning'}>
+                                <StatusTag state={item.kind === 'mismatched' ? 'error' : 'warning'}>
                                   {item.count}
-                                </span>
+                                </StatusTag>
                                 <Text>{t(`status.${item.kind}` as 'status.pending_match')}</Text>
                               </Space>
                             </List.Item>
@@ -703,16 +703,14 @@ export function DashboardPage() {
                 const diffTime = dueDate.getTime() - today.getTime()
                 const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24))
 
-                let stateClass = 'tag-state tag-state--neutral'
-                if (diffDays <= 0) stateClass = 'tag-state tag-state--error'
-                else if (diffDays <= 7) stateClass = 'tag-state tag-state--warning'
+                const dueState = diffDays <= 0 ? 'error' : diffDays <= 7 ? 'warning' : 'neutral'
 
                 return (
                   <List.Item style={{ paddingBlock: 6 }}>
                     <Space size="small" style={{ width: '100%', justifyContent: 'space-between', flexWrap: 'wrap' }}>
                       <Space size="small" wrap>
                         <Text strong>{fmtAmountNode(item.amount, item.currency || 'CNY')}</Text>
-                        <span className={stateClass}>{fmtDateNode(item.due_date)}</span>
+                        <StatusTag state={dueState}>{fmtDateNode(item.due_date)}</StatusTag>
                         {item.po_number && (
                           <Space size={4}>
                             <Text type="secondary" style={{ fontSize: 12 }}>{t('dashboard.payment_po_label')}</Text>
@@ -823,25 +821,18 @@ export function DashboardPage() {
                   size="small"
                   dataSource={agingApprovals}
                   renderItem={(item) => {
-                    const slaStateClass = item.is_overdue
-                      ? 'tag-state tag-state--error'
+                    const slaState = item.is_overdue
+                      ? 'error'
                       : item.is_approaching
-                        ? 'tag-state tag-state--warning'
-                        : 'tag-state tag-state--success'
+                        ? 'warning'
+                        : 'success'
                     const slaLabel = item.is_overdue
                       ? t('dashboard.overdue')
                       : item.is_approaching
                         ? t('dashboard.approaching_sla')
                         : t('dashboard.within_sla')
                     return (
-                      <List.Item
-                        style={{ paddingBlock: 6 }}
-                        actions={[
-                          <Link key="view" to={`/purchase-requisitions/${item.pr_id}`}>
-                            {t('dashboard.view_all')}
-                          </Link>,
-                        ]}
-                      >
+                      <List.Item style={{ paddingBlock: 6 }}>
                         <Space size="small" wrap style={{ flex: 1, minWidth: 0 }}>
                           <ResourcePreviewLink
                             type="pr"
@@ -854,7 +845,7 @@ export function DashboardPage() {
                           <Text type="secondary" style={{ fontSize: 12 }}>
                             {t('dashboard.hours_waiting', { hours: item.hours_since_submission })}
                           </Text>
-                          <span className={slaStateClass}>{slaLabel}</span>
+                          <StatusTag state={slaState}>{slaLabel}</StatusTag>
                         </Space>
                       </List.Item>
                     )

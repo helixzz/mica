@@ -1,4 +1,4 @@
-import { Button, Card, Descriptions, Space, Spin, Statistic, Tag, Typography } from 'antd'
+import { Button, Card, Descriptions, Space, Spin, Statistic, Typography } from 'antd'
 import { ArrowDownOutlined, ArrowUpOutlined, MinusOutlined } from '@ant-design/icons'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'

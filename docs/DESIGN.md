@@ -973,6 +973,8 @@ Dashboard 的核心组件，体现 VI 升级最直观的位置。
 }
 ```
 
+→ 选中态用浅褐底 + 左侧 3px 主品牌色边条，是 Otter Brown 唯一允许的"装饰性"使用。
+
 ### 7.13 ResourcePreviewLink（链接与悬浮预览规范）
 
 全站业务单号与实体引用统一使用 `<ResourcePreviewLink />`，按语义分为两类：
@@ -980,8 +982,6 @@ Dashboard 的核心组件，体现 VI 升级最直观的位置。
 - **`variant="primary"`（主列表主键列）**：如 PR/PO/合同/询价/发票/物料列表第 1 列。使用 React Router `<Link>` 当前页 SPA 导航，常态**无虚线、无外链图标、默认不弹悬浮卡**（避免标签页爆炸与视觉噪音），仅在 `:hover` / `:focus-visible` 展示 1px 细下划线。
 - **`variant="reference"`（跨实体引用列）**：如 PO 表里的 PR 号与供应商、付款表里的合同/PO、抽屉/弹窗里的关联单据。默认 `target="_blank"` 新标签页打开以保留原页筛选与勾选态；常态无虚线，外链图标默认 `opacity: 0` 仅在 `:hover` / `:focus-visible` 时柔和淡入。
 - **预览卡片规则**：固定宽度 `320px`（loading 骨架 `minHeight: 168px` 防跳变）、`borderRadius: var(--radius-md)`、状态统一 `<StatusTag />`、金额/数量/日期强制 Mono；触发方式为 `trigger={['hover', 'focus']}`（触屏 `(hover: none)` 自动降级直跳）；卡片底部操作按钮禁用 `type="primary"`；Drawer/Modal 内嵌调用必须传 `placement="bottomLeft"`；数据优先使用 `initialData`，按需拉取走 60s TTL 内存缓存与 15s 失败冷却。
-
-→ 选中态用浅褐底 + 左侧 3px 主品牌色边条，是 Otter Brown 唯一允许的"装饰性"使用。
 
 ---
 

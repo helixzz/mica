@@ -777,10 +777,10 @@ export function ContractDetailPage() {
           <Space direction="vertical" size="middle" style={{ width: '100%' }}>
             <Descriptions bordered size="small" column={1}>
               <Descriptions.Item label={t('contract.version_col')}>
-                <Tag color="blue">v{versionDrawer.version.version_number}</Tag>
+                <StatusTag state="info">v{versionDrawer.version.version_number}</StatusTag>
               </Descriptions.Item>
               <Descriptions.Item label={t('contract.change_type_col')}>
-                <Tag>{versionDrawer.version.change_type}</Tag>
+                <StatusTag state="neutral">{versionDrawer.version.change_type}</StatusTag>
               </Descriptions.Item>
               <Descriptions.Item label={t('contract.change_summary')}>
                 {versionDrawer.version.change_summary || '-'}

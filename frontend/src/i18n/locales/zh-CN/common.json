@@ -268,6 +268,10 @@
   "status": {
     "processing": "处理中…",
     "draft": "草稿",
+    "sent": "已发送",
+    "quoting": "报价中",
+    "evaluation": "比价评标中",
+    "awarded": "已定标",
     "submitted": "待审批",
     "approved": "已批准",
     "rejected": "已拒绝",
@@ -378,7 +382,8 @@
     "save_failed": "保存失败",
     "send_failed": "发送失败",
     "delete_failed": "删除失败",
-    "upload_failed": "上传失败"
+    "upload_failed": "上传失败",
+    "load_failed": "加载失败"
   },
   "language": {
     "switch": "切换语言",
