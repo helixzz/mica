@@ -24,6 +24,22 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.80.0',
+    date: '2026-12-07',
+    items: [
+      {
+        kind: 'new',
+        zh: '发起飞书付款审批时现场上传的新发票文件，现已自动识别税额与 20 位发票号并同步入库到 Mica「发票」台账，同时自动关联到对应付款记录。',
+        en: 'New invoice files uploaded during Feishu payment submission are now automatically extracted, added to Mica Invoices with tax breakdown, and linked back to the payment record.',
+      },
+      {
+        kind: 'fix',
+        zh: '修复「付款记录」列表「票据时点」列未展示已核销/待补票状态的问题，现在可直接悬停预览已关联发票或一键补传发票。',
+        en: 'Fixed missing invoice timing status on the Payments list so settled invoices (with hover preview) and pending invoice countdowns display properly.',
+      },
+    ],
+  },
+  {
     version: '1.79.1',
     date: '2026-12-07',
     items: [
