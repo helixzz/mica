@@ -84,9 +84,11 @@ async def upload_document(
 
     content_hash, file_size, content = await _stream_read_and_hash(db, file)
 
-    # Scans lose nothing at a lower resolution. Compress before hashing so the
-    # stored hash (and therefore dedupe) describes the bytes we actually keep.
-    compressed = await pdf_compress.compress_pdf_if_worthwhile(db, content, content_type)
+    # Only compress large scanned PDFs (never invoices, signed PDFs, or small digital PDFs).
+    # Compress before hashing so the stored hash (and dedupe) describes the bytes we keep.
+    compressed = await pdf_compress.compress_pdf_if_worthwhile(
+        db, content, content_type, doc_category=doc_category
+    )
     if compressed is not content:
         content = compressed
         content_hash = hashlib.sha256(content).hexdigest()

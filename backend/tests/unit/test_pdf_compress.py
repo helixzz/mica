@@ -42,3 +42,68 @@ async def test_failure_keeps_the_original_bytes(seeded_db_session, payload):
 
     assert isinstance(result, bytes)
     assert result.startswith(b"%PDF")
+
+
+async def test_invoice_category_is_never_compressed(seeded_db_session, monkeypatch):
+    """Invoices carry tax signatures & CJK fonts and must ALWAYS stay bit-for-bit intact."""
+    called = False
+
+    async def _boom(*_args, **_kwargs):
+        nonlocal called
+        called = True
+        return b"%PDF-1.5 compressed"
+
+    monkeypatch.setattr(pdf_compress, "_run_ghostscript", _boom)
+    big_invoice_pdf = TINY_PDF + (b"0" * (2 * 1024 * 1024))
+
+    result = await pdf_compress.compress_pdf_if_worthwhile(
+        seeded_db_session, big_invoice_pdf, "application/pdf", doc_category="invoice"
+    )
+    assert result is big_invoice_pdf
+    assert called is False
+
+
+async def test_small_pdf_below_min_size_is_never_compressed(seeded_db_session, monkeypatch):
+    called = False
+
+    async def _boom(*_args, **_kwargs):
+        nonlocal called
+        called = True
+        return b"%PDF-1.5 smaller"
+
+    monkeypatch.setattr(pdf_compress, "_run_ghostscript", _boom)
+    small_pdf = TINY_PDF + (b"x" * 120_000)
+
+    result = await pdf_compress.compress_pdf_if_worthwhile(
+        seeded_db_session, small_pdf, "application/pdf", doc_category="contract"
+    )
+    assert result is small_pdf
+    assert called is False
+
+
+@pytest.mark.parametrize(
+    "marker",
+    [
+        b"/ByteRange [0 10 20 30] /Sig",
+        b"/EmbeddedFiles << >>",
+        b"/BaseFont /STSong-Light-UniGB-UCS2-H",
+    ],
+)
+async def test_signed_embedded_or_cjk_cid_pdfs_are_never_compressed(
+    seeded_db_session, monkeypatch, marker
+):
+    called = False
+
+    async def _boom(*_args, **_kwargs):
+        nonlocal called
+        called = True
+        return b"%PDF-1.5 smaller"
+
+    monkeypatch.setattr(pdf_compress, "_run_ghostscript", _boom)
+    big_pdf = TINY_PDF + marker + (b"0" * (2 * 1024 * 1024))
+
+    result = await pdf_compress.compress_pdf_if_worthwhile(
+        seeded_db_session, big_pdf, "application/pdf", doc_category="contract"
+    )
+    assert result is big_pdf
+    assert called is False

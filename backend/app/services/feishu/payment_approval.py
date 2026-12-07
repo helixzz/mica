@@ -821,6 +821,7 @@ async def _auto_ingest_invoice_documents(
     fallback_amount: Decimal,
     project_name: str,
     doc_ids: list[UUID],
+    po_id: UUID | None = None,
     notes_hint: str | None = None,
 ) -> Invoice | None:
     """Auto-extract uploaded invoice PDF/image into a formal Mica Invoice record (idempotent)."""
@@ -930,6 +931,24 @@ async def _auto_ingest_invoice_documents(
         line_tax = Decimal("0")
 
     clean_item_name = (project_name or first_doc.original_filename or inv_number)[:250]
+    line_qty = Decimal("1")
+    matched_po_item_id: UUID | None = None
+
+    # When the linked PO has a single line item, auto-link po_item_id and carry its
+    # quantity if the unit price divides cleanly (<= 0.01 rounding delta) so 3-way
+    # matching succeeds automatically.
+    if po_id is not None:
+        po_items = (await db.execute(select(POItem).where(POItem.po_id == po_id))).scalars().all()
+        if len(po_items) == 1:
+            single = po_items[0]
+            matched_po_item_id = single.id
+            clean_item_name = (single.item_name or clean_item_name)[:250]
+            if single.qty > 0:
+                per_unit = (line_unit_price / single.qty).quantize(Decimal("0.0001"))
+                if abs((per_unit * single.qty) - line_unit_price) <= Decimal("0.01"):
+                    line_qty = single.qty
+                    line_unit_price = per_unit
+
     invoice, _validations = await flow_svc.create_invoice(
         db,
         actor,
@@ -939,8 +958,9 @@ async def _auto_ingest_invoice_documents(
         lines_in=[
             {
                 "line_type": "product",
+                "po_item_id": matched_po_item_id,
                 "item_name": clean_item_name,
-                "qty": Decimal("1"),
+                "qty": line_qty,
                 "unit_price": line_unit_price,
                 "tax_amount": line_tax,
             }
@@ -1411,6 +1431,7 @@ async def submit_payment_approval(
                         fallback_amount=row["amount"],
                         project_name=row["project_name"],
                         doc_ids=row["invoice_document_ids"],
+                        po_id=row["po"].id,
                         notes_hint=f"Auto-ingested from Feishu payment approval {instance_code}",
                     )
                     if inv is not None:

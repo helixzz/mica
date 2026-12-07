@@ -41,6 +41,34 @@ _WORTH_KEEPING = 0.95
 _TIMEOUT_SECONDS = 120
 _MIN_DPI = 96
 _MIN_QUALITY = 40
+# Never re-encode small digital PDFs (e-invoices, bank receipts, text-born contracts).
+# Real multi-page scanned PDFs that benefit from downsampling are >= 1 MiB.
+_DEFAULT_MIN_SIZE_BYTES = 1 * 1024 * 1024
+# Categories whose PDFs carry tax/legal authority (digital signatures, embedded XML,
+# exact CJK font tables) and must ALWAYS be stored bit-for-bit untouched.
+_NEVER_COMPRESS_CATEGORIES: frozenset[str] = frozenset(
+    {"invoice", "payment_receipt", "receipt", "tax_invoice"}
+)
+# Markers indicating a PDF has a digital signature, embedded attachments (e.g. Chinese
+# e-invoice XML), or non-embedded CJK CID fonts that Ghostscript corrupts on Linux hosts.
+_PRESERVE_MARKERS: tuple[bytes, ...] = (
+    b"/EmbeddedFiles",
+    b"UniGB-UCS2",
+    b"UniCNS-UCS2",
+    b"STSong-Light",
+    b"STHeiti",
+    b"STKaiti",
+)
+
+
+def _must_preserve_original(content: bytes) -> str | None:
+    """Return a reason string if re-encoding this PDF with Ghostscript would risk corruption."""
+    if b"/ByteRange" in content and b"/Sig" in content:
+        return "digital_signature"
+    for marker in _PRESERVE_MARKERS:
+        if marker in content:
+            return f"marker:{marker.decode('ascii', errors='ignore')}"
+    return None
 
 
 def _refinement_ladder(dpi: int, quality: int) -> list[tuple[int, int]]:
@@ -57,18 +85,37 @@ def _refinement_ladder(dpi: int, quality: int) -> list[tuple[int, int]]:
     ]
 
 
-async def compress_pdf_if_worthwhile(db: AsyncSession, content: bytes, content_type: str) -> bytes:
+async def compress_pdf_if_worthwhile(
+    db: AsyncSession,
+    content: bytes,
+    content_type: str,
+    *,
+    doc_category: str | None = None,
+) -> bytes:
     """Return the bytes to store: compressed when it helps, unchanged otherwise.
 
-    One pass at the configured resolution/quality/colour space. When a target
-    size is configured and the first pass misses it, a short ladder of harder
-    settings is tried — the same idea as the "expected output size" mode in
-    online tools, within a bounded number of runs.
+    Safety gates (never broken):
+    - Invoices and payment receipts are ALWAYS stored bit-for-bit untouched.
+    - PDFs smaller than ``min_size_bytes`` (default 1 MiB) are skipped.
+    - Digitally signed PDFs, PDFs with embedded XML/files, and PDFs referencing
+      non-embedded CJK CID fonts are ALWAYS preserved untouched.
     """
     if content_type != PDF_MIME or not content.startswith(b"%PDF"):
         return content
+    if doc_category and doc_category.lower() in _NEVER_COMPRESS_CATEGORIES:
+        logger.debug("pdf compression skipped for protected category=%s", doc_category)
+        return content
+    preserve_reason = _must_preserve_original(content)
+    if preserve_reason is not None:
+        logger.info("pdf compression skipped (%s) to preserve fidelity", preserve_reason)
+        return content
     try:
         if not await system_params.get_bool_or(db, "pdf_compress.enabled", True):
+            return content
+        min_size_bytes = await system_params.get_int_or(
+            db, "pdf_compress.min_size_bytes", _DEFAULT_MIN_SIZE_BYTES
+        )
+        if len(content) < min_size_bytes:
             return content
         if shutil.which("gs") is None:
             logger.debug("ghostscript not installed; storing PDF as-is")
