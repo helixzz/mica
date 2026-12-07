@@ -1,24 +1,23 @@
-"""Shrink scanned PDFs on upload.
+"""Shrink image-only scanned PDFs on upload.
 
-Contracts arrive as scans: a handful of pages, one big image per page, tens of
-megabytes. Ghostscript re-encodes those page images at a lower resolution and
-JPEG quality, which is where the win is — the page stays legible while the file
-drops by an order of magnitude.
+Contracts often arrive as raw scanner output: a handful of pages, one huge
+300/600 DPI raster image per page, no text layer, tens of megabytes.
+Ghostscript re-encodes those page images at a lower resolution and JPEG
+quality so the scan stays legible while dropping by an order of magnitude.
 
-Two safety rules:
+Safety rules (content-based, category-agnostic):
 
-* Only PDFs are touched, and only when the tool exists on the host. A missing
-  ghostscript degrades to storing the original, never to failing the upload.
-* The result is kept only if it is meaningfully smaller. Plenty of PDFs are
-  already optimised, and re-encoding those would just add artifacts.
-
-The trade-off is tunable from ``system_parameters`` (``pdf_compress.*``) so it can
-be adjusted against real documents without shipping a release.
-
-Measured on a synthetic 3-page, 300 dpi scan (7.8 MB): 200 dpi / q75 → 1.0 MB
-(7.7x), 150 dpi / q68 → 0.75 MB (10.4x). Getting that second number right depends
-on overriding the ``/ebook`` preset's 1.5x downsample threshold, otherwise a
-300 dpi scan quietly survives a 200 dpi request.
+* **Only image-only scanned PDFs are touched.** Any digital / text-born PDF
+  (e-invoices, exported contracts, quotes, receipts — anything carrying real
+  text characters) is ALWAYS stored bit-for-bit untouched so fonts, CJK
+  encoding, layout, and searchability can never be damaged.
+* **Signed PDFs and PDFs with embedded files** (e.g. digital signatures
+  ``/ByteRange`` + ``/Sig`` or Chinese e-invoice embedded XML) are ALWAYS
+  stored untouched so cryptographic validity is preserved.
+* **Small PDFs (< 1 MiB by default)** are skipped — only genuinely heavy
+  scanned PDFs are worth re-encoding.
+* Missing ``gs`` or any failure degrades to storing the original bytes,
+  and compressed output is kept only if it saves at least 5%.
 """
 
 from __future__ import annotations
@@ -29,6 +28,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
+import pymupdf
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services.system_params import system_params
@@ -41,44 +41,55 @@ _WORTH_KEEPING = 0.95
 _TIMEOUT_SECONDS = 120
 _MIN_DPI = 96
 _MIN_QUALITY = 40
-# Never re-encode small digital PDFs (e-invoices, bank receipts, text-born contracts).
 # Real multi-page scanned PDFs that benefit from downsampling are >= 1 MiB.
 _DEFAULT_MIN_SIZE_BYTES = 1 * 1024 * 1024
-# Categories whose PDFs carry tax/legal authority (digital signatures, embedded XML,
-# exact CJK font tables) and must ALWAYS be stored bit-for-bit untouched.
-_NEVER_COMPRESS_CATEGORIES: frozenset[str] = frozenset(
-    {"invoice", "payment_receipt", "receipt", "tax_invoice"}
-)
-# Markers indicating a PDF has a digital signature, embedded attachments (e.g. Chinese
-# e-invoice XML), or non-embedded CJK CID fonts that Ghostscript corrupts on Linux hosts.
-_PRESERVE_MARKERS: tuple[bytes, ...] = (
-    b"/EmbeddedFiles",
-    b"UniGB-UCS2",
-    b"UniCNS-UCS2",
-    b"STSong-Light",
-    b"STHeiti",
-    b"STKaiti",
-)
+# A PDF with more than this many non-whitespace text characters across its
+# pages is treated as a text-bearing digital PDF, not a raw image scan.
+_MAX_SCAN_TEXT_CHARS = 20
 
 
-def _must_preserve_original(content: bytes) -> str | None:
-    """Return a reason string if re-encoding this PDF with Ghostscript would risk corruption."""
+def _classify_pdf_for_compression(content: bytes) -> tuple[bool, str]:
+    """Return ``(should_compress, reason)`` based strictly on PDF content.
+
+    Only pure image-based scans without digital signatures or embedded files
+    return ``True``. Every text-born PDF (e-invoices, Word/Excel exports,
+    digital contracts, receipts) returns ``False``.
+    """
     if b"/ByteRange" in content and b"/Sig" in content:
-        return "digital_signature"
-    for marker in _PRESERVE_MARKERS:
-        if marker in content:
-            return f"marker:{marker.decode('ascii', errors='ignore')}"
-    return None
+        return False, "digital_signature"
+    if b"/EmbeddedFiles" in content:
+        return False, "embedded_files"
+
+    try:
+        doc = pymupdf.open(stream=content, filetype="pdf")
+    except Exception:
+        return False, "unreadable_pdf"
+
+    try:
+        if doc.page_count == 0:
+            return False, "empty_pdf"
+        if getattr(doc, "embfile_count", lambda: 0)() > 0:
+            return False, "embedded_files"
+
+        total_text_chars = 0
+        image_pages = 0
+        for page in doc:
+            text = "".join(page.get_text("text").split())
+            total_text_chars += len(text)
+            if total_text_chars > _MAX_SCAN_TEXT_CHARS:
+                return False, f"text_pdf:{total_text_chars}_chars"
+            if page.get_images():
+                image_pages += 1
+
+        if image_pages == 0:
+            return False, "no_images"
+        return True, f"scanned_images:{image_pages}_pages"
+    finally:
+        doc.close()
 
 
 def _refinement_ladder(dpi: int, quality: int) -> list[tuple[int, int]]:
-    """Fallbacks used only when a target size was requested and missed.
-
-    Resolution carries the win (200 -> 120 dpi measured 2.8x further on a 300 dpi
-    scan), so step that down and lower the quality. Grayscale is deliberately not
-    part of the ladder: contracts carry red seals, and losing them is a visible
-    change nobody asked for.
-    """
+    """Fallbacks used only when a target size was requested and missed."""
     return [
         (max(_MIN_DPI, int(dpi * 0.8)), max(_MIN_QUALITY, quality - 10)),
         (max(_MIN_DPI, int(dpi * 0.6)), max(_MIN_QUALITY, quality - 20)),
@@ -92,22 +103,9 @@ async def compress_pdf_if_worthwhile(
     *,
     doc_category: str | None = None,
 ) -> bytes:
-    """Return the bytes to store: compressed when it helps, unchanged otherwise.
-
-    Safety gates (never broken):
-    - Invoices and payment receipts are ALWAYS stored bit-for-bit untouched.
-    - PDFs smaller than ``min_size_bytes`` (default 1 MiB) are skipped.
-    - Digitally signed PDFs, PDFs with embedded XML/files, and PDFs referencing
-      non-embedded CJK CID fonts are ALWAYS preserved untouched.
-    """
+    """Return the bytes to store: compressed for heavy image-only scans, unchanged otherwise."""
+    _ = doc_category  # Compression decision is strictly content-based, not category-based.
     if content_type != PDF_MIME or not content.startswith(b"%PDF"):
-        return content
-    if doc_category and doc_category.lower() in _NEVER_COMPRESS_CATEGORIES:
-        logger.debug("pdf compression skipped for protected category=%s", doc_category)
-        return content
-    preserve_reason = _must_preserve_original(content)
-    if preserve_reason is not None:
-        logger.info("pdf compression skipped (%s) to preserve fidelity", preserve_reason)
         return content
     try:
         if not await system_params.get_bool_or(db, "pdf_compress.enabled", True):
@@ -116,6 +114,10 @@ async def compress_pdf_if_worthwhile(
             db, "pdf_compress.min_size_bytes", _DEFAULT_MIN_SIZE_BYTES
         )
         if len(content) < min_size_bytes:
+            return content
+        should_compress, reason = _classify_pdf_for_compression(content)
+        if not should_compress:
+            logger.info("pdf compression skipped (%s) to preserve fidelity", reason)
             return content
         if shutil.which("gs") is None:
             logger.debug("ghostscript not installed; storing PDF as-is")
@@ -179,8 +181,6 @@ async def _run_ghostscript(
             "-dSAFER",
             "-sDEVICE=pdfwrite",
             "-dCompatibilityLevel=1.5",
-            # /ebook gives a sane baseline (image re-encoding on); the resolution
-            # and quality below are the parts we actually tune.
             "-dPDFSETTINGS=/ebook",
             "-dColorImageDownsampleThreshold=1.0",
             "-dGrayImageDownsampleThreshold=1.0",
@@ -188,8 +188,6 @@ async def _run_ghostscript(
             f"-dGrayImageResolution={dpi}",
             f"-dJPEGQ={quality}",
             *(
-                # Colour scans keep red seals legible, so this stays opt-in; when
-                # it is on, RGB -> gray removes two thirds of the image data.
                 ["-sColorConversionStrategy=Gray", "-dProcessColorModel=/DeviceGray"]
                 if grayscale
                 else []
