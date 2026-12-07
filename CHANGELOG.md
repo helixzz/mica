@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.82.1] — 2026-12-07
+
+### 修复（数据洞察空数值防御与面板级错误隔离）
+
+- 修复 `SupplierScorecardPanel` 等数据洞察面板在遇到尚未有交货记录的供应商（`avg_delivery_days` / `on_time_rate` / `score` 为 `null`）时触发 `Cannot read properties of null (reading 'toFixed')` 导致页面崩溃的问题，全量加固 `SupplierScorecardPanel`、`CategoryRadarPanel`、`ApprovalBottleneckPanel` 与 `BudgetGaugePanel`。
+- 在 `PanelWrapper` 新增面板级独立 `PanelErrorBoundary`，单个面板渲染异常仅在局部提示并支持刷新重试，永不拖垮整个数据洞察页。
+
 ## [v1.82.0] — 2026-12-07
 
 ### 重大升级（全站高体感效率与悬浮预览全覆盖：套餐 1–7 全部落地）

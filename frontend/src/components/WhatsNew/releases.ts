@@ -24,6 +24,17 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.82.1',
+    date: '2026-12-07',
+    items: [
+      {
+        kind: 'fix',
+        zh: '修复数据洞察页在供应商尚无交货天数记录时报错 500 的问题，并为所有洞察面板补齐空数值保护与独立错误边界隔离。',
+        en: 'Fixed an Insights page crash when suppliers have null delivery metrics, and added null-safe formatting plus per-panel error boundaries.',
+      },
+    ],
+  },
+  {
     version: '1.82.0',
     date: '2026-12-07',
     items: [
