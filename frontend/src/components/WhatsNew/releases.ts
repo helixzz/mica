@@ -24,6 +24,17 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.81.0',
+    date: '2026-12-07',
+    items: [
+      {
+        kind: 'new',
+        zh: '发票详情页新增「补传附件」「替换原件」与「删除多余附件」功能，支持一键把错传或受损的发票 PDF 替换为清晰原件，全程留痕审计。',
+        en: 'Added Add Attachment, Replace File, and Remove Attachment controls on the Invoice Detail page for one-click replacement of invoice PDFs with full audit logging.',
+      },
+    ],
+  },
+  {
     version: '1.80.2',
     date: '2026-12-07',
     items: [

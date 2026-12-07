@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.81.0] — 2026-12-07
+
+### 新增（发票详情页支持一键补传、替换原件与移除附件）
+
+- **发票附件管理 API**：新增 `POST /api/v1/invoices/{id}/attachments`（补传附件）、`PUT /api/v1/invoices/{id}/attachments/{document_id}`（原地原子替换附件，保留角色与排序并记录审计日志）、`DELETE /api/v1/invoices/{id}/attachments/{document_id}`（移除多余附件，自动阻止删除最后一份附件），开放给 `admin / procurement_mgr / it_buyer / finance_auditor`。
+- **发票详情页附件操作**：`InvoiceDetail` 附件卡片新增「补传附件」「替换原件」「删除（多于 1 份时）」按钮及角色权限门控，一键即可替换错传或受损原件。
+
 ## [v1.80.2] — 2026-12-07
 
 ### 改进（PDF 压缩改为基于内容实质判定：仅压缩纯图像扫描件，永不处理文本类 PDF）
