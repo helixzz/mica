@@ -24,6 +24,22 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.79.0',
+    date: '2026-12-07',
+    items: [
+      {
+        kind: 'improvement',
+        zh: '数据洞察页大规模重构：彻底消除全部 9 个面板的双层卡片嵌套与重复标题，空间利用率大幅提升；新增视角快切（执行与交付 / 财务与风控 / 供应商与品类）、半宽/全宽切换、真实刷新与「恢复推荐布局」。',
+        en: 'Major Insights workbench overhaul: eliminated double-nested cards across all 9 panels, added category view tabs, 50%/100% panel width toggle, real refresh controls, and one-click Reset to Recommended Layout.',
+      },
+      {
+        kind: 'fix',
+        zh: '修复工作流看板审批任务死链与在途 PO 遗漏、交付日历逾期红字失效、审批瓶颈积压榜姓名空白以及现金流预测表格硬编码 CNY 等历史问题，并全面接入单据悬浮预览。',
+        en: 'Fixed broken approval links and missing shipped POs in Workflow Kanban, overdue styling in Delivery Calendar, blank approver names in Bottleneck ranking, hardcoded CNY in Cash Flow table, and wired hover previews throughout.',
+      },
+    ],
+  },
+  {
     version: '1.78.2',
     date: '2026-12-07',
     items: [

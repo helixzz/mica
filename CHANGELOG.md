@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.79.0] — 2026-12-07
+
+### 重大重构（数据洞察工作台全面重建 — 消除双层嵌套，空间效率翻倍）
+
+- **彻底消灭 9 个面板的双层 `<Card>` 嵌套**：`PanelWrapper` 统一承载唯一精密 1px hairline 外壳（44px 紧致顶栏 + 真正可用的单面板刷新 + 顶栏 `headerExtra` 控件插槽 + 编辑态 50%/100% 宽度切换 + 表格贴边模式）；全部 9 个内部面板彻底剥离多余 `<Card>` 与重复标题。
+- **工作台视角切换与高密度默认布局**：`InsightsPage` 移除双重外边距，新增视角分段器（全部 / 执行与交付 / 财务与风控 / 供应商与品类）、一键全部刷新与「恢复推荐布局」；后端 `ROLE_DEFAULTS` 升级为半宽/全宽混排的多面板高密度默认组合。
+- **全 9 个洞察面板精修与旧 Bug 清理**：
+  - `WorkflowKanbanPanel`：紧致 4 列限高滚动泳道、接入 PR/PO 悬浮预览与 PO「待发货」琥珀黄、修复审批任务死链（`/approvals?task=`）、补回 `shipped`/`partially_received` 订单；
+  - `DeliveryCalendarPanel`：顶栏内置快筛（全部 / 逾期临期 / 进行中 / 已交付）、修正 6 处缺失表头与逾期红字失效、接入 PR/PO 悬浮预览；
+  - `ApprovalBottleneckPanel`：修复积压排行 `display_name`/`user_id` 列错配导致姓名空白的旧 Bug，改为 KPI + 左右双栏紧凑排版；
+  - `CashFlowForecastPanel`：修复切换外币后明细表仍硬编码 CNY 的问题；
+  - `AnomalyWallPanel` / `BudgetGaugePanel` / `SupplierScorecardPanel` / `CategoryRadarPanel` / `QuarterlySummaryPanel` 全部重构为高密度紧致布局并补全 33 条双语 i18n 键。
+
 ## [v1.78.2] — 2026-12-07
 
 ### 改进（PO「待发货」琥珀黄语义校准 & 全站主列表/交货批次悬浮预览）
