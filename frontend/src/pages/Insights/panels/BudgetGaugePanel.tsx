@@ -1,78 +1,105 @@
-import React, { useEffect, useState } from 'react';
-import { Card, Progress, Typography, Spin, Empty, Space } from 'antd';
-import { api, BudgetExecutionItem } from '@/api';
-import { useTranslation } from 'react-i18next';
-import { fmtAmount } from '@/utils/format';
-import { PanelProps } from '../PanelRegistry';
+import { useEffect, useState } from 'react'
+import { Empty, Progress, Skeleton, Space, Typography } from 'antd'
+import { useTranslation } from 'react-i18next'
 
-const { Text } = Typography;
+import { api, type BudgetExecutionItem } from '@/api'
+import { StatusTag } from '@/components/ui/StatusTag'
+import { fmtAmountNode } from '@/utils/format'
 
-export default function BudgetGaugePanel({ width, height }: PanelProps) {
-  const { t } = useTranslation();
-  const [loading, setLoading] = useState(true);
-  const [data, setData] = useState<BudgetExecutionItem[]>([]);
+import { type PanelProps } from '../PanelRegistry'
+
+const { Text } = Typography
+
+export default function BudgetGaugePanel({ refreshKey = 0, onHeaderExtra }: PanelProps) {
+  const { t } = useTranslation()
+  const [loading, setLoading] = useState(true)
+  const [data, setData] = useState<BudgetExecutionItem[]>([])
 
   useEffect(() => {
+    let cancelled = false
     async function fetchData() {
       try {
-        setLoading(true);
-        const result = await api.getInsightsBudgetExecution();
-        // Sort by execution_pct descending (most at-risk first)
-        setData(result.sort((a, b) => b.execution_pct - a.execution_pct));
+        setLoading(true)
+        const result = await api.getInsightsBudgetExecution()
+        if (!cancelled) {
+          setData([...result].sort((a, b) => b.execution_pct - a.execution_pct))
+        }
       } catch (error) {
-        console.error('Failed to fetch budget execution data:', error);
+        console.error('Failed to fetch budget execution data:', error)
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false)
       }
     }
+    void fetchData()
+    return () => {
+      cancelled = true
+    }
+  }, [refreshKey])
 
-    fetchData();
-  }, []);
+  useEffect(() => {
+    if (!onHeaderExtra) return
+    const atRisk = data.filter((d) => d.execution_pct >= 90).length
+    onHeaderExtra(
+      atRisk > 0 ? <StatusTag state="error">{t('insights.at_risk_count', { count: atRisk })}</StatusTag> : null,
+    )
+    return () => onHeaderExtra(null)
+  }, [onHeaderExtra, data, t])
 
   const getProgressColor = (pct: number) => {
-    if (pct >= 90) return 'var(--color-viz-critical)';
-    if (pct >= 70) return 'var(--color-viz-attention)';
-    return 'var(--color-viz-positive)';
-  };
+    if (pct >= 90) return 'var(--color-state-error-500)'
+    if (pct >= 70) return 'var(--color-state-warning-500)'
+    return 'var(--color-state-success-500)'
+  }
 
   if (loading) {
-    return (
-      <Card title={t('insights.budget_gauge')} variant="borderless" style={{ height: '100%' }}>
-        <div style={{ textAlign: 'center', padding: '40px 0' }}>
-          <Spin />
-        </div>
-      </Card>
-    );
+    return <Skeleton active paragraph={{ rows: 4 }} />
   }
 
   if (data.length === 0) {
-    return (
-      <Card title={t('insights.budget_gauge')} variant="borderless" style={{ height: '100%' }}>
-        <Empty description={t('insights.no_budgets')} />
-      </Card>
-    );
+    return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('insights.no_budgets')} />
   }
 
   return (
-    <Card title={t('insights.budget_gauge')} variant="borderless" style={{ height: '100%' }} styles={{ body: { height: 'calc(100% - 58px)', overflow: 'auto' } }}>
-      <Space direction="vertical" size="large" style={{ width: '100%' }}>
-        {data.map(item => (
-          <div key={item.budget_id}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-              <Text strong>{item.scope_name}</Text>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12, maxHeight: 320, overflowY: 'auto' }}>
+      {data.map((item) => (
+        <div key={item.budget_id}>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'baseline',
+              gap: 8,
+              marginBottom: 4,
+            }}
+          >
+            <Text strong ellipsis style={{ fontSize: 13 }}>
+              {item.scope_name}
+            </Text>
+            <Space size={6} style={{ flexShrink: 0, fontSize: 12 }}>
               <Text type="secondary">
-                {fmtAmount(item.actual_spend)} / {fmtAmount(item.budget_amount)} ({item.execution_pct.toFixed(1)}%)
+                {fmtAmountNode(item.actual_spend)} / {fmtAmountNode(item.budget_amount)}
               </Text>
-            </div>
-            <Progress 
-              percent={item.execution_pct} 
-              strokeColor={getProgressColor(item.execution_pct)}
-              showInfo={false}
-              status={item.execution_pct >= 100 ? 'exception' : 'normal'}
-            />
+              <Text
+                strong
+                style={{
+                  fontFamily: 'var(--font-mono)',
+                  color: getProgressColor(item.execution_pct),
+                }}
+              >
+                {item.execution_pct.toFixed(1)}%
+              </Text>
+            </Space>
           </div>
-        ))}
-      </Space>
-    </Card>
-  );
+          <Progress
+            percent={Math.min(100, item.execution_pct)}
+            strokeColor={getProgressColor(item.execution_pct)}
+            showInfo={false}
+            size="small"
+            status={item.execution_pct >= 100 ? 'exception' : 'normal'}
+            style={{ marginBottom: 0 }}
+          />
+        </div>
+      ))}
+    </div>
+  )
 }

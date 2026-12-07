@@ -1,152 +1,185 @@
-import React, { useEffect, useState, useMemo } from 'react';
-import { Card, Typography, Skeleton, Row, Col, Statistic, Table, Empty, Select, Space } from 'antd';
-import { useTranslation } from 'react-i18next';
-import { api, CashFlowData, CashFlowMonth } from '@/api';
-import { PanelProps } from '../PanelRegistry';
-import { fmtAmount, getCurrencySymbol } from '@/utils/format';
+import { useEffect, useMemo, useState } from 'react'
+import { Col, Empty, Row, Select, Skeleton, Table, Typography } from 'antd'
+import type { ColumnsType } from 'antd/es/table'
+import { useTranslation } from 'react-i18next'
 
-const { Text } = Typography;
+import { api, type CashFlowData, type CashFlowMonth } from '@/api'
+import { fmtAmountNode } from '@/utils/format'
 
-const PLANNED_COLOR = 'var(--color-primary-300)';
-const CONFIRMED_COLOR = 'var(--color-viz-positive)';
+import { type PanelProps } from '../PanelRegistry'
 
-export default function CashFlowForecastPanel({ width, height }: PanelProps) {
-  const { t } = useTranslation();
-  const [loading, setLoading] = useState(true);
-  const [data, setData] = useState<CashFlowData | null>(null);
-  const [currency, setCurrency] = useState('CNY');
+const { Text } = Typography
+
+const PLANNED_COLOR = 'var(--color-primary-300)'
+const CONFIRMED_COLOR = 'var(--color-state-success-500)'
+
+export default function CashFlowForecastPanel({ refreshKey = 0, onHeaderExtra }: PanelProps) {
+  const { t } = useTranslation()
+  const [loading, setLoading] = useState(true)
+  const [data, setData] = useState<CashFlowData | null>(null)
+  const [currency, setCurrency] = useState('CNY')
 
   useEffect(() => {
+    let cancelled = false
     const fetchData = async () => {
       try {
-        setLoading(true);
-        const result = await api.getInsightsCashFlow(3, currency);
-        setData(result);
+        setLoading(true)
+        const result = await api.getInsightsCashFlow(3, currency)
+        if (!cancelled) setData(result)
       } catch (err) {
-        console.error('Failed to fetch cash flow forecast:', err);
+        console.error('Failed to fetch cash flow forecast:', err)
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false)
       }
-    };
+    }
+    void fetchData()
+    return () => {
+      cancelled = true
+    }
+  }, [currency, refreshKey])
 
-    fetchData();
-  }, [currency]);
+  const activeCurrency = data?.currency ?? currency
+  const availableCurrencies = data?.available_currencies ?? ['CNY']
+
+  useEffect(() => {
+    if (!onHeaderExtra) return
+    if (availableCurrencies.length > 1) {
+      onHeaderExtra(
+        <Select
+          size="small"
+          value={currency}
+          onChange={setCurrency}
+          style={{ width: 82 }}
+          options={availableCurrencies.map((c) => ({ value: c, label: c }))}
+        />,
+      )
+    } else {
+      onHeaderExtra(null)
+    }
+    return () => onHeaderExtra(null)
+  }, [onHeaderExtra, currency, availableCurrencies.join(',')])
 
   const maxValue = useMemo(() => {
-    if (!data || !data.months.length) return 0;
-    return Math.max(...data.months.map(m => m.planned + m.confirmed));
-  }, [data]);
+    if (!data || !data.months.length) return 0
+    return Math.max(...data.months.map((m) => m.planned + m.confirmed))
+  }, [data])
 
-  const columns = [
+  const columns: ColumnsType<CashFlowMonth> = [
     {
-      title: t('dashboard.forecast_month_col', '月份'),
+      title: t('dashboard.forecast_month_col'),
       dataIndex: 'month',
       key: 'month',
+      render: (m: string) => <span style={{ fontFamily: 'var(--font-mono)' }}>{m}</span>,
     },
     {
-      title: t('insights.planned_amount', '计划付款'),
+      title: t('insights.planned_amount'),
       dataIndex: 'planned',
       key: 'planned',
-      align: 'right' as const,
-      render: (val: number) => <Text style={{ color: PLANNED_COLOR }}>{fmtAmount(val, 'CNY')}</Text>,
+      align: 'right',
+      render: (val: number) => (
+        <Text style={{ color: 'var(--color-primary-600)' }}>
+          {fmtAmountNode(val, activeCurrency)}
+        </Text>
+      ),
     },
     {
-      title: t('insights.confirmed_amount', '已确认付款'),
+      title: t('insights.confirmed_amount'),
       dataIndex: 'confirmed',
       key: 'confirmed',
-      align: 'right' as const,
-      render: (val: number) => <Text style={{ color: CONFIRMED_COLOR }}>{fmtAmount(val, 'CNY')}</Text>,
+      align: 'right',
+      render: (val: number) => (
+        <Text style={{ color: 'var(--color-state-success-600)' }}>
+          {fmtAmountNode(val, activeCurrency)}
+        </Text>
+      ),
     },
     {
-      title: t('insights.net_outflow', '净支出'),
+      title: t('insights.net_outflow'),
       dataIndex: 'net_outflow',
       key: 'net_outflow',
-      align: 'right' as const,
-      render: (val: number) => <Text strong>{fmtAmount(val, 'CNY')}</Text>,
+      align: 'right',
+      render: (val: number) => <Text strong>{fmtAmountNode(val, activeCurrency)}</Text>,
     },
-  ];
+  ]
+
+  if (loading) {
+    return <Skeleton active paragraph={{ rows: 5 }} />
+  }
+
+  if (!data || data.months.length === 0) {
+    return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} />
+  }
 
   return (
-    <Card 
-      title={t('insights.cash_flow', '现金流预测')} 
-      variant="borderless"
-      style={{ height: '100%', display: 'flex', flexDirection: 'column' }}
-      styles={{ body: { flex: 1, overflow: 'auto', display: 'flex', flexDirection: 'column' } }}
-    >
-      {(data?.available_currencies?.length ?? 0) > 1 && (
-        <Space style={{ marginBottom: 12 }}>
-          <Typography.Text type="secondary">{t('insights.currency', '币种')}</Typography.Text>
-          <Select
-            size="small"
-            value={currency}
-            onChange={setCurrency}
-            options={(data?.available_currencies ?? ['CNY']).map((item) => ({
-              value: item,
-              label: item,
-            }))}
-          />
-        </Space>
-      )}
-      {loading ? (
-        <Skeleton active paragraph={{ rows: 8 }} />
-      ) : !data || data.months.length === 0 ? (
-        <Empty style={{ margin: 'auto' }} />
-      ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
-          <Row gutter={16}>
-            <Col span={12}>
-              <Statistic 
-                title={t('insights.planned_amount', '计划付款')} 
-                value={data.total_planned} 
-                prefix={getCurrencySymbol(data.currency ?? currency)} 
-                precision={2}
-                valueStyle={{ color: PLANNED_COLOR }}
-              />
-            </Col>
-            <Col span={12}>
-              <Statistic 
-                title={t('insights.confirmed_amount', '已确认付款')} 
-                value={data.total_confirmed} 
-                prefix={getCurrencySymbol(data.currency ?? currency)} 
-                precision={2}
-                valueStyle={{ color: CONFIRMED_COLOR }}
-              />
-            </Col>
-          </Row>
-
-          <div style={{ height: 160, width: '100%' }}>
-            <BarChart months={data.months} maxValue={maxValue} />
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <Row gutter={10}>
+        <Col span={12}>
+          <div
+            style={{
+              background: 'var(--color-bg-subtle)',
+              border: '1px solid var(--color-border-hairline)',
+              borderRadius: 'var(--radius-md)',
+              padding: '8px 10px',
+            }}
+          >
+            <Text type="secondary" style={{ fontSize: 12, display: 'block' }}>
+              {t('insights.planned_amount')}
+            </Text>
+            <Text strong style={{ fontSize: 16, color: 'var(--color-primary-600)' }}>
+              {fmtAmountNode(data.total_planned, activeCurrency)}
+            </Text>
           </div>
+        </Col>
+        <Col span={12}>
+          <div
+            style={{
+              background: 'var(--color-bg-subtle)',
+              border: '1px solid var(--color-border-hairline)',
+              borderRadius: 'var(--radius-md)',
+              padding: '8px 10px',
+            }}
+          >
+            <Text type="secondary" style={{ fontSize: 12, display: 'block' }}>
+              {t('insights.confirmed_amount')}
+            </Text>
+            <Text strong style={{ fontSize: 16, color: 'var(--color-state-success-600)' }}>
+              {fmtAmountNode(data.total_confirmed, activeCurrency)}
+            </Text>
+          </div>
+        </Col>
+      </Row>
 
-          <Table<CashFlowMonth>
-            dataSource={data.months}
-            columns={columns}
-            rowKey="month"
-            pagination={false}
-            size="small"
-          />
-        </div>
-      )}
-    </Card>
-  );
+      <div style={{ height: 124, width: '100%' }}>
+        <BarChart months={data.months} maxValue={maxValue} />
+      </div>
+
+      <Table<CashFlowMonth>
+        dataSource={data.months}
+        columns={columns}
+        rowKey="month"
+        pagination={false}
+        size="small"
+      />
+    </div>
+  )
 }
 
-function BarChart({ months, maxValue }: { months: CashFlowMonth[], maxValue: number }) {
-  const width = 600;
-  const height = 160;
-  const padTop = 10;
-  const padBottom = 30;
-  const padLeft = 60;
-  const padRight = 10;
-  const innerW = width - padLeft - padRight;
-  const innerH = height - padTop - padBottom;
+function BarChart({ months, maxValue }: { months: CashFlowMonth[]; maxValue: number }) {
+  const width = 560
+  const height = 124
+  const padTop = 8
+  const padBottom = 24
+  const padLeft = 52
+  const padRight = 10
+  const innerW = width - padLeft - padRight
+  const innerH = height - padTop - padBottom
 
-  const scale = maxValue > 0 ? innerH / maxValue : 0;
-  const groupW = innerW / Math.max(months.length, 1);
-  const barW = Math.min(40, groupW * 0.6);
+  const scale = maxValue > 0 ? innerH / maxValue : 0
+  const groupW = innerW / Math.max(months.length, 1)
+  const barW = Math.min(36, groupW * 0.55)
 
-  const yTicks = 3;
-  const tickValues = Array.from({ length: yTicks + 1 }, (_, i) => (maxValue * i) / yTicks);
+  const yTicks = 3
+  const tickValues = Array.from({ length: yTicks + 1 }, (_, i) => (maxValue * i) / yTicks)
 
   return (
     <svg
@@ -154,7 +187,7 @@ function BarChart({ months, maxValue }: { months: CashFlowMonth[], maxValue: num
       style={{ width: '100%', height: '100%', overflow: 'visible' }}
     >
       {tickValues.map((v, i) => {
-        const y = padTop + innerH - v * scale;
+        const y = padTop + innerH - v * scale
         return (
           <g key={i}>
             <line
@@ -175,14 +208,14 @@ function BarChart({ months, maxValue }: { months: CashFlowMonth[], maxValue: num
               {formatCompact(v)}
             </text>
           </g>
-        );
+        )
       })}
 
       {months.map((m, i) => {
-        const cx = padLeft + groupW * i + groupW / 2;
-        const plannedH = m.planned * scale;
-        const confirmedH = m.confirmed * scale;
-        
+        const cx = padLeft + groupW * i + groupW / 2
+        const plannedH = m.planned * scale
+        const confirmedH = m.confirmed * scale
+
         return (
           <g key={m.month}>
             <rect
@@ -191,6 +224,7 @@ function BarChart({ months, maxValue }: { months: CashFlowMonth[], maxValue: num
               width={barW}
               height={confirmedH}
               fill={CONFIRMED_COLOR}
+              rx={2}
             />
             <rect
               x={cx - barW / 2}
@@ -198,10 +232,11 @@ function BarChart({ months, maxValue }: { months: CashFlowMonth[], maxValue: num
               width={barW}
               height={plannedH}
               fill={PLANNED_COLOR}
+              rx={2}
             />
             <text
               x={cx}
-              y={padTop + innerH + 20}
+              y={padTop + innerH + 18}
               fontSize={12}
               textAnchor="middle"
               fill="var(--color-text-secondary)"
@@ -209,15 +244,15 @@ function BarChart({ months, maxValue }: { months: CashFlowMonth[], maxValue: num
               {m.month}
             </text>
           </g>
-        );
+        )
       })}
     </svg>
-  );
+  )
 }
 
 function formatCompact(v: number): string {
-  if (v === 0) return '0';
-  if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
-  if (v >= 1_000) return `${(v / 1_000).toFixed(1)}K`;
-  return v.toFixed(0);
+  if (v === 0) return '0'
+  if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`
+  if (v >= 1_000) return `${(v / 1_000).toFixed(1)}K`
+  return v.toFixed(0)
 }

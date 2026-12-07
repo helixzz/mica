@@ -1,245 +1,325 @@
-import React, { useEffect, useState } from 'react';
-import { Card, Row, Col, Typography, Tag, Spin, Empty, Badge, Space } from 'antd';
-import { api, PRListItem, PurchaseOrderListItem, ApprovalTask } from '@/api';
-import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
-import dayjs from 'dayjs';
-import relativeTime from 'dayjs/plugin/relativeTime';
-import { FileTextOutlined, ShoppingCartOutlined, CheckSquareOutlined } from '@ant-design/icons';
-import { PanelProps } from '../PanelRegistry';
+import { useEffect, useMemo, useState } from 'react'
+import { Col, Empty, Row, Skeleton, Space, Typography } from 'antd'
+import {
+  CheckSquareOutlined,
+  FileTextOutlined,
+  ShoppingCartOutlined,
+} from '@ant-design/icons'
+import dayjs from 'dayjs'
+import relativeTime from 'dayjs/plugin/relativeTime'
+import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router-dom'
 
-dayjs.extend(relativeTime);
+import { api, type ApprovalTask, type PRListItem, type PurchaseOrderListItem } from '@/api'
+import { ResourcePreviewLink } from '@/components/ResourcePreview'
+import { StatusTag } from '@/components/ui/StatusTag'
 
-const { Text, Title } = Typography;
+import { type PanelProps } from '../PanelRegistry'
+
+dayjs.extend(relativeTime)
+
+const { Text } = Typography
 
 interface WorkflowKanbanPanelProps extends PanelProps {
-  maxItemsPerColumn?: number;
+  maxItemsPerColumn?: number
 }
 
 interface KanbanItem {
-  id: string;
-  type: 'pr' | 'po' | 'approval';
-  number: string;
-  title: string;
-  date: string;
-  status: string;
-  url: string;
+  key: string
+  type: 'pr' | 'po' | 'approval'
+  entityId: string
+  number: string
+  title: string
+  date: string
+  status: string
+  url: string
 }
 
-export default function WorkflowKanbanPanel({ maxItemsPerColumn = 10, width, height }: WorkflowKanbanPanelProps) {
-  const { t } = useTranslation();
-  const navigate = useNavigate();
-  
-  const [loading, setLoading] = useState(true);
+export default function WorkflowKanbanPanel({
+  maxItemsPerColumn = 12,
+  refreshKey = 0,
+  onHeaderExtra,
+}: WorkflowKanbanPanelProps) {
+  const { t } = useTranslation()
+  const [loading, setLoading] = useState(true)
   const [columns, setColumns] = useState<{
-    todo: KanbanItem[];
-    inProgress: KanbanItem[];
-    waiting: KanbanItem[];
-    done: KanbanItem[];
+    todo: KanbanItem[]
+    inProgress: KanbanItem[]
+    waiting: KanbanItem[]
+    done: KanbanItem[]
   }>({
     todo: [],
     inProgress: [],
     waiting: [],
-    done: []
-  });
+    done: [],
+  })
 
   useEffect(() => {
+    let cancelled = false
     async function fetchData() {
       try {
-        setLoading(true);
-        
-        // Fetch data in parallel
+        setLoading(true)
         const [prs, pos, approvals] = await Promise.all([
           api.listPRs().catch(() => [] as PRListItem[]),
           api.listPOs().catch(() => [] as PurchaseOrderListItem[]),
-          api.myPendingApprovals ? api.myPendingApprovals().catch(() => [] as ApprovalTask[]) : Promise.resolve([] as ApprovalTask[])
-        ]);
+          api.myPendingApprovals
+            ? api.myPendingApprovals().catch(() => [] as ApprovalTask[])
+            : Promise.resolve([] as ApprovalTask[]),
+        ])
+        if (cancelled) return
 
-        const todo: KanbanItem[] = [];
-        const inProgress: KanbanItem[] = [];
-        const waiting: KanbanItem[] = [];
-        const done: KanbanItem[] = [];
+        const todo: KanbanItem[] = []
+        const inProgress: KanbanItem[] = []
+        const waiting: KanbanItem[] = []
+        const done: KanbanItem[] = []
+        const recentCutoff = dayjs().subtract(14, 'day')
 
-        const sevenDaysAgo = dayjs().subtract(7, 'day');
+        approvals.forEach((app) => {
+          if (app.status === 'pending') {
+            todo.push({
+              key: `app-${app.id}`,
+              type: 'approval',
+              entityId: app.biz_id || app.id,
+              number: app.biz_number || t('insights.approval_task'),
+              title: app.biz_title || app.stage_name,
+              date: app.assigned_at,
+              status: 'pending',
+              url: `/approvals?task=${app.id}`,
+            })
+          }
+        })
 
-        // Process PRs
-        prs.forEach(pr => {
+        prs.forEach((pr) => {
           const item: KanbanItem = {
-            id: `pr-${pr.id}`,
+            key: `pr-${pr.id}`,
             type: 'pr',
+            entityId: pr.id,
             number: pr.pr_number,
             title: pr.title,
             date: pr.created_at,
             status: pr.status,
-            url: `/purchase-requisitions/${pr.id}`
-          };
-
-          if (pr.status === 'draft' || pr.status === 'returned') {
-            todo.push(item);
-          } else if (pr.status === 'submitted') {
-            inProgress.push(item);
-          } else if (['approved', 'converted'].includes(pr.status) && dayjs(pr.created_at).isAfter(sevenDaysAgo)) {
-            // Only show recently approved/converted PRs in done if they don't have POs yet
-            // (Simplified logic for kanban display)
-            done.push(item);
+            url: `/purchase-requisitions/${pr.id}`,
           }
-        });
+          if (pr.status === 'draft' || pr.status === 'returned') {
+            todo.push(item)
+          } else if (pr.status === 'submitted' || pr.status === 'partially_converted') {
+            inProgress.push(item)
+          } else if (
+            ['approved', 'converted'].includes(pr.status) &&
+            dayjs(pr.created_at).isAfter(recentCutoff)
+          ) {
+            done.push(item)
+          }
+        })
 
-        // Process POs
-        pos.forEach(po => {
+        pos.forEach((po) => {
           const item: KanbanItem = {
-            id: `po-${po.id}`,
+            key: `po-${po.id}`,
             type: 'po',
+            entityId: po.id,
             number: po.po_number,
-            title: po.pr_title || po.po_number,
+            title: po.pr_title || po.supplier_name || po.po_number,
             date: po.created_at || new Date().toISOString(),
             status: po.status,
-            url: `/purchase-orders/${po.id}`
-          };
-
+            url: `/purchase-orders/${po.id}`,
+          }
           if (po.status === 'confirmed') {
-            inProgress.push(item);
-          } else if (['pending', 'in_transit'].includes(po.status)) {
-            waiting.push(item);
-          } else if (['fully_received', 'paid', 'closed'].includes(po.status) && dayjs(po.created_at).isAfter(sevenDaysAgo)) {
-            done.push(item);
+            inProgress.push(item)
+          } else if (['shipped', 'partially_received', 'in_transit', 'pending'].includes(po.status)) {
+            waiting.push(item)
+          } else if (
+            ['fully_received', 'closed'].includes(po.status) &&
+            dayjs(item.date).isAfter(recentCutoff)
+          ) {
+            done.push(item)
           }
-        });
+        })
 
-        // Process Approvals
-        approvals.forEach(app => {
-          if (app.status === 'pending') {
-            todo.push({
-              id: `app-${app.id}`,
-              type: 'approval',
-              number: t('insights.approval_task', '审批任务'),
-              title: app.stage_name,
-              date: app.assigned_at,
-              status: 'pending',
-              url: `/approvals/${app.id}` // Assuming this route exists, adjust if needed
-            });
-          }
-        });
+        const sortByDate = (a: KanbanItem, b: KanbanItem) =>
+          dayjs(b.date).valueOf() - dayjs(a.date).valueOf()
 
-        // Sort columns by date (newest first) and slice
-        const sortByDate = (a: KanbanItem, b: KanbanItem) => dayjs(b.date).valueOf() - dayjs(a.date).valueOf();
-        
         setColumns({
           todo: todo.sort(sortByDate).slice(0, maxItemsPerColumn),
           inProgress: inProgress.sort(sortByDate).slice(0, maxItemsPerColumn),
           waiting: waiting.sort(sortByDate).slice(0, maxItemsPerColumn),
-          done: done.sort(sortByDate).slice(0, maxItemsPerColumn)
-        });
-
+          done: done.sort(sortByDate).slice(0, maxItemsPerColumn),
+        })
       } catch (error) {
-        console.error('Failed to fetch kanban data:', error);
+        console.error('Failed to fetch kanban data:', error)
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false)
       }
     }
-
-    fetchData();
-  }, [maxItemsPerColumn, t]);
-
-  const getTypeIcon = (type: string) => {
-    switch (type) {
-      case 'pr': return <FileTextOutlined style={{ color: 'var(--color-primary-500)' }} />;
-      case 'po': return <ShoppingCartOutlined style={{ color: 'var(--color-viz-secondary)' }} />;
-      case 'approval': return <CheckSquareOutlined style={{ color: 'var(--color-viz-attention)' }} />;
-      default: return null;
+    void fetchData()
+    return () => {
+      cancelled = true
     }
-  };
+  }, [maxItemsPerColumn, refreshKey, t])
 
-  const getStatusColor = (status: string) => {
-    const map: Record<string, string> = {
-      draft: 'default',
-      submitted: 'blue',
-      approved: 'green',
-      returned: 'red',
-      confirmed: 'processing',
-      pending: 'warning',
-      in_transit: 'orange',
-      fully_received: 'success',
-      paid: 'success',
-      closed: 'default'
-    };
-    return map[status] || 'default';
-  };
+  const totalActive = useMemo(
+    () => columns.todo.length + columns.inProgress.length + columns.waiting.length,
+    [columns],
+  )
 
-  const renderColumn = (title: string, items: KanbanItem[], color: string) => (
-    <Col xs={24} md={12} xl={6} style={{ height: '100%' }}>
-      <div style={{ 
-        backgroundColor: 'var(--color-bg-subtle)', 
-        padding: '12px', 
-        borderRadius: '8px',
-        height: '100%',
-        minHeight: '300px',
-        display: 'flex',
-        flexDirection: 'column'
-      }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-          <Title level={5} style={{ margin: 0 }}>{title}</Title>
-          <Badge count={items.length} style={{ backgroundColor: color }} />
+  useEffect(() => {
+    if (!onHeaderExtra) return
+    onHeaderExtra(
+      <Text type="secondary" style={{ fontSize: 12 }}>
+        {t('insights.active_count', { count: totalActive })}
+      </Text>,
+    )
+    return () => onHeaderExtra(null)
+  }, [onHeaderExtra, totalActive, t])
+
+  const getTypeIcon = (type: KanbanItem['type']) => {
+    if (type === 'pr') return <FileTextOutlined style={{ color: 'var(--color-primary-500)' }} />
+    if (type === 'po') return <ShoppingCartOutlined style={{ color: 'var(--color-state-info-500)' }} />
+    return <CheckSquareOutlined style={{ color: 'var(--color-state-warning-500)' }} />
+  }
+
+  const renderColumn = (title: string, items: KanbanItem[], accentVar: string) => (
+    <Col xs={24} sm={12} xl={6}>
+      <div
+        style={{
+          background: 'var(--color-bg-subtle)',
+          border: '1px solid var(--color-border-hairline)',
+          borderRadius: 'var(--radius-md)',
+          padding: 10,
+          display: 'flex',
+          flexDirection: 'column',
+          height: 320,
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            paddingBottom: 8,
+            marginBottom: 8,
+            borderBottom: '1px solid var(--color-border-hairline)',
+          }}
+        >
+          <Space size={6}>
+            <span
+              style={{
+                width: 7,
+                height: 7,
+                borderRadius: '50%',
+                background: accentVar,
+                display: 'inline-block',
+              }}
+            />
+            <Text strong style={{ fontSize: 13 }}>
+              {title}
+            </Text>
+          </Space>
+          <Text
+            type="secondary"
+            style={{
+              fontFamily: 'var(--font-mono)',
+              fontSize: 12,
+              fontWeight: 600,
+            }}
+          >
+            {items.length}
+          </Text>
         </div>
-        
-        <div style={{ flex: 1, overflowY: 'auto' }}>
+
+        <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
           {items.length === 0 ? (
-            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('common.no_data', '暂无数据')} />
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              {items.map(item => (
-                <Card 
-                  key={item.id} 
-                  size="small" 
-                  hoverable 
-                  onClick={() => navigate(item.url)}
-                  style={{ cursor: 'pointer' }}
-                  styles={{ body: { padding: '12px' } }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-                    <Space>
-                      {getTypeIcon(item.type)}
-                      <Text strong style={{ fontSize: '13px' }}>{item.number}</Text>
-                    </Space>
-                    <Tag color={getStatusColor(item.status)} style={{ margin: 0 }}>
-                      {t(`status.${item.status}`, item.status)}
-                    </Tag>
-                  </div>
-                  <div style={{ marginBottom: '8px' }}>
-                    <Text ellipsis style={{ width: '100%', fontSize: '13px' }}>{item.title}</Text>
-                  </div>
-                  <div style={{ textAlign: 'right' }}>
-                    <Text type="secondary" style={{ fontSize: '12px' }}>
-                      {dayjs(item.date).fromNow()}
-                    </Text>
-                  </div>
-                </Card>
-              ))}
+            <div style={{ margin: 'auto' }}>
+              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('message.no_data')} />
             </div>
+          ) : (
+            items.map((item) => (
+              <div
+                key={item.key}
+                style={{
+                  background: 'var(--color-bg-base)',
+                  border: '1px solid var(--color-border-hairline)',
+                  borderRadius: 'var(--radius-sm)',
+                  padding: '7px 9px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 4,
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 6,
+                  }}
+                >
+                  <Space size={5} style={{ minWidth: 0 }}>
+                    {getTypeIcon(item.type)}
+                    {item.type === 'approval' ? (
+                      <Link
+                        to={item.url}
+                        style={{
+                          fontFamily: 'var(--font-mono)',
+                          fontSize: 12,
+                          fontWeight: 500,
+                        }}
+                      >
+                        {item.number}
+                      </Link>
+                    ) : (
+                      <ResourcePreviewLink
+                        type={item.type}
+                        variant="primary"
+                        id={item.entityId}
+                        label={item.number}
+                      />
+                    )}
+                  </Space>
+                  <StatusTag
+                    status={item.status}
+                    domain={item.type === 'po' ? 'po' : undefined}
+                    variant="dot"
+                  />
+                </div>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 8,
+                  }}
+                >
+                  <Text
+                    ellipsis={{ tooltip: item.title }}
+                    style={{ fontSize: 12, flex: 1, minWidth: 0 }}
+                  >
+                    {item.title}
+                  </Text>
+                  <Text
+                    type="secondary"
+                    style={{ fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 }}
+                  >
+                    {dayjs(item.date).fromNow()}
+                  </Text>
+                </div>
+              </div>
+            ))
           )}
         </div>
       </div>
     </Col>
-  );
+  )
 
   if (loading) {
-    return (
-      <Card title={t('insights.workflow_kanban', '工作流看板')} variant="borderless" style={{ height: '100%' }}>
-        <div style={{ textAlign: 'center', padding: '60px 0' }}>
-          <Spin size="large" />
-        </div>
-      </Card>
-    );
+    return <Skeleton active paragraph={{ rows: 5 }} />
   }
 
   return (
-    <Card title={t('insights.workflow_kanban', '工作流看板')} variant="borderless" style={{ height: '100%', display: 'flex', flexDirection: 'column' }} styles={{ body: { flex: 1, padding: '16px', overflow: 'hidden' } }}>
-      <Row gutter={[16, 16]} style={{ height: '100%' }}>
-        {renderColumn(t('insights.todo', '待我处理'), columns.todo, 'var(--color-primary-500)')}
-        {renderColumn(t('insights.in_progress', '进行中'), columns.inProgress, 'var(--color-viz-attention)')}
-        {renderColumn(t('insights.waiting', '待对方回复'), columns.waiting, 'var(--color-text-tertiary)')}
-        {renderColumn(t('insights.done_recently', '近期完成'), columns.done, 'var(--color-viz-positive)')}
-      </Row>
-    </Card>
-  );
+    <Row gutter={[10, 10]}>
+      {renderColumn(t('insights.todo'), columns.todo, 'var(--color-state-error-500)')}
+      {renderColumn(t('insights.in_progress'), columns.inProgress, 'var(--color-state-warning-500)')}
+      {renderColumn(t('insights.waiting'), columns.waiting, 'var(--color-state-info-500)')}
+      {renderColumn(t('insights.done_recently'), columns.done, 'var(--color-state-success-500)')}
+    </Row>
+  )
 }

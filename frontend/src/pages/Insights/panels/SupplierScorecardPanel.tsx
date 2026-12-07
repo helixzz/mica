@@ -1,115 +1,124 @@
-import React, { useEffect, useState } from 'react';
-import { Card, Table, Progress, Typography, Spin, Empty, Badge } from 'antd';
-import { api, SupplierScorecardItem } from '@/api';
-import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
-import { fmtAmount } from '@/utils/format';
-import { PanelProps } from '../PanelRegistry';
+import { useEffect, useState } from 'react'
+import { Empty, Progress, Skeleton, Table } from 'antd'
+import type { ColumnsType } from 'antd/es/table'
+import { useTranslation } from 'react-i18next'
 
-const { Text } = Typography;
+import { api, type SupplierScorecardItem } from '@/api'
+import { ResourcePreviewLink } from '@/components/ResourcePreview'
+import { StatusTag } from '@/components/ui/StatusTag'
+import { fmtAmountNode } from '@/utils/format'
 
-export default function SupplierScorecardPanel({ width, height }: PanelProps) {
-  const { t } = useTranslation();
-  const navigate = useNavigate();
-  const [loading, setLoading] = useState(true);
-  const [data, setData] = useState<SupplierScorecardItem[]>([]);
+import { type PanelProps } from '../PanelRegistry'
+
+export default function SupplierScorecardPanel({ refreshKey = 0 }: PanelProps) {
+  const { t } = useTranslation()
+  const [loading, setLoading] = useState(true)
+  const [data, setData] = useState<SupplierScorecardItem[]>([])
 
   useEffect(() => {
+    let cancelled = false
     async function fetchData() {
       try {
-        setLoading(true);
-        const result = await api.getInsightsSupplierScorecard();
-        setData(result.sort((a, b) => b.score - a.score));
+        setLoading(true)
+        const result = await api.getInsightsSupplierScorecard()
+        if (!cancelled) {
+          setData([...result].sort((a, b) => b.score - a.score))
+        }
       } catch (error) {
-        console.error('Failed to fetch supplier scorecard data:', error);
+        console.error('Failed to fetch supplier scorecard data:', error)
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false)
       }
     }
+    void fetchData()
+    return () => {
+      cancelled = true
+    }
+  }, [refreshKey])
 
-    fetchData();
-  }, []);
-
-  const getScoreColor = (score: number) => {
-    if (score >= 80) return 'var(--color-viz-positive)';
-    if (score >= 60) return 'var(--color-viz-attention)';
-    return 'var(--color-viz-critical)';
-  };
-
-  const columns = [
+  const columns: ColumnsType<SupplierScorecardItem> = [
     {
-      title: t('supplier.name', '供应商'),
+      title: t('field.supplier'),
       dataIndex: 'supplier_name',
       key: 'supplier_name',
-      render: (text: string, record: SupplierScorecardItem) => (
-        <a onClick={() => navigate(`/suppliers/${record.supplier_id}`)}>{text}</a>
-      )
+      ellipsis: true,
+      render: (text: string, record) => (
+        <ResourcePreviewLink
+          type="supplier"
+          id={record.supplier_id}
+          label={text}
+          mono={false}
+        />
+      ),
     },
     {
       title: t('insights.score'),
       dataIndex: 'score',
       key: 'score',
+      width: 72,
+      align: 'center',
       render: (score: number) => (
-        <Badge 
-          count={score} 
-          style={{ backgroundColor: getScoreColor(score), color: 'var(--color-text-inverse)' }} 
-          showZero
-        />
-      )
+        <StatusTag state={score >= 80 ? 'success' : score >= 60 ? 'warning' : 'error'}>
+          {score}
+        </StatusTag>
+      ),
     },
     {
       title: t('insights.on_time_rate'),
       dataIndex: 'on_time_rate',
       key: 'on_time_rate',
+      width: 120,
       render: (rate: number) => (
-        <Progress 
-          percent={rate} 
-          size="small" 
+        <Progress
+          percent={Math.round(rate)}
+          size="small"
           status={rate >= 90 ? 'success' : rate >= 70 ? 'normal' : 'exception'}
         />
-      )
+      ),
     },
     {
       title: t('insights.avg_days'),
       dataIndex: 'avg_delivery_days',
       key: 'avg_delivery_days',
-      render: (days: number) => <Text>{days.toFixed(1)}</Text>
+      width: 72,
+      align: 'right',
+      render: (days: number) => (
+        <span style={{ fontFamily: 'var(--font-mono)' }}>{days.toFixed(1)}d</span>
+      ),
     },
     {
-      title: t('po.total_amount', '总金额'),
+      title: t('field.total_amount'),
       dataIndex: 'total_amount',
       key: 'total_amount',
-      render: (amount: number) => <Text>{fmtAmount(amount)}</Text>
-    }
-  ];
+      align: 'right',
+      render: (amount: number) => fmtAmountNode(amount),
+    },
+  ]
 
   if (loading) {
     return (
-      <Card title={t('insights.supplier_scorecard')} variant="borderless" style={{ height: '100%' }}>
-        <div style={{ textAlign: 'center', padding: '40px 0' }}>
-          <Spin />
-        </div>
-      </Card>
-    );
+      <div style={{ padding: 14 }}>
+        <Skeleton active paragraph={{ rows: 4 }} />
+      </div>
+    )
   }
 
   if (data.length === 0) {
     return (
-      <Card title={t('insights.supplier_scorecard')} variant="borderless" style={{ height: '100%' }}>
-        <Empty />
-      </Card>
-    );
+      <div style={{ padding: 24 }}>
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} />
+      </div>
+    )
   }
 
   return (
-    <Card title={t('insights.supplier_scorecard')} variant="borderless" style={{ height: '100%' }} styles={{ body: { height: 'calc(100% - 58px)', overflow: 'auto', padding: 0 } }}>
-      <Table 
-        columns={columns} 
-        dataSource={data} 
-        rowKey="supplier_id"
-        pagination={false}
-        size="small"
-      />
-    </Card>
-  );
+    <Table<SupplierScorecardItem>
+      columns={columns}
+      dataSource={data}
+      rowKey="supplier_id"
+      pagination={false}
+      size="small"
+      scroll={{ y: 270, x: 'max-content' }}
+    />
+  )
 }

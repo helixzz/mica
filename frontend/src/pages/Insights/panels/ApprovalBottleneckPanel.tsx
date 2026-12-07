@@ -1,118 +1,180 @@
-import React, { useEffect, useState } from 'react';
-import { Card, Row, Col, Statistic, Progress, Typography, Spin, Empty, Table } from 'antd';
-import { api, ApprovalBottleneckData } from '@/api';
-import { useTranslation } from 'react-i18next';
-import { PanelProps } from '../PanelRegistry';
+import { useEffect, useState } from 'react'
+import { Col, Empty, Progress, Row, Skeleton, Table, Typography } from 'antd'
+import type { ColumnsType } from 'antd/es/table'
+import { useTranslation } from 'react-i18next'
 
-const { Text, Title } = Typography;
+import { api, type ApprovalBottleneckData } from '@/api'
 
-export default function ApprovalBottleneckPanel({ width, height }: PanelProps) {
-  const { t } = useTranslation();
-  const [loading, setLoading] = useState(true);
-  const [data, setData] = useState<ApprovalBottleneckData | null>(null);
+import { type PanelProps } from '../PanelRegistry'
+
+const { Text } = Typography
+
+export default function ApprovalBottleneckPanel({ refreshKey = 0 }: PanelProps) {
+  const { t } = useTranslation()
+  const [loading, setLoading] = useState(true)
+  const [data, setData] = useState<ApprovalBottleneckData | null>(null)
 
   useEffect(() => {
+    let cancelled = false
     async function fetchData() {
       try {
-        setLoading(true);
-        const result = await api.getInsightsApprovalBottleneck();
-        setData(result);
+        setLoading(true)
+        const result = await api.getInsightsApprovalBottleneck()
+        if (!cancelled) setData(result)
       } catch (error) {
-        console.error('Failed to fetch approval bottleneck data:', error);
+        console.error('Failed to fetch approval bottleneck data:', error)
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false)
       }
     }
-
-    fetchData();
-  }, []);
+    void fetchData()
+    return () => {
+      cancelled = true
+    }
+  }, [refreshKey])
 
   if (loading) {
-    return (
-      <Card title={t('insights.approval_bottleneck')} variant="borderless" style={{ height: '100%' }}>
-        <div style={{ textAlign: 'center', padding: '40px 0' }}>
-          <Spin />
-        </div>
-      </Card>
-    );
+    return <Skeleton active paragraph={{ rows: 5 }} />
   }
 
   if (!data) {
-    return (
-      <Card title={t('insights.approval_bottleneck')} variant="borderless" style={{ height: '100%' }}>
-        <Empty />
-      </Card>
-    );
+    return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} />
   }
 
-  const maxStageHours = Math.max(...data.stages.map(s => s.avg_hours), 1);
+  const maxStageHours = Math.max(...data.stages.map((s) => s.avg_hours), 1)
 
-  const columns = [
+  const columns: ColumnsType<ApprovalBottleneckData['top_pending_approvers'][number]> = [
     {
-      title: t('user.name', '姓名'),
-      dataIndex: 'name',
-      key: 'name',
+      title: t('field.display_name'),
+      dataIndex: 'display_name',
+      key: 'display_name',
+      ellipsis: true,
     },
     {
       title: t('insights.pending_approvals'),
       dataIndex: 'pending_count',
       key: 'pending_count',
+      align: 'right',
+      width: 72,
+      render: (v: number) => <span style={{ fontFamily: 'var(--font-mono)' }}>{v}</span>,
     },
     {
       title: t('insights.avg_hours'),
       dataIndex: 'avg_age_hours',
       key: 'avg_age_hours',
+      align: 'right',
+      width: 84,
       render: (hours: number) => (
-        <Text type={hours > 48 ? 'danger' : undefined}>{hours.toFixed(1)}</Text>
-      )
-    }
-  ];
+        <Text
+          type={hours > 48 ? 'danger' : undefined}
+          style={{ fontFamily: 'var(--font-mono)' }}
+        >
+          {hours.toFixed(1)}h
+        </Text>
+      ),
+    },
+  ]
 
   return (
-    <Card title={t('insights.approval_bottleneck')} variant="borderless" style={{ height: '100%' }} styles={{ body: { height: 'calc(100% - 58px)', overflow: 'auto' } }}>
-      <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>
-        <Col span={8}>
-          <Statistic title={t('insights.pending_approvals')} value={data.total_pending} />
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {/* Compact KPI strip */}
+      <Row gutter={10}>
+        {[
+          {
+            label: t('insights.pending_approvals'),
+            value: String(data.total_pending),
+            color: undefined,
+          },
+          {
+            label: t('insights.approved_30d'),
+            value: String(data.total_approved_30d),
+            color: 'var(--color-state-success-600)',
+          },
+          {
+            label: t('insights.avg_hours'),
+            value: `${data.avg_time_to_approve.toFixed(1)}h`,
+            color:
+              data.avg_time_to_approve > 48 ? 'var(--color-state-error-600)' : undefined,
+          },
+        ].map((kpi) => (
+          <Col span={8} key={kpi.label}>
+            <div
+              style={{
+                background: 'var(--color-bg-subtle)',
+                border: '1px solid var(--color-border-hairline)',
+                borderRadius: 'var(--radius-md)',
+                padding: '8px 10px',
+              }}
+            >
+              <Text type="secondary" style={{ fontSize: 12, display: 'block' }} ellipsis>
+                {kpi.label}
+              </Text>
+              <Text
+                strong
+                style={{
+                  fontSize: 18,
+                  fontWeight: 600,
+                  fontFamily: 'var(--font-mono)',
+                  color: kpi.color,
+                }}
+              >
+                {kpi.value}
+              </Text>
+            </div>
+          </Col>
+        ))}
+      </Row>
+
+      <Row gutter={[14, 14]}>
+        <Col xs={24} md={11}>
+          <Text strong style={{ fontSize: 12, display: 'block', marginBottom: 8 }}>
+            {t('insights.stages_analysis')}
+          </Text>
+          {data.stages.length === 0 ? (
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} />
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {data.stages.map((stage) => (
+                <div key={stage.stage_label}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
+                    <Text style={{ fontSize: 12 }}>{stage.stage_label}</Text>
+                    <Text
+                      type={stage.avg_hours > 48 ? 'danger' : 'secondary'}
+                      style={{ fontSize: 12, fontFamily: 'var(--font-mono)' }}
+                    >
+                      {stage.avg_hours.toFixed(1)}h
+                    </Text>
+                  </div>
+                  <Progress
+                    percent={(stage.avg_hours / maxStageHours) * 100}
+                    showInfo={false}
+                    size="small"
+                    strokeColor={
+                      stage.avg_hours > 48
+                        ? 'var(--color-state-error-500)'
+                        : 'var(--color-primary-500)'
+                    }
+                    style={{ marginBottom: 0 }}
+                  />
+                </div>
+              ))}
+            </div>
+          )}
         </Col>
-        <Col span={8}>
-          <Statistic title={t('insights.approved_30d')} value={data.total_approved_30d} valueStyle={{ color: 'var(--color-viz-positive)' }} />
-        </Col>
-        <Col span={8}>
-          <Statistic 
-            title={t('insights.avg_hours')} 
-            value={data.avg_time_to_approve.toFixed(1)} 
-            valueStyle={{ color: data.avg_time_to_approve > 48 ? 'var(--color-viz-critical)' : undefined }}
+        <Col xs={24} md={13}>
+          <Text strong style={{ fontSize: 12, display: 'block', marginBottom: 8 }}>
+            {t('insights.top_pending')}
+          </Text>
+          <Table
+            columns={columns}
+            dataSource={data.top_pending_approvers}
+            rowKey="user_id"
+            pagination={false}
+            size="small"
+            scroll={{ y: 170 }}
           />
         </Col>
       </Row>
-
-      <div style={{ marginBottom: 24 }}>
-        <Title level={5} style={{ fontSize: 14, marginBottom: 16 }}>{t('insights.stages_analysis', '各节点平均耗时')}</Title>
-        {data.stages.map(stage => (
-          <div key={stage.stage_label} style={{ marginBottom: 12 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-              <Text>{stage.stage_label}</Text>
-              <Text type={stage.avg_hours > 48 ? 'danger' : 'secondary'}>{stage.avg_hours.toFixed(1)}h</Text>
-            </div>
-            <Progress 
-              percent={(stage.avg_hours / maxStageHours) * 100} 
-              showInfo={false} 
-              strokeColor={stage.avg_hours > 48 ? 'var(--color-viz-critical)' : 'var(--color-primary-500)'}
-            />
-          </div>
-        ))}
-      </div>
-
-      <div>
-        <Title level={5} style={{ fontSize: 14, marginBottom: 16 }}>{t('insights.top_pending', '待审批积压排行')}</Title>
-        <Table 
-          columns={columns} 
-          dataSource={data.top_pending_approvers} 
-          rowKey="name"
-          pagination={false}
-          size="small"
-        />
-      </div>
-    </Card>
-  );
+    </div>
+  )
 }

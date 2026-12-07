@@ -47,24 +47,48 @@ router = APIRouter(prefix="/insights", tags=["insights"])
 ROLE_DEFAULTS: dict[str, list[dict]] = {
     UserRole.REQUESTER.value: [
         {"panel_id": "delivery_calendar", "x": 0, "y": 0, "w": 12, "h": 6},
+        {"panel_id": "workflow_kanban", "x": 0, "y": 6, "w": 12, "h": 6},
     ],
     UserRole.IT_BUYER.value: [
         {"panel_id": "workflow_kanban", "x": 0, "y": 0, "w": 12, "h": 6},
-        {"panel_id": "delivery_calendar", "x": 0, "y": 6, "w": 12, "h": 6},
+        {"panel_id": "anomaly_wall", "x": 0, "y": 6, "w": 6, "h": 6},
+        {"panel_id": "supplier_scorecard", "x": 6, "y": 6, "w": 6, "h": 6},
+        {"panel_id": "delivery_calendar", "x": 0, "y": 12, "w": 12, "h": 6},
+        {"panel_id": "category_radar", "x": 0, "y": 18, "w": 6, "h": 6},
+        {"panel_id": "approval_bottleneck", "x": 6, "y": 18, "w": 6, "h": 6},
     ],
     UserRole.DEPT_MANAGER.value: [
-        {"panel_id": "workflow_kanban", "x": 0, "y": 0, "w": 12, "h": 6},
+        {"panel_id": "approval_bottleneck", "x": 0, "y": 0, "w": 6, "h": 6},
+        {"panel_id": "budget_gauge", "x": 6, "y": 0, "w": 6, "h": 6},
+        {"panel_id": "workflow_kanban", "x": 0, "y": 6, "w": 12, "h": 6},
+        {"panel_id": "delivery_calendar", "x": 0, "y": 12, "w": 12, "h": 6},
     ],
     UserRole.PROCUREMENT_MGR.value: [
         {"panel_id": "workflow_kanban", "x": 0, "y": 0, "w": 12, "h": 6},
-        {"panel_id": "delivery_calendar", "x": 0, "y": 6, "w": 12, "h": 6},
+        {"panel_id": "anomaly_wall", "x": 0, "y": 6, "w": 6, "h": 6},
+        {"panel_id": "cash_flow", "x": 6, "y": 6, "w": 6, "h": 6},
+        {"panel_id": "approval_bottleneck", "x": 0, "y": 12, "w": 6, "h": 6},
+        {"panel_id": "budget_gauge", "x": 6, "y": 12, "w": 6, "h": 6},
+        {"panel_id": "supplier_scorecard", "x": 0, "y": 18, "w": 6, "h": 6},
+        {"panel_id": "category_radar", "x": 6, "y": 18, "w": 6, "h": 6},
+        {"panel_id": "delivery_calendar", "x": 0, "y": 24, "w": 12, "h": 6},
     ],
     UserRole.FINANCE_AUDITOR.value: [
-        {"panel_id": "delivery_calendar", "x": 0, "y": 0, "w": 12, "h": 6},
+        {"panel_id": "cash_flow", "x": 0, "y": 0, "w": 6, "h": 6},
+        {"panel_id": "budget_gauge", "x": 6, "y": 0, "w": 6, "h": 6},
+        {"panel_id": "anomaly_wall", "x": 0, "y": 6, "w": 6, "h": 6},
+        {"panel_id": "approval_bottleneck", "x": 6, "y": 6, "w": 6, "h": 6},
+        {"panel_id": "delivery_calendar", "x": 0, "y": 12, "w": 12, "h": 6},
     ],
     UserRole.ADMIN.value: [
         {"panel_id": "workflow_kanban", "x": 0, "y": 0, "w": 12, "h": 6},
-        {"panel_id": "delivery_calendar", "x": 0, "y": 6, "w": 12, "h": 6},
+        {"panel_id": "anomaly_wall", "x": 0, "y": 6, "w": 6, "h": 6},
+        {"panel_id": "cash_flow", "x": 6, "y": 6, "w": 6, "h": 6},
+        {"panel_id": "approval_bottleneck", "x": 0, "y": 12, "w": 6, "h": 6},
+        {"panel_id": "budget_gauge", "x": 6, "y": 12, "w": 6, "h": 6},
+        {"panel_id": "supplier_scorecard", "x": 0, "y": 18, "w": 6, "h": 6},
+        {"panel_id": "category_radar", "x": 6, "y": 18, "w": 6, "h": 6},
+        {"panel_id": "delivery_calendar", "x": 0, "y": 24, "w": 12, "h": 6},
     ],
 }
 

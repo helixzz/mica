@@ -184,10 +184,12 @@ async def test_get_dashboard_config_returns_role_defaults_when_no_saved_config(a
     assert resp.status_code == 200
     data = resp.json()
     assert "panels" in data
-    assert len(data["panels"]) == 2
+    assert len(data["panels"]) == 6
     panel_ids = [p["panel_id"] for p in data["panels"]]
     assert "workflow_kanban" in panel_ids
     assert "delivery_calendar" in panel_ids
+    assert "anomaly_wall" in panel_ids
+    assert "supplier_scorecard" in panel_ids
 
 
 async def test_save_dashboard_config_upserts(alice_client):
@@ -1198,7 +1200,7 @@ async def test_role_defaults_returns_role_specific_panels(alice_client):
     assert resp.status_code == 200
     data = resp.json()
     assert "panels" in data
-    assert len(data["panels"]) == 2
+    assert len(data["panels"]) == 6
     panel_ids = [p["panel_id"] for p in data["panels"]]
     assert "workflow_kanban" in panel_ids
 
