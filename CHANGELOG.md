@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.80.2] — 2026-12-07
+
+### 改进（PDF 压缩改为基于内容实质判定：仅压缩纯图像扫描件，永不处理文本类 PDF）
+
+- **按内容本质而非文档类别判定**：[pdf_compress.py](backend/app/services/pdf_compress.py) 改用 PyMuPDF 实时检测 PDF 文本层与图像页——凡是包含真实文字层（非空白字符 > 20）的数字文本类 PDF（无论发票、电子合同、报价单、签收单），以及含数字签章（`/ByteRange` + `/Sig`）、内嵌附件或小于 `1 MiB` 的 PDF，**一律原字节无损保存**；仅对 `>= 1 MiB` 且无文字层的**纯图像扫描件 PDF** 执行降采样压缩。
+
 ## [v1.80.1] — 2026-12-07
 
 ### 紧急修复（禁止压缩电子发票与签章/小体积 PDF，根治数电票乱码与版式错位）

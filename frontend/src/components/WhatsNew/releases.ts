@@ -24,6 +24,17 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.80.2',
+    date: '2026-12-07',
+    items: [
+      {
+        kind: 'improvement',
+        zh: 'PDF 上传压缩升级为“基于内容实质检测”：仅对大于 1 MB 且无文字层的纯图像扫描件执行压缩，所有含文字层的电子 PDF（发票、合同、报价单、签收单）与数字签章文件一律原字节无损保存。',
+        en: 'Upgraded PDF compression to content-based detection: only heavy (>= 1 MiB) image-only scans are compressed; all text-bearing digital PDFs and signed documents are preserved bit-for-bit.',
+      },
+    ],
+  },
+  {
     version: '1.80.1',
     date: '2026-12-07',
     items: [
