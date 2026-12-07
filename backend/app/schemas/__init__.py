@@ -984,6 +984,9 @@ class PaymentOut(BaseModel):
     transaction_ref: str | None
     status: str
     notes: str | None
+    invoice_timing: str | None = None
+    invoice_due_date: date | None = None
+    invoice_id: UUID | None = None
     created_at: datetime
 
 

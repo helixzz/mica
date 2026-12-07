@@ -1736,6 +1736,7 @@
       "invoice_files_label": "发票附件（必填）",
       "select_existing_invoice": "从已有发票带出附件",
       "upload_invoice_file": "上传发票文件",
+      "auto_ingest_invoice_hint": "提交时将自动识别所传发票并同步入库到 Mica 发票台账",
       "other_files_label": "其他附件（选填）",
       "upload_other_file": "上传其他附件",
       "validation_approver_required": "请为「{{node}}」选择至少一位审批人",

@@ -769,6 +769,11 @@ export function FeishuPaymentApprovalModal({
                     {t('feishu.payment.upload_invoice_file')}
                   </Button>
                 </Upload>
+                {!row.selected_invoice_id && row.selected_invoice_doc_ids.length > 0 && (
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    {t('feishu.payment.auto_ingest_invoice_hint')}
+                  </Typography.Text>
+                )}
               </Space>
             </Col>
           )}

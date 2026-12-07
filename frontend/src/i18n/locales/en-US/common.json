@@ -1731,6 +1731,7 @@
       "invoice_files_label": "Invoice Files (Required)",
       "select_existing_invoice": "Attach from existing invoice",
       "upload_invoice_file": "Upload Invoice File",
+      "auto_ingest_invoice_hint": "Uploaded invoices will be auto-extracted and added to Mica's Invoice ledger on submit",
       "other_files_label": "Other Attachments (Optional)",
       "upload_other_file": "Upload Other File",
       "validation_approver_required": "Select at least one approver for \"{{node}}\"",

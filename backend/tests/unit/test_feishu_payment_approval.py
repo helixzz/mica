@@ -829,3 +829,132 @@ async def test_format_mica_reason_is_idempotent_and_approver_labels_prefer_named
         client=None,
     )
     assert labels["ou_shared_001"] == alice.display_name
+
+
+async def test_auto_ingest_uploaded_invoice_on_submit_and_payment_out_fields(
+    seeded_db_session, tmp_path, monkeypatch
+):
+    from app.models import Invoice
+    from app.schemas import PaymentListOut
+    from app.services.invoice_extract import InvoiceExtract
+
+    db = seeded_db_session
+    svc.clear_definition_cache()
+    await _seed_feishu_params(db)
+    buyer = (await db.execute(select(User).where(User.username == "alice"))).scalar_one()
+    buyer.feishu_user_id = "u_buyer_inv_01"
+    await db.flush()
+
+    _company, _pr, _po, _contract, schedule, contract_doc = await _seed_contract_schedule_graph(
+        db, buyer=buyer
+    )
+    monkeypatch.setattr("app.services.documents._media_root", lambda: tmp_path)
+
+    # Write both fake contract and invoice PDFs under tmp_path/uploads media root.
+    (tmp_path / "uploads" / "aa").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "uploads" / "aa" / "fake.pdf").write_bytes(b"%PDF-1.4 dummy contract")
+    inv_file = tmp_path / "uploads" / "aa" / "26312000006158888416.pdf"
+    inv_file.write_bytes(b"%PDF-1.4 dummy invoice content")
+    inv_doc = Document(
+        id=new_uuid(),
+        storage_key="aa/26312000006158888416.pdf",
+        storage_backend="local",
+        original_filename="26312000006158888416.pdf",
+        content_type="application/pdf",
+        file_size=inv_file.stat().st_size,
+        content_hash=f"hash-{new_uuid()}",
+        doc_category="invoice",
+        uploaded_by_id=buyer.id,
+    )
+    db.add(inv_doc)
+    await db.flush()
+
+    fake = AsyncMock()
+    fake._request.side_effect = FeishuError("no contact scope", code=99991672)
+    fake.get_approval_definition.return_value = {"code": 0, "data": SAMPLE_DEFINITION_DATA}
+    fake.upload_approval_file.return_value = {"code": "FILE_CODE_INV", "url": "https://x"}
+    fake.create_approval_instance.return_value = {
+        "code": 0,
+        "data": {"instance_code": "INST-AUTO-INV-1"},
+    }
+    fake.get_approval_instance.return_value = {
+        "code": 0,
+        "data": {
+            "serial_number": "202612070099",
+            "status": "PENDING",
+            "task_list": [],
+            "timeline": [],
+        },
+    }
+
+    async def _fake_extract(_db, _actor, _content, _ct, _fn=""):
+        return InvoiceExtract(
+            invoice_number="263120000061588",  # truncated 15-digit OCR should be completed to 20-digit
+            invoice_date="2026-09-28",
+            seller_tax_id="91310114786745425W",
+            subtotal="5973451.33",
+            tax_amount="776548.67",
+            total_amount="6750000.00",
+            currency="CNY",
+            confidence=0.9,
+        )
+
+    monkeypatch.setattr("app.services.invoice_extract.extract_invoice", _fake_extract)
+
+    with (
+        patch.object(svc, "FeishuClient", return_value=fake),
+        patch.object(
+            svc,
+            "generate_payment_document",
+            new=AsyncMock(return_value=(b"xlsx-bytes", "payment_form.xlsx")),
+        ),
+    ):
+        approval = await svc.submit_payment_approval(
+            db,
+            buyer,
+            reason="支付首付款含发票",
+            payment_deadline=date(2026, 12, 10),
+            node_approvers={"node_team": ["ou_team_1"], "node_mgmt": ["ou_mgmt_1"]},
+            items=[
+                {
+                    "schedule_id": str(schedule.id),
+                    "is_foreign": False,
+                    "project_name": "ACME Compute Nodes",
+                    "fee_attribution": "rd",
+                    "contract_entity": _company.name_zh,
+                    "contract_number": _contract.contract_number,
+                    "amount": "6750000.00",
+                    "currency": "CNY",
+                    "payee_name": "Acme Hardware Co",
+                    "payee_bank": "ICBC",
+                    "payee_bank_account": "62220001",
+                    "has_invoice": True,
+                    "invoice_id": None,
+                    "auto_generate_payment_form": True,
+                    "contract_document_ids": [str(contract_doc.id)],
+                    "invoice_document_ids": [str(inv_doc.id)],
+                }
+            ],
+        )
+
+    # Verify formal Invoice was created with complete 20-digit invoice number and exact tax split.
+    inv = (
+        await db.execute(select(Invoice).where(Invoice.invoice_number == "26312000006158888416"))
+    ).scalar_one()
+    assert inv.subtotal == Decimal("5973451.33")
+    assert inv.tax_amount == Decimal("776548.67")
+    assert inv.total_amount == Decimal("6750000.00")
+    assert inv.tax_number == "91310114786745425W"
+    assert inv.invoice_date == date(2026, 9, 28)
+
+    # Verify PaymentRecord and FeishuPaymentApprovalItem are both linked to the created Invoice,
+    # and PaymentListOut serializes invoice_timing & invoice_id cleanly.
+    item_out = approval.items[0]
+    assert item_out.invoice_id == inv.id
+    payment = await db.get(PaymentRecord, item_out.payment_record_id)
+    assert payment is not None
+    assert payment.invoice_id == inv.id
+    assert payment.invoice_timing == "prepaid"
+    serialized = PaymentListOut.model_validate(payment)
+    assert serialized.invoice_timing == "prepaid"
+    assert serialized.invoice_id == inv.id

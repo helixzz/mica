@@ -24,6 +24,7 @@ import asyncio
 import json
 import logging
 import mimetypes
+import re
 import time
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
@@ -778,6 +779,182 @@ async def _serialize_invoice_candidate(db: AsyncSession, inv: Invoice) -> dict[s
     }
 
 
+def _parse_iso_date(raw: str | None) -> date | None:
+    if not raw:
+        return None
+    text = str(raw).strip()[:10]
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        return None
+
+
+def _parse_positive_decimal(raw: Any) -> Decimal | None:
+    if raw is None or raw == "":
+        return None
+    try:
+        val = Decimal(str(raw).replace(",", "").strip())
+        return val if val > 0 else None
+    except Exception:
+        return None
+
+
+def _pick_invoice_number(extracted_num: str | None, filename: str, doc_id: UUID) -> str:
+    """Prefer a complete 20-digit Chinese e-invoice number when present in filename or OCR."""
+    ext = re.sub(r"\s+", "", extracted_num or "")
+    fn_20 = re.search(r"(?<!\d)(\d{20})(?!\d)", filename or "")
+    if fn_20:
+        full_20 = fn_20.group(1)
+        if not ext or full_20.startswith(ext) or len(ext) < 20:
+            return full_20
+    if ext:
+        return ext[:64]
+    return f"FEISHU-{doc_id.hex[:10].upper()}"
+
+
+async def _auto_ingest_invoice_documents(
+    db: AsyncSession,
+    actor: User,
+    *,
+    supplier_id: UUID,
+    currency: str,
+    fallback_amount: Decimal,
+    project_name: str,
+    doc_ids: list[UUID],
+    notes_hint: str | None = None,
+) -> Invoice | None:
+    """Auto-extract uploaded invoice PDF/image into a formal Mica Invoice record (idempotent)."""
+    from app.services import flow as flow_svc
+    from app.services.invoice_extract import extract_invoice
+
+    if not doc_ids:
+        return None
+
+    docs = (
+        (
+            await db.execute(
+                select(Document).where(Document.id.in_(doc_ids), Document.deleted_at.is_(None))
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not docs:
+        return None
+    doc_by_id = {d.id: d for d in docs}
+    ordered_docs = [doc_by_id[did] for did in doc_ids if did in doc_by_id]
+    first_doc = ordered_docs[0]
+
+    extracted = None
+    try:
+        raw_bytes = await doc_svc.read_document_bytes(first_doc)
+        extracted = await extract_invoice(
+            db,
+            actor,
+            raw_bytes,
+            first_doc.content_type or "application/pdf",
+            first_doc.original_filename or "",
+        )
+    except Exception:
+        logger.warning(
+            "feishu: auto invoice extraction failed for doc=%s; falling back to metadata",
+            first_doc.id,
+            exc_info=True,
+        )
+
+    inv_number = _pick_invoice_number(
+        extracted.invoice_number if extracted else None,
+        first_doc.original_filename or "",
+        first_doc.id,
+    )
+
+    # Deduplicate by (supplier_id, invoice_number): reuse existing invoice if already present.
+    existing = (
+        await db.execute(
+            select(Invoice).where(
+                Invoice.supplier_id == supplier_id,
+                Invoice.invoice_number == inv_number,
+            )
+        )
+    ).scalar_one_or_none()
+    if existing is not None:
+        existing_doc_ids = set(
+            (
+                await db.execute(
+                    select(InvoiceDocument.document_id).where(
+                        InvoiceDocument.invoice_id == existing.id
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        next_order = len(existing_doc_ids)
+        for d in ordered_docs:
+            if d.id not in existing_doc_ids:
+                db.add(
+                    InvoiceDocument(
+                        invoice_id=existing.id,
+                        document_id=d.id,
+                        role="invoice",
+                        display_order=next_order,
+                    )
+                )
+                next_order += 1
+        await db.commit()
+        return existing
+
+    inv_date = _parse_iso_date(extracted.invoice_date if extracted else None) or date.today()
+    tax_number = (
+        extracted.seller_tax_id.strip()
+        if extracted and extracted.seller_tax_id and extracted.seller_tax_id.strip()
+        else None
+    )
+
+    ext_sub = _parse_positive_decimal(extracted.subtotal if extracted else None)
+    ext_tax = _parse_positive_decimal(extracted.tax_amount if extracted else None)
+    ext_total = _parse_positive_decimal(extracted.total_amount if extracted else None)
+
+    if (
+        ext_sub is not None
+        and ext_tax is not None
+        and (ext_total is None or abs((ext_sub + ext_tax) - ext_total) <= Decimal("0.05"))
+    ):
+        line_unit_price = ext_sub
+        line_tax = ext_tax
+    elif ext_total is not None:
+        line_unit_price = ext_total
+        line_tax = Decimal("0")
+    else:
+        line_unit_price = fallback_amount
+        line_tax = Decimal("0")
+
+    clean_item_name = (project_name or first_doc.original_filename or inv_number)[:250]
+    invoice, _validations = await flow_svc.create_invoice(
+        db,
+        actor,
+        supplier_id=supplier_id,
+        invoice_number=inv_number,
+        invoice_date=inv_date,
+        lines_in=[
+            {
+                "line_type": "product",
+                "item_name": clean_item_name,
+                "qty": Decimal("1"),
+                "unit_price": line_unit_price,
+                "tax_amount": line_tax,
+            }
+        ],
+        tax_number=tax_number,
+        notes=notes_hint,
+        attachment_document_ids=[d.id for d in ordered_docs],
+    )
+    if currency and invoice.currency != currency:
+        invoice.currency = currency
+        await db.commit()
+    return invoice
+
+
 async def _upload_mica_document_to_feishu(
     db: AsyncSession,
     feishu: FeishuClient,
@@ -1092,6 +1269,7 @@ async def submit_payment_approval(
                     "schedule": schedule,
                     "contract": contract,
                     "po": po,
+                    "supplier_id": (contract.supplier_id if contract else None) or po.supplier_id,
                     "is_foreign": bool(item.get("is_foreign", False)),
                     "project_name": str(item["project_name"]).strip(),
                     "fee_attribution": str(item.get("fee_attribution") or "non_rd"),
@@ -1108,6 +1286,7 @@ async def submit_payment_approval(
                     "notes": str(item.get("notes") or "").strip(),
                     "has_invoice": has_invoice,
                     "invoice_id": UUID(str(item["invoice_id"])) if item.get("invoice_id") else None,
+                    "invoice_document_ids": invoice_doc_ids,
                     "payment_form_file_codes": form_file_codes,
                     "contract_file_codes": contract_file_codes,
                     "invoice_file_codes": invoice_file_codes,
@@ -1159,6 +1338,7 @@ async def submit_payment_approval(
         db.add(approval)
         await db.flush()
 
+        created_links: list[tuple[PaymentRecord, FeishuPaymentApprovalItem, dict[str, Any]]] = []
         for row_idx, row in enumerate(resolved_rows):
             schedule = row["schedule"]
             contract = row["contract"]
@@ -1191,27 +1371,64 @@ async def submit_payment_approval(
             db.add(payment)
             await db.flush()
 
-            db.add(
-                FeishuPaymentApprovalItem(
-                    id=new_uuid(),
-                    approval_id=approval.id,
-                    row_index=row_idx,
-                    payment_schedule_id=schedule.id,
-                    payment_record_id=payment.id,
-                    contract_id=contract.id if contract else None,
-                    po_id=po.id,
-                    invoice_id=row["invoice_id"],
-                    project_name=row["project_name"],
-                    amount=row["amount"],
-                    currency=row["currency"],
-                    is_foreign=row["is_foreign"],
-                    fee_attribution=row["fee_attribution"],
-                    contract_entity=row["contract_entity"],
-                    has_invoice=row["has_invoice"],
-                )
+            appr_item = FeishuPaymentApprovalItem(
+                id=new_uuid(),
+                approval_id=approval.id,
+                row_index=row_idx,
+                payment_schedule_id=schedule.id,
+                payment_record_id=payment.id,
+                contract_id=contract.id if contract else None,
+                po_id=po.id,
+                invoice_id=row["invoice_id"],
+                project_name=row["project_name"],
+                amount=row["amount"],
+                currency=row["currency"],
+                is_foreign=row["is_foreign"],
+                fee_attribution=row["fee_attribution"],
+                contract_entity=row["contract_entity"],
+                has_invoice=row["has_invoice"],
             )
+            db.add(appr_item)
+            created_links.append((payment, appr_item, row))
 
         await db.commit()
+
+        # Best-effort auto-ingest newly uploaded invoice files into Mica's Invoice ledger
+        # and link them back to the PaymentRecord + FeishuPaymentApprovalItem.
+        for payment, appr_item, row in created_links:
+            if (
+                row["has_invoice"]
+                and row["invoice_id"] is None
+                and row["invoice_document_ids"]
+                and row.get("supplier_id")
+            ):
+                try:
+                    inv = await _auto_ingest_invoice_documents(
+                        db,
+                        actor,
+                        supplier_id=row["supplier_id"],
+                        currency=row["currency"],
+                        fallback_amount=row["amount"],
+                        project_name=row["project_name"],
+                        doc_ids=row["invoice_document_ids"],
+                        notes_hint=f"Auto-ingested from Feishu payment approval {instance_code}",
+                    )
+                    if inv is not None:
+                        pay_obj = await db.get(PaymentRecord, payment.id)
+                        item_obj = await db.get(FeishuPaymentApprovalItem, appr_item.id)
+                        if pay_obj is not None:
+                            pay_obj.invoice_id = inv.id
+                        if item_obj is not None:
+                            item_obj.invoice_id = inv.id
+                        await db.commit()
+                except Exception:
+                    await db.rollback()
+                    logger.warning(
+                        "feishu: auto invoice ingest failed for approval=%s row=%s",
+                        instance_code,
+                        appr_item.row_index,
+                        exc_info=True,
+                    )
 
         # Pull initial serial_number & timeline right away (best-effort).
         try:
