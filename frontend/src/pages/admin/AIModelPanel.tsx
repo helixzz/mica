@@ -194,14 +194,14 @@ function AIModelDrawer({
             </Typography.Text>
           }
         />
-        <Form.Item label={t('admin.model_name')} name="name" help={t('admin.model_name_help')} rules={[{ required: true }]}>
+        <Form.Item label={t('admin.model_name')} name="name" tooltip={t('admin.model_name_help')} rules={[{ required: true }]}>
           <Input placeholder="qwen-max / gpt-4o / glm-4.7 / ..." />
         </Form.Item>
         <Form.Item
           label="Provider"
           name="provider"
           rules={[{ required: true }]}
-          help={t('admin.provider_help')}
+          tooltip={t('admin.provider_help')}
         >
           <Input placeholder="openai / anthropic / dashscope / volcengine / mock" />
         </Form.Item>
@@ -209,26 +209,26 @@ function AIModelDrawer({
           label="Model String"
           name="model_string"
           rules={[{ required: true }]}
-          help={t('admin.model_string_help')}
+          tooltip={t('admin.model_string_help')}
         >
           <Input placeholder="zai-org/glm-4.7 · deepseek-chat · openai/gpt-4o" />
         </Form.Item>
-        <Form.Item label="Modality" name="modality" help={t('admin.modality_help')}>
+        <Form.Item label="Modality" name="modality" tooltip={t('admin.modality_help')}>
           <Select options={[
             { value: 'text' }, { value: 'vision' }, { value: 'ocr' }, { value: 'embedding' },
           ]} />
         </Form.Item>
-        <Form.Item label="API Base" name="api_base" help={t('admin.api_base_help')}>
+        <Form.Item label="API Base" name="api_base" tooltip={t('admin.api_base_help')}>
           <Input placeholder={t('admin.api_base_placeholder')} />
         </Form.Item>
-        <Form.Item label="API Key" name="api_key" help={initial ? t('admin.api_key_help_edit') : t('admin.api_key_help_new')}>
+        <Form.Item label="API Key" name="api_key" tooltip={initial ? t('admin.api_key_help_edit') : t('admin.api_key_help_new')}>
           <Input.Password />
         </Form.Item>
         <Space>
-          <Form.Item label="Timeout (s)" name="timeout_s" help={t('admin.timeout_help')}>
+          <Form.Item label="Timeout (s)" name="timeout_s" tooltip={t('admin.timeout_help')}>
             <InputNumber min={1} max={300} />
           </Form.Item>
-          <Form.Item label="Priority" name="priority" help={t('admin.priority_help')}>
+          <Form.Item label="Priority" name="priority" tooltip={t('admin.priority_help')}>
             <InputNumber />
           </Form.Item>
           <Form.Item label={t('common.enabled')} name="is_active" valuePropName="checked">

@@ -204,7 +204,7 @@ export function PaymentModal({ open, po, onClose, onDone, busy, setBusy, initial
           {contractId && scheduleOptions.length > 0 && (
             <Form.Item
               label={t('po.payment_linked_schedule')}
-              help={t('po.payment_linked_schedule_help')}
+              tooltip={t('po.payment_linked_schedule_help')}
             >
               <Select
                 allowClear
@@ -223,12 +223,12 @@ export function PaymentModal({ open, po, onClose, onDone, busy, setBusy, initial
 
           <Row gutter={12}>
             <Col span={12}>
-              <Form.Item label={t('field.amount')} help={t('po.payment_amount_help')} required>
+              <Form.Item label={t('field.amount')} tooltip={t('po.payment_amount_help')} required>
                 <InputNumber min={0} value={amount} onChange={(v) => setAmount(Number(v ?? 0))} style={{ width: '100%' }} />
               </Form.Item>
             </Col>
             <Col span={12}>
-              <Form.Item label={t('field.payment_method')} help={t('po.payment_method_help')}>
+              <Form.Item label={t('field.payment_method')} tooltip={t('po.payment_method_help')}>
                 <Select
                   value={method}
                   onChange={setMethod}
@@ -243,17 +243,17 @@ export function PaymentModal({ open, po, onClose, onDone, busy, setBusy, initial
           </Row>
           <Row gutter={12}>
             <Col span={12}>
-              <Form.Item label={t('field.due_date')} help={t('po.payment_due_date_help')}>
+              <Form.Item label={t('field.due_date')} tooltip={t('po.payment_due_date_help')}>
                 <DatePicker value={dueDate} onChange={setDueDate} style={{ width: '100%' }} />
               </Form.Item>
             </Col>
             <Col span={12}>
-              <Form.Item label={t('field.payment_date')} help={t('po.payment_date_help')}>
+              <Form.Item label={t('field.payment_date')} tooltip={t('po.payment_date_help')}>
                 <DatePicker value={payDate} onChange={setPayDate} style={{ width: '100%' }} />
               </Form.Item>
             </Col>
           </Row>
-          <Form.Item label={t('field.transaction_ref')} help={t('po.payment_ref_help')}>
+          <Form.Item label={t('field.transaction_ref')} tooltip={t('po.payment_ref_help')}>
             <Input value={txRef} onChange={(e) => setTxRef(e.target.value)} />
           </Form.Item>
         </Form>

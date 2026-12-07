@@ -1,11 +1,12 @@
 import { useTranslation } from 'react-i18next'
-import { Button, Card, Col, DatePicker, Form, Input, Row, Select, Space, Typography, message } from 'antd'
-import { DeleteOutlined, PlusOutlined } from '@ant-design/icons'
+import { Button, Card, Col, DatePicker, Form, Input, InputNumber, Row, Select, Space, message } from 'antd'
+import { DeleteOutlined, PlusOutlined, QuestionCircleOutlined } from '@ant-design/icons'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api, type Item, type Supplier } from '@/api'
 import { client, extractError } from '@/api/client'
 import { ItemPickerWithCreate } from '@/components/ItemPickerWithCreate'
+import { FormSection, PageHeader, StickyFormBar, micaRequiredMark } from '@/components/ui'
 
 interface LineForm { key: number; item_id: string | null; item_name: string; specification: string; qty: number; uom: string }
 
@@ -80,57 +81,105 @@ export default function RFQNewPage() {
   }
 
   return (
-    <Space direction="vertical" size="large" style={{ width: '100%' }}>
-      <Typography.Title level={3}>{t('rfq.new')}</Typography.Title>
+    <Space direction="vertical" size={20} style={{ width: '100%' }}>
+      <PageHeader title={t('rfq.new')} />
       <Card>
-        <Form form={form} layout="vertical">
-          <Row gutter={16}>
-            <Col span={12}><Form.Item label={t('field.title')} name="title" help={t('rfq.title_help')} rules={[{ required: true }]}><Input placeholder={t('rfq.title_placeholder')} /></Form.Item></Col>
-            <Col span={6}><Form.Item label={t('field.deadline')} name="deadline" help={t('rfq.deadline_help')}><DatePicker style={{ width: '100%' }} /></Form.Item></Col>
-          </Row>
-          <Form.Item label={t('field.notes')} name="notes" help={t('rfq.notes_help')}><Input.TextArea rows={2} /></Form.Item>
+        <Form form={form} layout="vertical" requiredMark={micaRequiredMark}>
+          <FormSection index="01" title={t('rfq.section_info', '询价基本信息')}>
+            <Row gutter={16}>
+              <Col xs={24} md={16}>
+                <Form.Item
+                  label={t('field.title')}
+                  name="title"
+                  tooltip={{ title: t('rfq.title_help'), icon: <QuestionCircleOutlined /> }}
+                  rules={[{ required: true }]}
+                >
+                  <Input placeholder={t('rfq.title_placeholder')} />
+                </Form.Item>
+              </Col>
+              <Col xs={24} md={8}>
+                <Form.Item
+                  label={t('field.deadline')}
+                  name="deadline"
+                  tooltip={{ title: t('rfq.deadline_help'), icon: <QuestionCircleOutlined /> }}
+                >
+                  <DatePicker style={{ width: '100%' }} />
+                </Form.Item>
+              </Col>
+            </Row>
+            <Form.Item label={t('field.notes')} name="notes" style={{ marginBottom: 0 }}>
+              <Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} placeholder={t('rfq.notes_help')} />
+            </Form.Item>
+          </FormSection>
+
+          <FormSection index="02" title={t('rfq.rfq_items')} description={t('rfq.items_help')}>
+            {lines.map((l) => (
+              <Row key={l.key} gutter={[10, 8]} style={{ marginBottom: 8 }} align="middle">
+                <Col xs={24} md={10}>
+                  <ItemPickerWithCreate
+                    placeholder={t('placeholder.select_item')}
+                    value={l.item_id ?? undefined}
+                    onChange={(v, picked) => onItemPicked(l.key, v, picked)}
+                  />
+                </Col>
+                <Col xs={12} md={4}>
+                  <InputNumber
+                    min={0.0001}
+                    value={l.qty}
+                    onChange={(v) => updateLine(l.key, 'qty', Number(v ?? 1))}
+                    addonAfter={l.uom}
+                    style={{ width: '100%' }}
+                  />
+                </Col>
+                <Col xs={10} md={8}>
+                  <Input
+                    value={l.specification}
+                    onChange={(e) => updateLine(l.key, 'specification', e.target.value)}
+                    placeholder={t('rfq.spec_placeholder')}
+                  />
+                </Col>
+                <Col xs={2} md={2} style={{ textAlign: 'right' }}>
+                  <Button
+                    type="text"
+                    danger
+                    disabled={lines.length <= 1}
+                    icon={<DeleteOutlined />}
+                    onClick={() => removeLine(l.key)}
+                  />
+                </Col>
+              </Row>
+            ))}
+            <Button type="dashed" icon={<PlusOutlined />} onClick={addLine} block style={{ height: 36 }}>
+              {t('rfq.add_item')}
+            </Button>
+          </FormSection>
+
+          <FormSection index="03" title={t('rfq.invited_suppliers')} description={t('rfq.suppliers_help')}>
+            <Select
+              mode="multiple"
+              style={{ width: '100%' }}
+              placeholder={t('rfq.select_suppliers')}
+              value={selectedSuppliers}
+              onChange={setSelectedSuppliers}
+              options={suppliers.map((s) => ({ value: s.id, label: s.name }))}
+              showSearch
+              optionFilterProp="label"
+            />
+          </FormSection>
         </Form>
-
-        <Typography.Text strong>{t('rfq.rfq_items')}</Typography.Text>
-        <Typography.Text type="secondary" style={{ display: 'block', marginTop: 4, marginBottom: 8 }}>{t('rfq.items_help')}</Typography.Text>
-        <div style={{ marginBottom: 8 }} />
-        {lines.map((l) => (
-          <Row key={l.key} gutter={8} style={{ marginBottom: 8 }}>
-            <Col span={10}>
-              <ItemPickerWithCreate
-                placeholder={t('placeholder.select_item')}
-                value={l.item_id ?? undefined}
-                onChange={(v, picked) => onItemPicked(l.key, v, picked)}
-              />
-            </Col>
-            <Col span={4}>
-              <Input
-                value={l.qty.toString()}
-                onChange={(e) => updateLine(l.key, 'qty', Number(e.target.value) || 1)}
-                suffix={l.uom}
-              />
-            </Col>
-            <Col span={8}><Input value={l.specification} onChange={(e) => updateLine(l.key, 'specification', e.target.value)} placeholder={t('rfq.spec_placeholder')} /></Col>
-            <Col span={2}>{lines.length > 1 && <Button danger icon={<DeleteOutlined />} onClick={() => removeLine(l.key)} />}</Col>
-          </Row>
-        ))}
-        <Button type="dashed" icon={<PlusOutlined />} onClick={addLine} block>{t('rfq.add_item')}</Button>
-
-        <div style={{ marginTop: 16 }}>
-          <Typography.Text strong>{t('rfq.invited_suppliers')}</Typography.Text>
-          <Typography.Text type="secondary" style={{ display: 'block', marginTop: 4 }}>{t('rfq.suppliers_help')}</Typography.Text>
-          <Select mode="multiple" style={{ width: '100%', marginTop: 8 }} placeholder={t('rfq.select_suppliers')}
-            value={selectedSuppliers} onChange={setSelectedSuppliers}
-            options={suppliers.map((s) => ({ value: s.id, label: s.name }))}
-            showSearch optionFilterProp="label" />
-        </div>
       </Card>
 
-      <Space>
-        <Button onClick={() => navigate('/rfqs')}>{t('button.cancel')}</Button>
-        <Button onClick={() => onSubmit(true)} loading={submitting}>{t('rfq.save_draft')}</Button>
-        <Button type="primary" onClick={() => onSubmit(false)} loading={submitting}>{t('rfq.save_and_send')}</Button>
-      </Space>
+      <StickyFormBar>
+        <Button type="text" onClick={() => navigate('/rfqs')}>
+          {t('button.cancel')}
+        </Button>
+        <Button onClick={() => void onSubmit(true)} loading={submitting}>
+          {t('rfq.save_draft')}
+        </Button>
+        <Button type="primary" onClick={() => void onSubmit(false)} loading={submitting}>
+          {t('rfq.save_and_send')}
+        </Button>
+      </StickyFormBar>
     </Space>
   )
 }

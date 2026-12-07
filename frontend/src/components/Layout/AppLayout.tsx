@@ -63,7 +63,7 @@ const FORM_PAGE_PATTERNS = [
   /^\/rfqs\/new(\/|$)/,
   /^\/rfqs\/[^/]+\/edit$/,
 ];
-const FORM_PAGE_MAX_WIDTH = 1440;
+const FORM_PAGE_MAX_WIDTH = 1040;
 
 export function AppLayout() {
   const { t } = useTranslation();

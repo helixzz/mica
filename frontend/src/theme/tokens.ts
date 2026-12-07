@@ -88,12 +88,14 @@ export const tokens = {
         subtle: '#F7F6F5',
         elevated: '#FFFFFF',
         sunken: '#EFECE9',
+        input: '#FFFFFF',
       },
       dark: {
         bg: '#161514', // ★ warm Onyx
         subtle: '#1A1816',
         elevated: '#1F1D1B',
         sunken: '#0F0E0D',
+        input: '#171513', // 1 step deeper than card elevated for crisp dark input wells
       },
     },
     text: {
@@ -101,6 +103,8 @@ export const tokens = {
         primary: '#1F1C19',
         secondary: '#4F4943',
         tertiary: '#8F8881',
+        help: '#78716A',
+        placeholder: '#9C958E',
         disabled: '#CFCAC5',
         inverse: '#FFFFFF',
       },
@@ -108,6 +112,8 @@ export const tokens = {
         primary: '#F7F6F5',
         secondary: '#D5D0CB',
         tertiary: '#9E9790',
+        help: '#948D85',
+        placeholder: '#6E6862',
         disabled: '#4F4943',
         inverse: '#0F0E0D',
       },
@@ -117,12 +123,14 @@ export const tokens = {
         hairline: '#E8E4DF', // ★ primary 1px border
         subtle: '#EFECE9',
         default: '#DFDBD7',
+        input: '#D8D3CE',
         strong: '#AFA9A3',
       },
       dark: {
         hairline: '#2F2B27', // ★ primary 1px border in dark mode
         subtle: '#26221F',
         default: '#3A3632',
+        input: '#3A3632',
         strong: '#5A544E',
       },
     },

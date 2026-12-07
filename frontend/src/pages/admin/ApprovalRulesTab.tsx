@@ -176,18 +176,18 @@ export function ApprovalRulesTab() {
         <Space style={{ float: 'right' }}><Button onClick={() => { setDrawerOpen(false); setEditingRule(null) }}>{t('button.cancel')}</Button><Button type="primary" onClick={handleSave}>{t('button.save')}</Button></Space>
       }>
         <Form form={form} layout="vertical">
-          <Form.Item name="name" label={t('field.title')} help={t('admin.rule_name_help')} rules={[{ required: true }]}>
+          <Form.Item name="name" label={t('field.title')} tooltip={t('admin.rule_name_help')} rules={[{ required: true }]}>
             <Input placeholder={t('admin.rule_name_placeholder')} />
           </Form.Item>
-          <Form.Item name="biz_type" label={t('admin.biz_type')} help={t('admin.biz_type_help')} rules={[{ required: true }]}>
+          <Form.Item name="biz_type" label={t('admin.biz_type')} tooltip={t('admin.biz_type_help')} rules={[{ required: true }]}>
             <Select options={bizTypeOptions} />
           </Form.Item>
-          <Form.Item name="amount_min" label={t('admin.min_amount')} help={t('admin.min_amount_help')}><InputNumber style={{ width: '100%' }} min={0} /></Form.Item>
-          <Form.Item name="amount_max" label={t('admin.max_amount')} help={t('admin.max_amount_help')}><InputNumber style={{ width: '100%' }} min={0} /></Form.Item>
+          <Form.Item name="amount_min" label={t('admin.min_amount')} tooltip={t('admin.min_amount_help')}><InputNumber style={{ width: '100%' }} min={0} /></Form.Item>
+          <Form.Item name="amount_max" label={t('admin.max_amount')} tooltip={t('admin.max_amount_help')}><InputNumber style={{ width: '100%' }} min={0} /></Form.Item>
           <Form.Item
             name="department_ids"
             label={t('admin.rule_department_filter')}
-            help={t('admin.rule_department_filter_help')}
+            tooltip={t('admin.rule_department_filter_help')}
           >
             <Select
               mode="multiple"
@@ -204,7 +204,7 @@ export function ApprovalRulesTab() {
           <Form.Item
             name="cost_center_ids"
             label={t('admin.rule_cost_center_filter')}
-            help={t('admin.rule_cost_center_filter_help')}
+            tooltip={t('admin.rule_cost_center_filter_help')}
           >
             <Select
               mode="multiple"
@@ -218,7 +218,7 @@ export function ApprovalRulesTab() {
               }))}
             />
           </Form.Item>
-          <Form.Item name="priority" label={t('admin.priority')} help={t('admin.priority_help')} initialValue={100}><InputNumber style={{ width: '100%' }} /></Form.Item>
+          <Form.Item name="priority" label={t('admin.priority')} tooltip={t('admin.priority_help')} initialValue={100}><InputNumber style={{ width: '100%' }} /></Form.Item>
           <Form.Item name="is_active" label={t('admin.enabled')} valuePropName="checked" initialValue={true}>
             <Switch />
           </Form.Item>
@@ -258,7 +258,7 @@ export function ApprovalRulesTab() {
                               {...restField}
                               name={[field.name, 'stage_name']}
                               label={t('admin.stage_name')}
-                              help={t('admin.stage_name_help')}
+                              tooltip={t('admin.stage_name_help')}
                               rules={[{ required: true }]}
                             >
                               <Input placeholder={t('admin.stage_name_placeholder')} />
@@ -267,7 +267,7 @@ export function ApprovalRulesTab() {
                               {...restField}
                               name={[field.name, 'approver_role']}
                               label={t('admin.approver_role')}
-                              help={t('admin.stage_role_help')}
+                              tooltip={t('admin.stage_role_help')}
                               rules={[{ required: true }]}
                             >
                               <Select options={roleOptions} />
@@ -276,7 +276,7 @@ export function ApprovalRulesTab() {
                               {...restField}
                               name={[field.name, 'approver_user_id']}
                               label={t('admin.approver_user')}
-                              help={t('admin.approver_user_help')}
+                              tooltip={t('admin.approver_user_help')}
                             >
                               <Select
                                 allowClear

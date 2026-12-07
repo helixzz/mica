@@ -7,6 +7,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { api, type Item, type Supplier } from '@/api'
 import { client, extractError } from '@/api/client'
 import { ItemPickerWithCreate } from '@/components/ItemPickerWithCreate'
+import { FormSection, PageHeader, StickyFormBar, micaRequiredMark } from '@/components/ui'
 
 interface ItemLine {
   key: number
@@ -107,54 +108,33 @@ export function RFQEditPage() {
   if (loading) return <div>{t('message.loading')}</div>
 
   return (
-    <Space direction="vertical" size="large" style={{ width: '100%' }}>
-      <Typography.Title level={3}>{t('rfq.edit_title', 'Edit RFQ')}</Typography.Title>
+    <Space direction="vertical" size={20} style={{ width: '100%' }}>
+      <PageHeader title={t('rfq.edit_title', 'Edit RFQ')} />
 
       <Card>
-        <Form form={form} layout="vertical">
-          <Row gutter={16}>
-            <Col span={12}>
-              <Form.Item label={t('field.title')} name="title" rules={[{ required: true }]}>
-                <Input />
-              </Form.Item>
-            </Col>
-            <Col span={6}>
-              <Form.Item label={t('field.deadline')} name="deadline">
-                <DatePicker style={{ width: '100%' }} />
-              </Form.Item>
-            </Col>
-            <Col span={6}>
-              <Form.Item label={t('field.supplier')}>
-                <Select
-                  mode="multiple"
-                  value={selectedSuppliers}
-                  onChange={setSelectedSuppliers}
-                  options={suppliers.map(s => ({ value: s.id, label: s.name }))}
-                  showSearch
-                  optionFilterProp="label"
-                  placeholder={t('placeholder.select_supplier')}
-                  popupMatchSelectWidth={false}
-                />
-              </Form.Item>
-            </Col>
-          </Row>
-          <Form.Item label={t('field.notes')} name="notes">
-            <Input.TextArea rows={2} />
-          </Form.Item>
-        </Form>
-      </Card>
+        <Form form={form} layout="vertical" requiredMark={micaRequiredMark}>
+          <FormSection index="01" title={t('rfq.section_info', '询价基本信息')}>
+            <Row gutter={16}>
+              <Col xs={24} md={16}>
+                <Form.Item label={t('field.title')} name="title" rules={[{ required: true }]}>
+                  <Input placeholder={t('rfq.title_placeholder')} />
+                </Form.Item>
+              </Col>
+              <Col xs={24} md={8}>
+                <Form.Item label={t('field.deadline')} name="deadline">
+                  <DatePicker style={{ width: '100%' }} />
+                </Form.Item>
+              </Col>
+            </Row>
+            <Form.Item label={t('field.notes')} name="notes" style={{ marginBottom: 0 }}>
+              <Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} placeholder={t('rfq.notes_help')} />
+            </Form.Item>
+          </FormSection>
 
-      <Card title={t('rfq.items_title', 'Items')} extra={<Button icon={<PlusOutlined />} onClick={addLine}>{t('button.add_line')}</Button>}>
-        <Space direction="vertical" size={8} style={{ width: '100%' }}>
-          {lines.map((line, idx) => (
-            <Card key={line.key} size="small">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                <Typography.Text strong>#{idx + 1}</Typography.Text>
-                <Button type="text" danger icon={<DeleteOutlined />} onClick={() => removeLine(line.key)} disabled={lines.length <= 1} />
-              </div>
-              <Row gutter={[12, 12]}>
-                <Col xs={24} md={14}>
-                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('field.item_name')}</Typography.Text>
+          <FormSection index="02" title={t('rfq.rfq_items')} description={t('rfq.items_help')}>
+            {lines.map((line) => (
+              <Row key={line.key} gutter={[10, 8]} style={{ marginBottom: 8 }} align="middle">
+                <Col xs={24} md={9}>
                   <ItemPickerWithCreate
                     placeholder={t('placeholder.select_item')}
                     value={line.item_id ?? undefined}
@@ -163,9 +143,9 @@ export function RFQEditPage() {
                         updateLine(line.key, 'item_id', null)
                         return
                       }
-                      const it = picked ?? items.find(i => i.id === v)
-                      if (picked && !items.find(i => i.id === v)) {
-                        setItems(prev => [...prev, picked])
+                      const it = picked ?? items.find((i) => i.id === v)
+                      if (picked && !items.find((i) => i.id === v)) {
+                        setItems((prev) => [...prev, picked])
                       }
                       if (it) {
                         updateLine(line.key, 'item_id', it.id)
@@ -175,24 +155,67 @@ export function RFQEditPage() {
                     }}
                   />
                 </Col>
-                <Col xs={6} md={4}>
-                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('field.qty')}</Typography.Text>
-                  <InputNumber min={0.0001} value={line.qty} onChange={(v) => updateLine(line.key, 'qty', Number(v ?? 1))} style={{ width: '100%' }} />
+                <Col xs={10} md={4}>
+                  <InputNumber
+                    min={0.0001}
+                    value={line.qty}
+                    onChange={(v) => updateLine(line.key, 'qty', Number(v ?? 1))}
+                    style={{ width: '100%' }}
+                  />
                 </Col>
-                <Col xs={4} md={3}>
-                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t('field.uom')}</Typography.Text>
-                  <Input value={line.uom} onChange={(e) => updateLine(line.key, 'uom', e.target.value)} />
+                <Col xs={6} md={3}>
+                  <Input
+                    value={line.uom}
+                    onChange={(e) => updateLine(line.key, 'uom', e.target.value)}
+                  />
+                </Col>
+                <Col xs={6} md={6}>
+                  <Input
+                    value={line.specification || ''}
+                    onChange={(e) => updateLine(line.key, 'specification', e.target.value)}
+                    placeholder={t('rfq.spec_placeholder')}
+                  />
+                </Col>
+                <Col xs={2} md={2} style={{ textAlign: 'right' }}>
+                  <Button
+                    type="text"
+                    danger
+                    icon={<DeleteOutlined />}
+                    onClick={() => removeLine(line.key)}
+                    disabled={lines.length <= 1}
+                  />
                 </Col>
               </Row>
-            </Card>
-          ))}
-        </Space>
+            ))}
+            <Button type="dashed" icon={<PlusOutlined />} onClick={addLine} block style={{ height: 36 }}>
+              {t('button.add_line')}
+            </Button>
+          </FormSection>
+
+          <FormSection index="03" title={t('rfq.invited_suppliers')} description={t('rfq.suppliers_help')}>
+            <Select
+              mode="multiple"
+              style={{ width: '100%' }}
+              value={selectedSuppliers}
+              onChange={setSelectedSuppliers}
+              options={suppliers.map((s) => ({ value: s.id, label: s.name }))}
+              showSearch
+              optionFilterProp="label"
+              placeholder={t('placeholder.select_supplier')}
+              popupMatchSelectWidth={false}
+            />
+          </FormSection>
+        </Form>
       </Card>
 
-      <Space>
-        <Button onClick={() => navigate(`/rfqs/${id}`)}>{t('button.cancel')}</Button>
-        <Button type="primary" loading={saving} onClick={onSave}>{t('button.save')}</Button>
-      </Space>
+      <StickyFormBar>
+        <Button type="text" onClick={() => navigate(`/rfqs/${id}`)}>
+          {t('button.cancel')}
+        </Button>
+        <Button type="primary" loading={saving} onClick={() => void onSave()}>
+          {t('button.save')}
+        </Button>
+      </StickyFormBar>
     </Space>
   )
 }

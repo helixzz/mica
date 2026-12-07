@@ -213,7 +213,7 @@ export function DocumentTemplatesPanel() {
           <Form.Item
             name="filename_template"
             label={t('admin.document_template.filename_template')}
-            help={t('admin.document_template.filename_template_help')}
+            extra={t('admin.document_template.filename_template_help')}
             rules={[{ required: true }]}
           >
             <Input />

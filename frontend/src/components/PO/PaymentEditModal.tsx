@@ -179,7 +179,7 @@ export function PaymentEditModal({ open, payment, onClose, onSaved }: PaymentEdi
         {contractId && scheduleOptions.length > 0 && (
           <Form.Item
             label={t('po.payment_linked_schedule')}
-            help={t('po.payment_linked_schedule_help')}
+            tooltip={t('po.payment_linked_schedule_help')}
           >
             <Select
               allowClear

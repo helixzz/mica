@@ -125,11 +125,11 @@ export function CompaniesPanel() {
       }>
         <Form form={form} layout="vertical">
           {!editingCompany && (
-            <Form.Item name="code" label={t('admin.code_label')} help={t('admin.company_code_help')} rules={[{ required: true }]}><Input placeholder="DEMO" /></Form.Item>
+            <Form.Item name="code" label={t('admin.code_label')} tooltip={t('admin.company_code_help')} rules={[{ required: true }]}><Input placeholder="DEMO" /></Form.Item>
           )}
-          <Form.Item name="name_zh" label={t('admin.name_zh_label')} help={t('admin.company_name_zh_help')} rules={[{ required: true }]}><Input placeholder="觅采科技有限公司" /></Form.Item>
-          <Form.Item name="short_name" label={t('admin.short_name_label')} help={t('admin.company_short_name_help')}><Input placeholder="觅采科技" maxLength={64} /></Form.Item>
-          <Form.Item name="name_en" label={t('admin.name_en_label')} help={t('admin.company_name_en_help')}><Input placeholder="Mica Technology Co., Ltd." /></Form.Item>
+          <Form.Item name="name_zh" label={t('admin.name_zh_label')} tooltip={t('admin.company_name_zh_help')} rules={[{ required: true }]}><Input placeholder="觅采科技有限公司" /></Form.Item>
+          <Form.Item name="short_name" label={t('admin.short_name_label')} tooltip={t('admin.company_short_name_help')}><Input placeholder="觅采科技" maxLength={64} /></Form.Item>
+          <Form.Item name="name_en" label={t('admin.name_en_label')} tooltip={t('admin.company_name_en_help')}><Input placeholder="Mica Technology Co., Ltd." /></Form.Item>
           <Form.Item name="default_currency" label={t('admin.currency_label')} initialValue="CNY">
             <Select options={[{ value: 'CNY' }, { value: 'USD' }, { value: 'EUR' }, { value: 'HKD' }, { value: 'JPY' }]} />
           </Form.Item>

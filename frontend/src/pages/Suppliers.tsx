@@ -663,7 +663,7 @@ export default function SuppliersPage() {
           <Form.Item
             name="payee_name"
             label={t("supplier.payee_name")}
-            help={t("supplier.payee_name_help")}
+            tooltip={t("supplier.payee_name_help")}
           >
             <Input placeholder={editingSupplier?.name ?? ""} />
           </Form.Item>

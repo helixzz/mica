@@ -763,12 +763,14 @@ breakpoint: { xs: 480, sm: 576, md: 768, lg: 992, xl: 1200, xxl: 1600 }
 }
 ```
 
-**Form Item Layout**：
+**Form Item Layout（Otter Workbench 精密表单规范，v1.83.0+）**：
 
-- label 在上、input 在下，label 用 `sub` (16px / 500)
-- 必填标记 `*` 用 `state-error` 色
-- 错误提示在 input 下方，用 `caption` (12px / 400) + `state-error` 色
-- helper text 在 input 下方，用 `caption` + `text-tertiary`
+- 表单页最大宽度 `1040px`，按业务语义拆分为 `<FormSection index="01" />`（组间 `24px` + 1px hairline），高频常规字段优先 2 列或 3 列，禁止 4 窄列堆叠文字墙。
+- Label 在上（`13px / 500`，轻于 `14px` 输入值），与下方输入框间距 `6px`；字段行间距 `20px`（`Form.itemMarginBottom = 20`），确保「本字段说明（4px）≪ 下一行标题（20px）」（接近性比 5:1）。
+- 必填星号 `*` 通过 `requiredMark={micaRequiredMark}` 统一右置，保证所有 Label 左边缘垂直对齐。
+- **帮助文字 4 级分流铁律**：严禁使用 AntD `Form.Item help={...}` 承载静态说明（会吃掉行间距并覆盖必填校验红字！）；业务口径说明迁入 Label 旁 `?` `tooltip`、输入示范归入 `placeholder`、仅极少数影响系统算法的短提示保留 `extra`（`12px`，`--color-text-help`）。
+- 暗色模式输入槽使用比卡片 `#1F1D1B` 深 1 阶的 `#171513` + `#3A3632` 边框，Focus 使用 `#B18563` 暖褐光晕，Tooltip 采用 `#2B2724` 暗暖浮层白字。
+- 长表单底部使用 `<StickyFormBar />`（左：实时总额 `<MonoNum>` + 静默自动暂存微反馈；右：`取消 / 保存草稿 / 提交`）。
 
 ### 7.7 Select
 

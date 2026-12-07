@@ -1,4 +1,4 @@
-import { ThunderboltOutlined } from '@ant-design/icons'
+import { StopOutlined, ThunderboltOutlined, UndoOutlined } from '@ant-design/icons'
 import { Button, Space, Tooltip } from 'antd'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -9,13 +9,31 @@ interface Props {
   feature: 'pr_description_polish' | 'sku_suggest'
   body: { draft?: string; query?: string }
   onChunk: (text: string) => void
+  onStart?: () => void
   onDone?: () => void
+  onUndo?: () => void
+  canUndo?: boolean
   disabled?: boolean
+  disabledHint?: string
   available?: boolean
+  size?: 'small' | 'middle' | 'large'
   label?: string
 }
 
-export function AIStreamButton({ feature, body, onChunk, onDone, disabled, available = true, label }: Props) {
+export function AIStreamButton({
+  feature,
+  body,
+  onChunk,
+  onStart,
+  onDone,
+  onUndo,
+  canUndo = false,
+  disabled,
+  disabledHint,
+  available = true,
+  size = 'middle',
+  label,
+}: Props) {
   const { t } = useTranslation()
   const [running, setRunning] = useState(false)
   const abortRef = useRef<AbortController | null>(null)
@@ -29,34 +47,63 @@ export function AIStreamButton({ feature, body, onChunk, onDone, disabled, avail
     const ctrl = new AbortController()
     abortRef.current = ctrl
     setRunning(true)
+    onStart?.()
     try {
-      await api.aiStream(feature, body, onChunk, () => {
-        setRunning(false)
-        onDone?.()
-      }, ctrl.signal)
+      await api.aiStream(
+        feature,
+        body,
+        onChunk,
+        () => {
+          setRunning(false)
+          onDone?.()
+        },
+        ctrl.signal,
+      )
     } catch {
       setRunning(false)
     }
   }
 
+  const isDisabled = !running && (disabled || !available)
+  const tooltipText = !available
+    ? t('message.ai_not_configured')
+    : disabled && disabledHint
+      ? disabledHint
+      : undefined
+
   const btn = (
     <Button
-      icon={<ThunderboltOutlined />}
-      onClick={click}
-      disabled={disabled || !available}
+      size={size}
+      icon={
+        running ? (
+          <StopOutlined className="mica-ai-pulse" />
+        ) : (
+          <ThunderboltOutlined />
+        )
+      }
+      onClick={() => void click()}
+      disabled={isDisabled}
       danger={running}
+      style={isDisabled ? { opacity: 0.6 } : undefined}
     >
       {running ? t('message.ai_thinking') : label || t('button.ai_polish')}
     </Button>
   )
 
-  if (!available) {
-    return (
-      <Tooltip title={!available ? t('message.ai_not_configured') : undefined}>
-        <span>{btn}</span>
-      </Tooltip>
-    )
-  }
-
-  return <Space>{btn}</Space>
+  return (
+    <Space size={6}>
+      {canUndo && onUndo && !running && (
+        <Button size={size} type="text" icon={<UndoOutlined />} onClick={onUndo}>
+          {t('button.undo', '撤销')}
+        </Button>
+      )}
+      {tooltipText ? (
+        <Tooltip title={tooltipText}>
+          <span style={{ display: 'inline-block' }}>{btn}</span>
+        </Tooltip>
+      ) : (
+        btn
+      )}
+    </Space>
+  )
 }

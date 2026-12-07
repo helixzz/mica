@@ -1,4 +1,4 @@
-import { Checkbox, DatePicker, Form, Input, InputNumber, Modal, Radio, Select, message } from 'antd'
+import { Checkbox, Col, DatePicker, Form, Input, InputNumber, Modal, Radio, Row, Select, message } from 'antd'
 import dayjs from 'dayjs'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -297,33 +297,38 @@ export function DeliveryPlanModal({
           <Input />
         </Form.Item>
 
-        <Form.Item
-          name="planned_qty"
-          label={t('delivery_plan.planned_qty')}
-          rules={[{ required: true, message: t('common.required') }]}
-        >
-          <InputNumber min={1} style={{ width: '100%' }} />
-        </Form.Item>
-
-        {!plan && (
-          <Form.Item name="bulk_mode" valuePropName="checked">
+        {!plan?.id && (
+          <Form.Item name="bulk_mode" valuePropName="checked" style={{ marginBottom: 12 }}>
             <Checkbox onChange={(e) => setBulkMode(e.target.checked)}>
               {t('delivery_plan.bulk_create')}
             </Checkbox>
           </Form.Item>
         )}
 
-        {bulkMode && !plan ? (
+        {bulkMode && !plan?.id ? (
           <>
-            <Form.Item
-              name="batch_count"
-              label={t('delivery_plan.batch_count')}
-              rules={[{ required: true, message: t('common.required') }]}
-              initialValue={2}
-              extra={t('delivery_plan.bulk_create_hint')}
-            >
-              <InputNumber min={2} max={100} style={{ width: '100%' }} />
-            </Form.Item>
+            <Row gutter={12}>
+              <Col span={12}>
+                <Form.Item
+                  name="planned_qty"
+                  label={t('delivery_plan.planned_qty')}
+                  rules={[{ required: true, message: t('common.required') }]}
+                >
+                  <InputNumber min={1} style={{ width: '100%' }} />
+                </Form.Item>
+              </Col>
+              <Col span={12}>
+                <Form.Item
+                  name="batch_count"
+                  label={t('delivery_plan.batch_count')}
+                  rules={[{ required: true, message: t('common.required') }]}
+                  initialValue={2}
+                  extra={t('delivery_plan.bulk_create_hint')}
+                >
+                  <InputNumber min={2} max={100} style={{ width: '100%' }} />
+                </Form.Item>
+              </Col>
+            </Row>
             <Form.Item
               name="date_range"
               label={t('delivery_plan.planned_date')}
@@ -333,13 +338,26 @@ export function DeliveryPlanModal({
             </Form.Item>
           </>
         ) : (
-          <Form.Item
-            name="planned_date"
-            label={t('delivery_plan.planned_date')}
-            rules={[{ required: true, message: t('common.required') }]}
-          >
-            <DatePicker style={{ width: '100%' }} />
-          </Form.Item>
+          <Row gutter={12}>
+            <Col span={12}>
+              <Form.Item
+                name="planned_qty"
+                label={t('delivery_plan.planned_qty')}
+                rules={[{ required: true, message: t('common.required') }]}
+              >
+                <InputNumber min={1} style={{ width: '100%' }} />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item
+                name="planned_date"
+                label={t('delivery_plan.planned_date')}
+                rules={[{ required: true, message: t('common.required') }]}
+              >
+                <DatePicker style={{ width: '100%' }} />
+              </Form.Item>
+            </Col>
+          </Row>
         )}
 
         <Form.Item name="notes" label={t('delivery_plan.notes')}>

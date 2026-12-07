@@ -1,5 +1,5 @@
-import { ReloadOutlined } from '@ant-design/icons'
-import { Button, DatePicker, Form, Input, InputNumber, Modal, Space, message } from 'antd'
+import { QuestionCircleOutlined, ReloadOutlined } from '@ant-design/icons'
+import { Button, Col, DatePicker, Form, Input, InputNumber, Modal, Row, Space, message } from 'antd'
 import dayjs, { type Dayjs } from 'dayjs'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next'
 import { api, type Contract } from '@/api'
 import { getCurrencySymbol } from '@/utils/format'
 import { extractError } from '@/api/client'
+import { micaRequiredMark } from '@/components/ui'
 
 type Mode = 'create' | 'edit'
 
@@ -183,15 +184,16 @@ export function ContractFormModal({
       width={640}
       destroyOnHidden
     >
-      <Form form={form} layout="vertical" preserve={false}>
+      <Form form={form} layout="vertical" preserve={false} requiredMark={micaRequiredMark}>
         {mode === 'create' && (
           <Form.Item
             name="contract_number"
             label={t('contract.contract_number_field')}
-            help={t('contract.contract_number_help')}
+            tooltip={{ title: t('contract.contract_number_help'), icon: <QuestionCircleOutlined /> }}
             rules={[{ required: true, message: t('validation.required') }]}
           >
             <Input
+              className="mono-id"
               addonAfter={
                 <Space size={4}>
                   <Button
@@ -227,15 +229,23 @@ export function ContractFormModal({
             prefix={getCurrencySymbol(currency)}
           />
         </Form.Item>
-        <Form.Item name="signed_date" label={t('field.signed_date')}>
-          <DatePicker style={{ width: '100%' }} />
-        </Form.Item>
-        <Form.Item name="effective_date" label={t('field.effective_date')}>
-          <DatePicker style={{ width: '100%' }} />
-        </Form.Item>
-        <Form.Item name="expiry_date" label={t('field.expiry_date')}>
-          <DatePicker style={{ width: '100%' }} />
-        </Form.Item>
+        <Row gutter={12}>
+          <Col xs={24} sm={8}>
+            <Form.Item name="signed_date" label={t('field.signed_date')}>
+              <DatePicker style={{ width: '100%' }} />
+            </Form.Item>
+          </Col>
+          <Col xs={24} sm={8}>
+            <Form.Item name="effective_date" label={t('field.effective_date')}>
+              <DatePicker style={{ width: '100%' }} />
+            </Form.Item>
+          </Col>
+          <Col xs={24} sm={8}>
+            <Form.Item name="expiry_date" label={t('field.expiry_date')}>
+              <DatePicker style={{ width: '100%' }} />
+            </Form.Item>
+          </Col>
+        </Row>
         <Form.Item name="notes" label={t('field.notes')}>
           <Input.TextArea rows={2} />
         </Form.Item>

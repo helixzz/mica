@@ -145,7 +145,7 @@ export const FeishuSettingsTab: React.FC = () => {
               <Form.Item
                 name="app_id"
                 label={t('feishu.app_id', 'App ID')}
-                help={t('feishu.app_id_help', 'The App ID from Feishu Developer Console')}
+                tooltip={t('feishu.app_id_help', 'The App ID from Feishu Developer Console')}
                 rules={[{ required: enabled, message: t('common.required', 'Required') }]}
               >
                 <Input placeholder="cli_..." />
@@ -153,14 +153,14 @@ export const FeishuSettingsTab: React.FC = () => {
               <Form.Item
                 name="app_secret"
                 label={t('feishu.app_secret', 'App Secret')}
-                help={t('feishu.app_secret_help', 'The App Secret from Feishu Developer Console')}
+                tooltip={t('feishu.app_secret_help', 'The App Secret from Feishu Developer Console')}
               >
                 <Input.Password placeholder="••••••••••••••••" />
               </Form.Item>
               <Form.Item
                 name="approval_code"
                 label={t('feishu.approval_code', 'Approval Code')}
-                help={t('feishu.approval_code_help', 'The Approval Definition Code for PRs')}
+                tooltip={t('feishu.approval_code_help', 'The Approval Definition Code for PRs')}
               >
                 <Input placeholder="C2..." />
               </Form.Item>
