@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.85.1] — 2026-12-09
+
+### 增强
+- 周期服务合同新增 **按双月（`bimonthly`）** 结算周期支持：后端 `BillingCycle.BIMONTHLY` 与每 2 个月递增账期生成、前端建档弹窗下拉选项与双语 i18n 及单元测试同步上线。
+
 ## [v1.85.0] — 2026-12-09
 
 ### 重大升级（第二阶段：周期性服务支出、月度账单台账与全仓 PO-Free 财务闭环 · ADR 0007）

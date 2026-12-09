@@ -24,6 +24,17 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.85.1',
+    date: '2026-12-09',
+    items: [
+      {
+        kind: 'new',
+        zh: '周期服务合同新增「按双月（bimonthly）」结算周期支持，覆盖双月一付的网络线路与托管服务账单。',
+        en: 'Added bi-monthly (every 2 months) billing cycle support for recurring service contracts.',
+      },
+    ],
+  },
+  {
     version: '1.85.0',
     date: '2026-12-09',
     items: [
