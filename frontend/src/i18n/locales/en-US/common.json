@@ -2232,6 +2232,7 @@
     "auto_confirm_modal_p2": "Ensure finance and operations agree to route this fixed rent straight into the payment queue (invoice & Feishu payment approval still guard every disbursement, and you can undo or adjust before payment).",
     "auto_confirm_modal_ok": "I Understand, Enable",
     "col_service": "Service & Supplier",
+    "col_period_amount": "Period Amount",
     "col_period": "Period / Due",
     "col_amount": "Amount",
     "col_docs": "Docs",
