@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.85.0] — 2026-12-09
+
+### 重大升级（第二阶段：周期性服务支出、月度账单台账与全仓 PO-Free 财务闭环 · ADR 0007）
+
+- **底座解耦与数据库迁移（`0073_recurring_service_spend`）**：
+  - `contracts.po_id` 与 `payment_records.po_id` 放开可空并配表级 CHECK 约束；`Contract` 新增 `contract_type`（`po_linked` | `recurring_service`）、`service_category`（IDC / 专线 / 公有云 / SaaS / 其他）、`billing_mode`（固定 / 按量）、`billing_cycle`、`estimated_period_amount`、`monthly_budget_cap`、环比异常阈值、`auto_confirm_fixed`、`cost_center_id`、`department_id`、`owner_id`、`parent_contract_id` 等字段；
+  - `PaymentSchedule` 实现三金额严格解耦（`planned_amount` 预估 / `confirmed_amount` IT 核定实账 / `actual_amount` 实付完成），新增唯一单期账单追踪号 `bill_number`（复用 `bill.number_prefix` + 日期 + 3 位日序号，跨账单与发票去重）、`billing_period` 部分唯一索引、`active_approval_instance_id`、`confirmation_version` 与 `exception_status`（含 `returned`）；
+  - `Invoice` 新增可选 `contract_id` 与显式 `currency` 支持，`InvoiceLineType` 新增 `service`（免 PO 三单匹配直接落 `matched`）；新增 5 项 `recurring.*` 系统参数。
+- **周期账单引擎、可插拔异常审批与全仓兼容**：
+  - 新增 `services/recurring_spend.py`：支持周期合同建档与批量生成账期、可插拔异常规则引擎（超月度上限 / 外币折算 CNY 环比暴涨 / 可选累计超总额）、行锁 + TOCTOU 安全服务确认/撤销/批量确认、年中变更月租（写 `ContractVersion(amendment)` 刷新未来未确认期次）与一键续签（`parent_contract_id`，自动抑制旧合同重复到期提醒）；
+  - 升级 `services/approval.py` 分发器支持 `recurring_bill` 例外审批回写（含 `/contracts/{id}` 通知跳转与原币种显示）；全链路打通无 PO 周期合同执行付款、飞书付款审批（含 Excel 付款单 `document_templates.py` 与异常门禁/金额锁定）、定时合同到期提醒与每日 08:30 自动确认/核账提醒任务。
+- **权限收口与报表口径修复**：
+  - `core/scoping.py::visible_contract_id_subquery` 统一覆盖订单合同与周期服务合同，修复 `flow.py::get_contract` 无 PO fail-open、`update_payment` 跨合同串账、`confirm_payment` 漏回写账期状态与 `GET /contracts/{id}/linked-pos` 鉴权；
+  - 修复 `dashboard.py` 预算统计中 `po_spend + pmt_spend` 双算 Bug（改按已确认 `PaymentRecord` + `payment_date` + 汇率折算 CNY，纳入无 PO 周期服务支出），同步对齐 `invoice_forecast` 与 `insights.py` 核心报表。
+- **克制直达的前端月度账单工作台**：
+  - `it_specialist` 侧边栏直达「周期账单」（`/contracts?tab=bills`）；`Contracts` 升级为 `合同台账`（`订单合同 | 周期服务` 分段切换）+ `月度账单` 双 Tab；
+  - 新增 `MonthlyBillsWorkbench`（6 列极简表、固定月租零弹窗单点确认 + 5 秒撤销 + 批量确认、按量浮动实时超上限预判、单期 `bill_number` 展示与合并发起飞书付款）、`RecurringContractModal`（`auto_confirm_fixed` 附 `?` 悬浮说明与二次确认弹窗）、`AmendRecurringModal`、`RenewContractModal`，修复 `Payments.tsx` 无 PO 付款补挂发票；双语 i18n 2130 键 100% 对齐。
+
 ## [v1.84.0] — 2026-12-09
 
 ### 重大升级（面向企业全员的需求入口、角色职责分离、前置预审流与全仓安全加固 · ADR 0006）

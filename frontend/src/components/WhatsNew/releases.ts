@@ -24,6 +24,27 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.85.0',
+    date: '2026-12-09',
+    items: [
+      {
+        kind: 'new',
+        zh: '周期性服务支出与月度账单台账上线：支持将 IDC 机柜、网络专线、公有云与 SaaS 年框作为独立周期服务合同统一管理（无需再每月虚构 PR/PO），按月自动生成账单并自动分配独立财务账单追踪号。',
+        en: 'Recurring service spend & monthly bills workbench: manage IDC racks, network lines, cloud services, and SaaS agreements as PO-free recurring contracts with automatic monthly schedules and per-period financial bill tracking numbers.',
+      },
+      {
+        kind: 'new',
+        zh: '高效的月度核账与灵活异常审批：IT 专员侧边栏直达「周期账单」，固定月租支持零弹窗单点确认（5 秒可撤销）与勾选批量确认，按量浮动账单输入金额即时预判是否超上限；超预算或环比异常自动送审，合规账单直接衔接发票与飞书付款审批，并支持年中变更月租与一键续签。',
+        en: 'Streamlined monthly verification & exception approvals: IT specialists jump straight to Recurring Bills with one-click fixed-rent confirmation (5s undo) and batch confirm; over-cap or MoM-spike bills route to exception approval while compliant bills flow straight into invoicing and Feishu payments, plus mid-term amendments and one-click renewal.',
+      },
+      {
+        kind: 'fix',
+        zh: '修复仪表盘预算统计中 PO 实付金额被重复计算的问题，并将周期服务支出纳入预算执行、现金流预测、待开票预测与数据洞察报表。',
+        en: 'Fixed budget actual-spend double counting on the Dashboard and unified recurring service spend across budget execution, cash-flow/invoice forecasts, and Insights.',
+      },
+    ],
+  },
+  {
     version: '1.84.0',
     date: '2026-12-09',
     items: [
