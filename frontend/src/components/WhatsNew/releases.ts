@@ -24,6 +24,27 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.84.0',
+    date: '2026-12-09',
+    items: [
+      {
+        kind: 'new',
+        zh: '全员采购体验上线：普通员工拥有清爽的居中门户与极简提单页，支持从公开标准目录选品或直接自由文本描述需求，自动带出收货与归属信息，并在详情页提供清晰的全流程进度条与一键「确认已收到」。',
+        en: 'Company-wide employee portal: ordinary employees now get a focused intake portal supporting both public catalog picks and free-text requests, auto-filled delivery/ownership, a transparent journey bar, and one-click delivery confirmation.',
+      },
+      {
+        kind: 'new',
+        zh: '新增「IT 专员」角色与 IT/采购前置预审流：支持 IT 预审核库存（按行或整单内部调拨满足）、高频低值标准品自动补全编码直通审批、申请撤回，以及部门负责人审批时的决策上下文与定向退回（退申请人或退采购）。',
+        en: 'Added IT Specialist role and pre-approval triage: IT can verify stock and fulfill lines internally, standard catalog items fast-track straight to approval, requesters can withdraw pending requests, and approvers get richer context plus directed returns.',
+      },
+      {
+        kind: 'improvement',
+        zh: '全面加固面向全员的数据隔离防线：预算、供应商名录、历史成交底价、机房受限地址、内部 SKU 与商业单据均实现后端严格按角色隔离。',
+        en: 'Hardened company-wide data isolation: budgets, supplier directories, historical PO prices, restricted facility addresses, internal SKUs, and commercial orders/contracts are strictly role-scoped on the backend.',
+      },
+    ],
+  },
+  {
     version: '1.83.0',
     date: '2026-12-08',
     items: [

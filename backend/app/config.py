@@ -23,7 +23,7 @@ class Settings(BaseSettings):
     # ── Application ──
     app_name: str = "Mica"
     app_env: Literal["development", "staging", "production"] = "development"
-    app_version: str = "1.83.0"
+    app_version: str = "1.84.0"
     debug: bool = False
 
     # ── API ──

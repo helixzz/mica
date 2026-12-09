@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.84.0] — 2026-12-09
+
+### 重大升级（面向企业全员的需求入口、角色职责分离、前置预审流与全仓安全加固 · ADR 0006）
+
+- **角色分离与数据库迁移（`0072_company_wide_intake`）**：
+  - 新增 `it_specialist`（IT 专员）角色，将 IT 专业提单/技术预审与专职采购执行（`it_buyer` UI 展示升级为「采购专员 / Buyer」）彻底分离；新增集中角色模块 `core/roles.py`；
+  - `Item` 新增公开目录与直通字段（`catalog_visibility` / `catalog_guide_price` / `skip_it_review` / `default_expense_type_id` / `allow_auto_procurement_pass`）；`DeliveryAddress` 新增共享范围（`shared_scope: public | restricted`）；
+  - `PurchaseRequisition` 新增 `pending_it_review` / `pending_procurement_review` / `fulfilled_internally` 状态与 Triage 认领/审核/指纹字段，`PRItem` 新增按行内部库存满足（`fulfilled_internally`）；新增 6 项 `system_parameters` 参数。
+- **全仓安全防线（Fail-Closed）**：
+  - 解耦 `core/scoping.py` 的 PR 与 PO/合同派生链，封堵 `sku/*` 8 个底价端点、`dashboard/*`、`insights/*`（修复季报跨角色缓存投毒）、`search.py` 全 7 类实体、`ai/stream`、`items/{id}`、`cost-centers` 预算脱敏、`suppliers`、`activity_logs`、`contracts/*`、`invoices/*`、`shipments/*`、`approval/preview` 与普通员工默认 PAT 限制；
+  - `authz.py` / `cerbos_client.py` / `field_authz.py` 及 `deploy/cerbos-policies/purchase_requisition.yaml` 全面改为 fail-closed 并补齐 `requester` 与 `it_specialist` 策略；加固 `update_pr` / `delete_pr`、`documents.py` 与 `saml_jit.py` 手工角色保护。
+- **双轨流程、标准品直通与脱敏收货闭环**：
+  - 新增 `services/pr_triage.py`：支持公开标准目录低值直通（Fast-Track Auto-Coding）、IT 预审（认领 / 按行或整单内部调拨满足 / 退回）、采购初审补全（近 30 天部门高频编码推荐 / 双阈值核价说明与强提醒 / 校准后显式传 `pr.company_id` 发起审批）、撤回（`POST /withdraw`）、审批定向退回（`return_target: requester | procurement`）及 PR 维度脱敏收货确认（`GET /employee-fulfillment` / `POST /confirm-receipt`）；
+  - 接入 `NotificationCategory.TRIAGE` 飞书卡片通知与每 2 小时 Triage SLA 超期扫描调度器；扩展 `scripts/perm-matrix.py` 至 25 端点 × 7 角色。
+- **克制、有温度的员工门户与全流程进度条**：
+  - 普通员工切换为无左侧栏 `960px` 居中极简门户（保留轻量 `What's New` 入口），共享 `EmployeePRForm`（公开目录 + 自由文本原地输入、标题自动预填、收货默认 1 行折叠、底部 1 行静默流向预告）；
+  - 新增两层精简 `PRJourneyBar`（隐藏跳过节点、显示当前等待人与耗时、按需渲染退回/领取说明/一键确认收货上下文条）与内嵌 `PRTriagePanel`；审批弹窗补齐财务/IT/核价上下文与显式二选一定向退回；双语 i18n 100% 对齐。
+
 ## [v1.83.0] — 2026-12-08
 
 ### 重大重构（全站表单版式/双主题视觉层次与直觉化自动暂存升级）
