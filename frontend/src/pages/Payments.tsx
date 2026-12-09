@@ -252,12 +252,16 @@ export function PaymentsPage() {
     setAttachExtracting(false)
     setSelectedExistingInvoiceId(null)
     try {
-      const [po, invs] = await Promise.all([
-        api.getPO(payment.po_id).catch(() => null),
+      const [parentSupplierId, invs] = await Promise.all([
+        payment.po_id
+          ? api.getPO(payment.po_id).then((p) => p.supplier_id).catch(() => null)
+          : payment.contract_id
+            ? api.getContract(payment.contract_id).then((c) => c.supplier_id).catch(() => null)
+            : Promise.resolve(null),
         api.listInvoices(),
       ])
       const usable = invs.filter(
-        (i) => i.status !== 'cancelled' && (!po || i.supplier_id === po.supplier_id),
+        (i) => i.status !== 'cancelled' && (!parentSupplierId || i.supplier_id === parentSupplierId),
       )
       setExistingInvoices(usable)
       setAttachMode(usable.length > 0 ? 'existing' : 'upload')
@@ -314,22 +318,32 @@ export function PaymentsPage() {
           setAttachingBusy(false)
           return
         }
-        const po = await api.getPO(attaching.po_id)
+        const po = attaching.po_id ? await api.getPO(attaching.po_id) : null
+        const contractObj =
+          !po && attaching.contract_id ? await api.getContract(attaching.contract_id) : null
+        const resolvedSupplierId = po?.supplier_id ?? contractObj?.supplier_id
+        if (!resolvedSupplierId) {
+          void message.error(t('error.unexpected'))
+          setAttachingBusy(false)
+          return
+        }
         const docId = attachDocId || (await api.uploadDocument(attachFile, 'invoice')).id
         const unitPrice =
           attachSubtotal != null && attachTax != null
             ? attachSubtotal
             : (attachAmount ?? Number(attaching.amount))
         const taxAmount = attachSubtotal != null && attachTax != null ? attachTax : 0
-        const singlePoItem = po.items?.length === 1 ? po.items[0] : null
+        const singlePoItem = po && po.items?.length === 1 ? po.items[0] : null
         const created = await api.createInvoice({
-          supplier_id: po.supplier_id,
+          supplier_id: resolvedSupplierId,
+          contract_id: !po ? attaching.contract_id : undefined,
+          currency: attaching.currency,
           invoice_number: attachNumber.trim(),
           invoice_date: attachDate.format('YYYY-MM-DD'),
           attachment_document_ids: [docId],
           lines: [
             {
-              line_type: singlePoItem ? 'product' : 'note',
+              line_type: !po ? 'service' : singlePoItem ? 'product' : 'note',
               po_item_id: singlePoItem?.id,
               item_name: singlePoItem?.item_name || t('pay.execution_line'),
               qty: 1,
@@ -367,12 +381,14 @@ export function PaymentsPage() {
             id={r.contract_id}
             label={r.contract_number || r.po_number || r.contract_id.slice(0, 8)}
           />
-        ) : (
+        ) : r.po_id ? (
           <ResourcePreviewLink
             type="po"
             id={r.po_id}
             label={r.po_number || r.po_id.slice(0, 8)}
           />
+        ) : (
+          <span>-</span>
         ),
     },
     { title: t('field.installment_no'), dataIndex: 'installment_no', width: 72 },

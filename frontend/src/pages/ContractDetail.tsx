@@ -46,6 +46,8 @@ import {
 } from '@/api'
 import { extractError } from '@/api/client'
 import { useAuth } from '@/auth/useAuth'
+import { AmendRecurringModal, RenewContractModal } from '@/components/Contract/AmendAndRenewModals'
+import { MonthlyBillsWorkbench } from '@/components/Contract/MonthlyBillsWorkbench'
 import { ContractFormModal } from '@/components/ContractFormModal'
 import { DeliveryPlanModal } from '@/components/DeliveryPlanModal'
 import { DocumentPreview } from '@/components/DocumentPreview'
@@ -130,6 +132,10 @@ export function ContractDetailPage() {
   const canTransition = Boolean(
     user && ['admin', 'procurement_mgr', 'it_buyer'].includes(user.role),
   )
+
+  const [amendOpen, setAmendOpen] = useState(false)
+  const [renewRecOpen, setRenewRecOpen] = useState(false)
+  const [generatingBills, setGeneratingBills] = useState(false)
 
   const isExpiredOrExpiring = (() => {
     if (!contract) return false
@@ -299,17 +305,50 @@ export function ContractDetailPage() {
 
   if (!contract) return <div>{t('message.loading')}</div>
 
-  const tabItems: { key: string; label: React.ReactNode; children: React.ReactNode }[] = [
+  const isRecurring = contract.contract_type === 'recurring_service'
+
+  const handleGenerateBills = async () => {
+    setGeneratingBills(true)
+    try {
+      const created = await api.generateRecurringBills(contract.id)
+      void message.success(t('recurring.bills_generated', { count: created.length }))
+      void load()
+    } catch (e) {
+      void message.error(extractError(e).detail || t('error.unexpected'))
+    } finally {
+      setGeneratingBills(false)
+    }
+  }
+
+  const recurringBillsTab = {
+    key: 'monthly_bills',
+    label: t('recurring.tab_monthly_bills'),
+    children: (
+      <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+        {canWrite && (
+          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <Button size="small" loading={generatingBills} onClick={() => void handleGenerateBills()}>
+              {t('recurring.btn_generate_bills')}
+            </Button>
+          </div>
+        )}
+        <MonthlyBillsWorkbench contractId={contract.id} />
+      </Space>
+    ),
+  }
+
+  const baseTabItems: { key: string; label: React.ReactNode; children: React.ReactNode }[] = [
+    ...(isRecurring ? [recurringBillsTab] : []),
     {
       key: 'info',
-      label: t('contract.basic_info'),
+      label: isRecurring ? t('recurring.tab_contract_rules') : t('contract.basic_info'),
       children: (
         <Space direction="vertical" size="large" style={{ width: '100%' }}>
           <Card
-            title={t('contract.linked_po')}
+            title={isRecurring ? t('recurring.sec_basic') : t('contract.linked_po')}
           >
             <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-              <Descriptions bordered size="small" column={1}>
+              <Descriptions bordered size="small" column={isRecurring ? 2 : 1}>
                 <Descriptions.Item label={t('field.supplier')}>
                   {contract.supplier_id ? (
                     <ResourcePreviewLink
@@ -325,36 +364,59 @@ export function ContractDetailPage() {
                 <Descriptions.Item label={t('contract.company_label')}>
                   {contract.company_name || '-'}
                 </Descriptions.Item>
+                {isRecurring && (
+                  <>
+                    <Descriptions.Item label={t('pr.cost_center_label')}>
+                      {contract.cost_center_name || '-'}
+                    </Descriptions.Item>
+                    <Descriptions.Item label={t('recurring.owner_label')}>
+                      {contract.owner_name || '-'}
+                    </Descriptions.Item>
+                    <Descriptions.Item label={t('recurring.billing_mode')}>
+                      {contract.billing_mode === 'fixed'
+                        ? t('recurring.mode_fixed')
+                        : t('recurring.mode_usage')}
+                      {contract.auto_confirm_fixed ? ` · ${t('recurring.auto_confirm_fixed')}` : ''}
+                    </Descriptions.Item>
+                    <Descriptions.Item label={t('recurring.monthly_budget_cap')}>
+                      {contract.monthly_budget_cap
+                        ? fmtAmountNode(contract.monthly_budget_cap, contract.currency)
+                        : '-'}
+                    </Descriptions.Item>
+                  </>
+                )}
               </Descriptions>
-              <Table
-                rowKey="id"
-                pagination={false}
-                size="small"
-                dataSource={contract.linked_pos ?? []}
-                locale={{ emptyText: t('message.no_data') }}
-                columns={[
-                  {
-                    title: t('field.po_number'),
-                    dataIndex: 'po_number',
-                    render: (value: string, row: NonNullable<Contract['linked_pos']>[number]) => (
-                      <ResourcePreviewLink type="po" id={row.id} label={value} />
-                    ),
-                  },
-                  {
-                    title: t('field.po_status'),
-                    dataIndex: 'status',
-                    render: (value: string) => (
-                      <StatusTag status={value} domain="po" variant="dot" />
-                    ),
-                  },
-                  {
-                    title: t('field.total_amount'),
-                    align: 'right',
-                    render: (_: unknown, row: NonNullable<Contract['linked_pos']>[number]) =>
-                      fmtAmountNode(row.total_amount, row.currency),
-                  },
-                ]}
-              />
+              {!isRecurring && (
+                <Table
+                  rowKey="id"
+                  pagination={false}
+                  size="small"
+                  dataSource={contract.linked_pos ?? []}
+                  locale={{ emptyText: t('message.no_data') }}
+                  columns={[
+                    {
+                      title: t('field.po_number'),
+                      dataIndex: 'po_number',
+                      render: (value: string, row: NonNullable<Contract['linked_pos']>[number]) => (
+                        <ResourcePreviewLink type="po" id={row.id} label={value} />
+                      ),
+                    },
+                    {
+                      title: t('field.po_status'),
+                      dataIndex: 'status',
+                      render: (value: string) => (
+                        <StatusTag status={value} domain="po" variant="dot" />
+                      ),
+                    },
+                    {
+                      title: t('field.total_amount'),
+                      align: 'right',
+                      render: (_: unknown, row: NonNullable<Contract['linked_pos']>[number]) =>
+                        fmtAmountNode(row.total_amount, row.currency),
+                    },
+                  ]}
+                />
+              )}
             </Space>
           </Card>
 
@@ -697,27 +759,58 @@ export function ContractDetailPage() {
     },
   ]
 
+  const tabItems = isRecurring
+    ? baseTabItems.filter((item) => !['delivery-plan', 'shipments', 'schedule'].includes(item.key))
+    : baseTabItems
+
   return (
     <Space direction="vertical" size="large" style={{ width: '100%' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <Space align="center">
-          <Typography.Title level={3} style={{ margin: 0 }}>
-            <MonoId>{contract.contract_number}</MonoId>
-          </Typography.Title>
-          <StatusTag status={contract.status} />
-          <Badge
-            count={`v${contract.current_version}`}
-            style={{ backgroundColor: 'var(--color-primary-500)' }}
-            title={t('contract.current_version_label')}
-          />
-        </Space>
-        <Space>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+        <div>
+          <Space align="center">
+            <Typography.Title level={3} style={{ margin: 0 }}>
+              <MonoId>{contract.contract_number}</MonoId>
+            </Typography.Title>
+            <StatusTag status={contract.status} />
+            <Badge
+              count={`v${contract.current_version}`}
+              style={{ backgroundColor: 'var(--color-primary-500)' }}
+              title={t('contract.current_version_label')}
+            />
+          </Space>
+          {isRecurring && (
+            <Typography.Text type="secondary" style={{ display: 'block', fontSize: 13, marginTop: 4 }}>
+              {[
+                contract.service_category
+                  ? t(`recurring.cat_${contract.service_category}` as 'recurring.cat_idc')
+                  : null,
+                contract.billing_mode === 'fixed'
+                  ? t('recurring.mode_fixed')
+                  : t('recurring.mode_usage'),
+                contract.owner_name ? `${t('recurring.owner_label')} ${contract.owner_name}` : null,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </Typography.Text>
+          )}
+        </div>
+        <Space wrap>
+          {canWrite && isRecurring && contract.status === 'active' && (
+            <>
+              <Button type="primary" onClick={() => setAmendOpen(true)}>
+                {t('recurring.btn_amend')}
+              </Button>
+              <Button icon={<RedoOutlined />} onClick={() => setRenewRecOpen(true)}>
+                {t('contract.renew_btn')}
+              </Button>
+            </>
+          )}
           {canWrite && contract.status === 'active' && (
             <Button icon={<EditOutlined />} onClick={() => setEditOpen(true)}>
               {t('button.edit')}
             </Button>
           )}
-          {canWrite && isExpiredOrExpiring && (
+          {canWrite && !isRecurring && isExpiredOrExpiring && (
             <Button icon={<RedoOutlined />} onClick={() => setRenewOpen(true)}>
               {t('contract.renew_btn')}
             </Button>
@@ -783,7 +876,7 @@ export function ContractDetailPage() {
       <ContractFormModal
         open={renewOpen}
         mode="create"
-        poId={contract.po_id}
+        poId={contract.po_id ?? undefined}
         initialValues={{
           title: contract.title,
           total_amount: contract.total_amount,
@@ -908,6 +1001,22 @@ export function ContractDetailPage() {
         }}
         contractId={contract.id}
       />
+      {isRecurring && (
+        <>
+          <AmendRecurringModal
+            open={amendOpen}
+            contract={contract}
+            onClose={() => setAmendOpen(false)}
+            onSuccess={(updated) => setContract(updated)}
+          />
+          <RenewContractModal
+            open={renewRecOpen}
+            contract={contract}
+            onClose={() => setRenewRecOpen(false)}
+            onRenewed={(created) => navigate(`/contracts/${created.id}`)}
+          />
+        </>
+      )}
     </Space>
   )
 }
