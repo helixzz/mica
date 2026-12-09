@@ -932,7 +932,7 @@ class ContractCreateIn(BaseModel):
     company_id: UUID | None = None
     service_category: Literal["idc", "network", "cloud", "saas", "other_service"] | None = None
     billing_mode: Literal["fixed", "usage_based"] | None = None
-    billing_cycle: Literal["monthly", "quarterly", "annual"] | None = None
+    billing_cycle: Literal["monthly", "bimonthly", "quarterly", "annual"] | None = None
     billing_day: int | None = Field(default=None, ge=1, le=28)
     estimated_period_amount: Decimal | None = Field(default=None, ge=0)
     monthly_budget_cap: Decimal | None = Field(default=None, ge=0)
@@ -962,7 +962,7 @@ class ContractUpdateIn(BaseModel):
     change_summary: str | None = None
     service_category: Literal["idc", "network", "cloud", "saas", "other_service"] | None = None
     billing_mode: Literal["fixed", "usage_based"] | None = None
-    billing_cycle: Literal["monthly", "quarterly", "annual"] | None = None
+    billing_cycle: Literal["monthly", "bimonthly", "quarterly", "annual"] | None = None
     billing_day: int | None = Field(default=None, ge=1, le=28)
     estimated_period_amount: Decimal | None = Field(default=None, ge=0)
     monthly_budget_cap: Decimal | None = Field(default=None, ge=0)

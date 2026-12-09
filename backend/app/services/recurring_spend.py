@@ -223,6 +223,8 @@ def _step_months(cycle: str) -> int:
         return 12
     if cycle == BillingCycle.QUARTERLY.value:
         return 3
+    if cycle == BillingCycle.BIMONTHLY.value:
+        return 2
     return 1
 
 
