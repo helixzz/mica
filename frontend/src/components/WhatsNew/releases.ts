@@ -24,6 +24,17 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.85.2',
+    date: '2026-12-09',
+    items: [
+      {
+        kind: 'improvement',
+        zh: '合同管理页面扁平化重构为单层 Tab（订单合同 · 周期服务 · 月度账单），去除两层嵌套筛选；周期服务列表换用专属列（服务与供应商 / 结算周期 / 单期金额与上限 / 到期日不折行），视觉更清爽直达。',
+        en: 'Flattened the Contracts page into a single-level tab bar (PO Contracts · Recurring Services · Monthly Bills) with tailored columns for recurring contracts and non-wrapping date cells.',
+      },
+    ],
+  },
+  {
     version: '1.85.1',
     date: '2026-12-09',
     items: [
