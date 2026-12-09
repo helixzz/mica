@@ -266,6 +266,9 @@
       "new": "新增",
       "resolved": "已处理",
       "ignored": "已忽略"
+    },
+    "recurring": {
+      "bill_due_soon": "月度账单待核对提醒：{title}（{period}）"
     }
   },
   "feishu": {
@@ -594,8 +597,14 @@
     "invalid_status_transition": "不允许的合同状态变更",
     "cannot_delete_with_paid_schedule": "已存在已付款记录，合同无法删除",
     "number_required": "合同编号不能为空",
-    "number_duplicate": "合同编号已被占用，请使用其他编号",
-    "version_not_found": "contract version not found"
+    "number_duplicate": "合同编号已存在",
+    "version_not_found": "contract version not found",
+    "recurring_missing_fields": "周期服务合同缺少必填归属或计费字段",
+    "not_recurring_service": "仅周期服务合同支持此操作",
+    "recurring_replace_forbidden": "周期服务合同不允许覆盖式重置账单，请使用增量生成或变更月租",
+    "cannot_delete_with_active_approval": "该合同存在进行中的审批或飞书付款流程，无法删除",
+    "invalid_date_range": "合同结束日期不能早于开始日期",
+    "po_id_required": "订单合同必须关联采购订单"
   },
   "template": {
     "not_found": "模板不存在",
@@ -613,7 +622,8 @@
     "has_payments": "无法解除关联：该 PO 下已有基于该合同的付款记录",
     "supplier_mismatch": "无法关联：PO 与合同的供应商不一致",
     "company_mismatch": "无法关联：PO 与合同不属于同一公司",
-    "currency_mismatch": "无法关联：PO 与合同币种不一致"
+    "currency_mismatch": "无法关联：PO 与合同币种不一致",
+    "recurring_not_allowed": "周期服务合同不可关联采购订单"
   },
   "payment": {
     "not_found": "付款记录不存在",
@@ -630,7 +640,13 @@
     "not_found": "付款计划期次不存在",
     "cannot_delete_paid": "已付款的计划不能删除",
     "already_paid": "该期已付款，不能重复执行",
-    "orphan": "付款计划项错误"
+    "orphan": "付款计划项错误",
+    "service_confirmation_required": "该周期账单尚未完成服务确认，暂不可发起付款",
+    "exception_approval_required": "该周期账单命中预算异常，需先完成例外审批后方可付款",
+    "confirmed_amount_required": "请先确认有效的本期应付金额",
+    "amount_locked_to_confirmed": "周期账单付款金额必须与 IT 确认金额一致，如需调价请先重新确认账单",
+    "cannot_delete_confirmed": "已确认或存在审批记录的账单期次不可删除",
+    "payment_in_progress": "该账单已存在进行中的付款或飞书付款审批，无法修改或删除"
   },
   "invoice": {
     "not_found": "发票不存在",
@@ -730,5 +746,10 @@
       "partial": "部分匹配",
       "unmatched": "未匹配"
     }
+  },
+  "recurring_bill": {
+    "resubmit_note_required": "金额未变动时重新提交，请填写补充或修正说明",
+    "bill_number_duplicate": "该账单编号已被占用，请更换编号",
+    "return_to_procurement_not_applicable": "周期服务账单例外审批仅支持退回给合同责任人修改"
   }
 }

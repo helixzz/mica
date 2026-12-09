@@ -166,9 +166,11 @@ async def _preview_contract(db: AsyncSession, user: User, entity_id: UUID) -> di
             selectinload(Contract.po).selectinload(PurchaseOrder.pr),
         )
     )
-    visible_po_ids = await visible_po_id_subquery(db, user)
-    if visible_po_ids is not None:
-        stmt = stmt.where(Contract.po_id.in_(visible_po_ids))
+    from app.core.scoping import visible_contract_id_subquery
+
+    visible_contract_ids = await visible_contract_id_subquery(db, user)
+    if visible_contract_ids is not None:
+        stmt = stmt.where(Contract.id.in_(visible_contract_ids))
     contract = (await db.execute(stmt)).scalar_one_or_none()
     if contract is None:
         raise HTTPException(404, "contract.not_found")

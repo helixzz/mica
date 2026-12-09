@@ -1098,7 +1098,7 @@ async def notify_expiring_contracts(
     created = 0
     scanned = len(contracts)
     for contract in contracts:
-        linked_po_ids = [str(contract.po_id)]
+        linked_po_ids = [str(contract.po_id)] if contract.po_id is not None else []
         link_rows = (
             (
                 await session.execute(
@@ -1114,15 +1114,24 @@ async def notify_expiring_contracts(
                 linked_po_ids.append(linked_po_id)
         meta = {
             "contract_number": contract.contract_number,
+            "contract_type": getattr(contract, "contract_type", "po_linked"),
             "expiry_date": contract.expiry_date.isoformat() if contract.expiry_date else None,
-            "po_id": str(contract.po_id),
+            "po_id": str(contract.po_id) if contract.po_id is not None else None,
             "linked_po_ids": linked_po_ids,
         }
-        purchase_order = await session.get(PurchaseOrder, contract.po_id)
+        purchase_order = (
+            await session.get(PurchaseOrder, contract.po_id) if contract.po_id is not None else None
+        )
+        direct_recipients: set[UUID] = set()
         if purchase_order is not None and purchase_order.created_by_id:
+            direct_recipients.add(purchase_order.created_by_id)
+        if getattr(contract, "owner_id", None) is not None:
+            direct_recipients.add(contract.owner_id)  # type: ignore[arg-type]
+
+        for recip_id in direct_recipients:
             notification = await _create_notification_if_fresh(
                 session,
-                user_id=purchase_order.created_by_id,
+                user_id=recip_id,
                 category=NotificationCategory.CONTRACT_EXPIRING,
                 title=lambda user, contract=contract: t(
                     "notification.contract.expiring",
@@ -1141,7 +1150,9 @@ async def notify_expiring_contracts(
         manager_notifications = await bulk_notify_role(
             session,
             role=UserRole.PROCUREMENT_MGR,
-            company_id=purchase_order.company_id if purchase_order is not None else None,
+            company_id=(
+                purchase_order.company_id if purchase_order is not None else contract.company_id
+            ),
             category=NotificationCategory.CONTRACT_EXPIRING,
             title=lambda user, contract=contract: t(
                 "notification.contract.expiring",

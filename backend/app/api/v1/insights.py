@@ -575,7 +575,30 @@ async def budget_execution(
             po_stmt = po_stmt.where(PurchaseRequisition.procurement_category_id == budget.scope_id)
         else:
             po_stmt = po_stmt.where(False)
-        actual = _money((await db.execute(po_stmt)).scalar())
+
+        rec_stmt = (
+            select(func.coalesce(func.sum(PaymentRecord.amount), 0))
+            .join(Contract, PaymentRecord.contract_id == Contract.id)
+            .where(
+                PaymentRecord.po_id.is_(None),
+                PaymentRecord.status == PaymentStatus.CONFIRMED.value,
+                PaymentRecord.payment_date.is_not(None),
+                PaymentRecord.payment_date >= budget.period_start,
+                PaymentRecord.payment_date <= budget.period_end,
+            )
+        )
+        if budget.scope_type == "department":
+            rec_stmt = rec_stmt.where(Contract.department_id == budget.scope_id)
+        elif budget.scope_type == "company":
+            rec_stmt = rec_stmt.where(Contract.company_id == budget.scope_id)
+        elif budget.scope_type == "category":
+            rec_stmt = rec_stmt.where(Contract.procurement_category_id == budget.scope_id)
+        else:
+            rec_stmt = rec_stmt.where(False)
+
+        actual = _money((await db.execute(po_stmt)).scalar()) + _money(
+            (await db.execute(rec_stmt)).scalar()
+        )
         budget_amount = _money(budget.amount)
         results.append(
             BudgetExecutionItem(
@@ -876,14 +899,17 @@ async def cash_flow_forecast(
     end = _add_months(start, months)
     planned_rows = (
         await db.execute(
-            select(PaymentSchedule.planned_date, PaymentSchedule.planned_amount)
+            select(
+                PaymentSchedule.planned_date,
+                func.coalesce(PaymentSchedule.confirmed_amount, PaymentSchedule.planned_amount),
+            )
             .join(Contract, Contract.id == PaymentSchedule.contract_id, isouter=True)
             .join(PurchaseOrder, PurchaseOrder.id == PaymentSchedule.po_id, isouter=True)
             .where(
                 PaymentSchedule.planned_date.isnot(None),
                 PaymentSchedule.planned_date >= start,
                 PaymentSchedule.planned_date < end,
-                PaymentSchedule.status != "paid",
+                PaymentSchedule.status.notin_(("paid", "cancelled")),
                 # Without this, a HKD schedule was added straight into the CNY total.
                 func.coalesce(Contract.currency, PurchaseOrder.currency, "CNY") == currency,
             )
@@ -1181,15 +1207,21 @@ async def anomaly_wall(
     ).all()
     for task, display_name, biz_id, biz_number in stale_rows:
         age = int((now - task.assigned_at).total_seconds() // 3600)
+        inst_type = getattr(getattr(task, "instance", None), "biz_type", "purchase_requisition")
+        is_recurring_bill = inst_type == "recurring_bill"
         anomalies.append(
             {
                 "type": "approval_stale",
                 "severity": "warning",
                 "title": f"Approval pending over 72h: {biz_number or task.stage_name}",
                 "description": f"Pending with {display_name} for {age} hours.",
-                "link": f"/purchase-requisitions/{biz_id}" if biz_id else "/approvals",
-                "entity_type": "pr" if biz_id else None,
-                "entity_id": str(biz_id) if biz_id else None,
+                "link": (
+                    "/contracts?tab=bills"
+                    if is_recurring_bill
+                    else (f"/purchase-requisitions/{biz_id}" if biz_id else "/approvals")
+                ),
+                "entity_type": None if is_recurring_bill else ("pr" if biz_id else None),
+                "entity_id": str(biz_id) if biz_id and not is_recurring_bill else None,
                 "entity_label": biz_number or task.stage_name,
                 "created_at": task.assigned_at.isoformat(),
             }

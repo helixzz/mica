@@ -916,18 +916,39 @@ class SupplementaryForPRItemIn(BaseModel):
 
 
 class ContractCreateIn(BaseModel):
-    po_id: UUID
+    po_id: UUID | None = None
     title: str
-    total_amount: Decimal
-    # A contract's money follows its order. Accept the field so a caller who passes a
-    # different currency gets told, instead of having it silently dropped by Pydantic
-    # (which is what happened: an API client set HKD and the contract stored CNY).
+    total_amount: Decimal = Field(default=Decimal("0"), ge=0)
+    # A contract's money follows its order for po_linked contracts; explicit currency for recurring.
     currency: str | None = Field(default=None, max_length=3)
     signed_date: date | None = None
     effective_date: date | None = None
     expiry_date: date | None = None
     notes: str | None = None
     contract_number: str | None = Field(default=None, max_length=64)
+    # Recurring service contract fields (ADR 0007)
+    contract_type: Literal["po_linked", "recurring_service"] = "po_linked"
+    supplier_id: UUID | None = None
+    company_id: UUID | None = None
+    service_category: Literal["idc", "network", "cloud", "saas", "other_service"] | None = None
+    billing_mode: Literal["fixed", "usage_based"] | None = None
+    billing_cycle: Literal["monthly", "quarterly", "annual"] | None = None
+    billing_day: int | None = Field(default=None, ge=1, le=28)
+    estimated_period_amount: Decimal | None = Field(default=None, ge=0)
+    monthly_budget_cap: Decimal | None = Field(default=None, ge=0)
+    mom_increase_pct_threshold: Decimal | None = Field(default=None, ge=0)
+    mom_increase_min_abs_cny: Decimal | None = Field(default=None, ge=0)
+    exception_approval_mode: Literal["auto_threshold", "always", "never"] = "auto_threshold"
+    auto_confirm_fixed: bool = False
+    is_uncapped: bool = False
+    cost_center_id: UUID | None = None
+    department_id: UUID | None = None
+    expense_type_id: UUID | None = None
+    procurement_category_id: UUID | None = None
+    owner_id: UUID | None = None
+    parent_contract_id: UUID | None = None
+    renewal_reminder_days: int = Field(default=60, ge=0, le=365)
+    auto_generate_schedules: bool = True
 
 
 class ContractUpdateIn(BaseModel):
@@ -939,6 +960,23 @@ class ContractUpdateIn(BaseModel):
     notes: str | None = None
     change_reason: str | None = None
     change_summary: str | None = None
+    service_category: Literal["idc", "network", "cloud", "saas", "other_service"] | None = None
+    billing_mode: Literal["fixed", "usage_based"] | None = None
+    billing_cycle: Literal["monthly", "quarterly", "annual"] | None = None
+    billing_day: int | None = Field(default=None, ge=1, le=28)
+    estimated_period_amount: Decimal | None = Field(default=None, ge=0)
+    monthly_budget_cap: Decimal | None = Field(default=None, ge=0)
+    mom_increase_pct_threshold: Decimal | None = Field(default=None, ge=0)
+    mom_increase_min_abs_cny: Decimal | None = Field(default=None, ge=0)
+    exception_approval_mode: Literal["auto_threshold", "always", "never"] | None = None
+    auto_confirm_fixed: bool | None = None
+    is_uncapped: bool | None = None
+    cost_center_id: UUID | None = None
+    department_id: UUID | None = None
+    expense_type_id: UUID | None = None
+    procurement_category_id: UUID | None = None
+    owner_id: UUID | None = None
+    renewal_reminder_days: int | None = Field(default=None, ge=0, le=365)
 
 
 class ContractStatusIn(BaseModel):
@@ -950,14 +988,36 @@ class ContractOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
     contract_number: str
-    po_id: UUID
+    po_id: UUID | None = None
     po_number: str | None = None
     po_status: str | None = None
     supplier_id: UUID
     supplier_name: str | None = None
     company_id: UUID | None = None
-    # "Our entity" — inherited from the order the contract was raised from.
+    # "Our entity" — inherited from the order or set directly for recurring service contracts.
     company_name: str | None = None
+    contract_type: str = "po_linked"
+    service_category: str | None = None
+    billing_mode: str | None = None
+    billing_cycle: str | None = None
+    billing_day: int | None = None
+    estimated_period_amount: Decimal | None = None
+    monthly_budget_cap: Decimal | None = None
+    mom_increase_pct_threshold: Decimal | None = None
+    mom_increase_min_abs_cny: Decimal | None = None
+    exception_approval_mode: str = "auto_threshold"
+    auto_confirm_fixed: bool = False
+    is_uncapped: bool = False
+    cost_center_id: UUID | None = None
+    cost_center_name: str | None = None
+    department_id: UUID | None = None
+    department_name: str | None = None
+    expense_type_id: UUID | None = None
+    procurement_category_id: UUID | None = None
+    owner_id: UUID | None = None
+    owner_name: str | None = None
+    parent_contract_id: UUID | None = None
+    renewal_reminder_days: int = 60
     title: str
     current_version: int
     status: str
@@ -969,6 +1029,88 @@ class ContractOut(BaseModel):
     notes: str | None
     created_at: datetime
     linked_pos: list[dict[str, JSONValue]] = Field(default_factory=list)
+
+
+class RecurringContractAmendIn(BaseModel):
+    effective_period: str = Field(..., pattern=r"^\d{4}(-\d{2}|-Q[1-4])?$")
+    estimated_period_amount: Decimal | None = Field(default=None, ge=0)
+    monthly_budget_cap: Decimal | None = Field(default=None, ge=0)
+    total_amount: Decimal | None = Field(default=None, ge=0)
+    update_unconfirmed_schedules: bool = True
+    change_reason: str = Field(..., min_length=1, max_length=2000)
+
+
+class RecurringContractRenewIn(BaseModel):
+    contract_number: str | None = Field(default=None, max_length=64)
+    title: str | None = None
+    effective_date: date | None = None
+    expiry_date: date | None = None
+    total_amount: Decimal | None = Field(default=None, ge=0)
+    estimated_period_amount: Decimal | None = Field(default=None, ge=0)
+    monthly_budget_cap: Decimal | None = Field(default=None, ge=0)
+    notes: str | None = None
+    auto_generate_schedules: bool = True
+
+
+class GenerateRecurringBillsIn(BaseModel):
+    start_date: date | None = None
+    end_date: date | None = None
+
+
+class ConfirmServiceBillIn(BaseModel):
+    confirmed_amount: Decimal | None = Field(default=None, ge=0)
+    bill_number: str | None = Field(default=None, max_length=64)
+    bill_document_id: UUID | None = None
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class BatchConfirmServiceBillsIn(BaseModel):
+    schedule_ids: list[UUID] = Field(..., min_length=1)
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class MonthlyBillOut(BaseModel):
+    schedule_id: UUID
+    contract_id: UUID
+    contract_number: str
+    contract_title: str
+    service_category: str | None = None
+    billing_mode: str | None = None
+    billing_cycle: str | None = None
+    supplier_id: UUID
+    supplier_name: str
+    company_id: UUID | None = None
+    company_name: str | None = None
+    cost_center_id: UUID | None = None
+    cost_center_name: str | None = None
+    owner_id: UUID | None = None
+    owner_name: str | None = None
+    currency: str
+    installment_no: int
+    billing_period: str | None = None
+    bill_number: str | None = None
+    label: str
+    planned_amount: Decimal
+    confirmed_amount: Decimal | None = None
+    effective_amount: Decimal
+    actual_amount: Decimal | None = None
+    monthly_budget_cap: Decimal | None = None
+    prev_period_amount: Decimal | None = None
+    planned_date: date | None = None
+    status: str
+    service_confirmed_at: datetime | None = None
+    service_confirmed_by_name: str | None = None
+    service_confirm_note: str | None = None
+    bill_document_id: UUID | None = None
+    invoice_id: UUID | None = None
+    payment_record_id: UUID | None = None
+    exception_status: str = "none"
+    exception_reasons_json: list[dict[str, JSONValue]] | None = None
+    active_approval_instance_id: UUID | None = None
+    confirmation_version: int = 0
+    feishu_approval_serial: str | None = None
+    feishu_approval_stage: str | None = None
+    auto_confirm_fixed: bool = False
 
 
 class ContractVersionOut(BaseModel):
@@ -1105,7 +1247,7 @@ class SerialNumberIn(BaseModel):
 
 
 class PaymentCreateIn(BaseModel):
-    po_id: UUID
+    po_id: UUID | None = None
     contract_id: UUID
     schedule_item_id: UUID | None = None
     amount: Decimal = Field(..., gt=0)
@@ -1131,7 +1273,7 @@ class PaymentOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
     payment_number: str
-    po_id: UUID
+    po_id: UUID | None = None
     contract_id: UUID | None = None
     schedule_item_id: UUID | None = None
     installment_no: int
@@ -1165,7 +1307,9 @@ class PaymentConfirmIn(BaseModel):
 
 class InvoiceLineIn(BaseModel):
     po_item_id: UUID | None = None
-    line_type: Literal["product", "freight", "adjustment", "tax_surcharge", "note"] = "product"
+    line_type: Literal["product", "service", "freight", "adjustment", "tax_surcharge", "note"] = (
+        "product"
+    )
     item_name: str = Field(..., min_length=1)
     qty: Decimal = Field(..., gt=0)
     unit_price: Decimal = Field(..., ge=0)
@@ -1175,6 +1319,8 @@ class InvoiceLineIn(BaseModel):
 class InvoiceCreateIn(BaseModel):
     invoice_number: str = Field(..., min_length=1, max_length=64)
     supplier_id: UUID
+    contract_id: UUID | None = None
+    currency: str | None = Field(default=None, min_length=3, max_length=3)
     invoice_date: date
     tax_number: str | None = None
     due_date: date | None = None
@@ -1231,6 +1377,7 @@ class InvoiceOut(BaseModel):
     internal_number: str
     invoice_number: str
     supplier_id: UUID
+    contract_id: UUID | None = None
     invoice_date: date
     due_date: date | None
     subtotal: Decimal
@@ -1624,6 +1771,17 @@ class PaymentScheduleItemOut(BaseModel):
     status: str
     actual_amount: Decimal | None
     actual_date: date | None
+    billing_period: str | None = None
+    bill_number: str | None = None
+    confirmed_amount: Decimal | None = None
+    service_confirmed_at: datetime | None = None
+    service_confirmed_by_id: UUID | None = None
+    service_confirm_note: str | None = None
+    bill_document_id: UUID | None = None
+    exception_status: str = "none"
+    exception_reasons_json: list[dict[str, JSONValue]] | None = None
+    active_approval_instance_id: UUID | None = None
+    confirmation_version: int = 0
     payment_record_id: UUID | None
     invoice_id: UUID | None
     notes: str | None

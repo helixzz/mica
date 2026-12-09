@@ -477,7 +477,7 @@ async def _find_primary_pr_safe(db: AsyncSession, po: PurchaseOrder) -> Purchase
 
 async def _load_schedule_context(
     db: AsyncSession, schedule_id: UUID
-) -> tuple[PaymentSchedule, Contract | None, PurchaseOrder, Supplier | None, str]:
+) -> tuple[PaymentSchedule, Contract | None, PurchaseOrder | None, Supplier | None, str]:
     schedule = (
         await db.execute(
             select(PaymentSchedule)
@@ -485,6 +485,7 @@ async def _load_schedule_context(
             .options(
                 selectinload(PaymentSchedule.contract).selectinload(Contract.company),
                 selectinload(PaymentSchedule.contract).selectinload(Contract.supplier),
+                selectinload(PaymentSchedule.contract).selectinload(Contract.cost_center),
                 selectinload(PaymentSchedule.contract).selectinload(Contract.po),
             )
         )
@@ -494,23 +495,24 @@ async def _load_schedule_context(
 
     contract = schedule.contract
     po_id = contract.po_id if contract is not None else schedule.po_id
-    if po_id is None:
+    po: PurchaseOrder | None = None
+    if po_id is not None:
+        po = (
+            await db.execute(
+                select(PurchaseOrder)
+                .where(PurchaseOrder.id == po_id)
+                .options(
+                    selectinload(PurchaseOrder.supplier),
+                    selectinload(PurchaseOrder.company),
+                )
+            )
+        ).scalar_one_or_none()
+        if po is None:
+            raise HTTPException(404, "po.not_found")
+    elif contract is None:
         raise HTTPException(400, "schedule_item.missing_parent")
 
-    po = (
-        await db.execute(
-            select(PurchaseOrder)
-            .where(PurchaseOrder.id == po_id)
-            .options(
-                selectinload(PurchaseOrder.supplier),
-                selectinload(PurchaseOrder.company),
-            )
-        )
-    ).scalar_one_or_none()
-    if po is None:
-        raise HTTPException(404, "po.not_found")
-
-    if contract is None:
+    if contract is None and po is not None:
         # Check POContractLink if schedule was attached to PO directly.
         link = (
             await db.execute(
@@ -519,6 +521,7 @@ async def _load_schedule_context(
                 .options(
                     selectinload(POContractLink.contract).selectinload(Contract.company),
                     selectinload(POContractLink.contract).selectinload(Contract.supplier),
+                    selectinload(POContractLink.contract).selectinload(Contract.cost_center),
                 )
                 .limit(1)
             )
@@ -526,8 +529,8 @@ async def _load_schedule_context(
         if link:
             contract = link.contract
 
-    supplier = (contract.supplier if contract else None) or po.supplier
-    company = (contract.company if contract else None) or po.company
+    supplier = (contract.supplier if contract else None) or (po.supplier if po else None)
+    company = (contract.company if contract else None) or (po.company if po else None)
     company_name = (company.name_zh or company.name_en or "") if company else ""
     return schedule, contract, po, supplier, company_name
 
@@ -577,26 +580,34 @@ async def prepare_payment_approval_draft(
 
     for idx, sid in enumerate(unique_ids):
         schedule, contract, po, supplier, company_name = await _load_schedule_context(db, sid)
-        pr = await _find_primary_pr_safe(db, po)
+        pr = await _find_primary_pr_safe(db, po) if po is not None else None
 
-        currency = (contract.currency if contract else po.currency) or "CNY"
+        currency = (
+            (contract.currency if contract else None) or (po.currency if po else None) or "CNY"
+        )
         amount = (
             schedule.actual_amount
             if schedule.actual_amount is not None
-            else schedule.planned_amount
+            else (
+                schedule.confirmed_amount
+                if schedule.confirmed_amount is not None
+                else schedule.planned_amount
+            )
         )
         project_name = (
             pr.title
             if pr and pr.title
-            else (contract.title if contract and contract.title else po.po_number)
+            else (
+                contract.title
+                if contract and contract.title
+                else (po.po_number if po else schedule.label)
+            )
+        )
+        cc_obj = (pr.cost_center if pr and pr.cost_center else None) or (
+            contract.cost_center if contract and contract.cost_center else None
         )
         is_rd = bool(
-            pr
-            and pr.cost_center
-            and (
-                "HPC" in (pr.cost_center.code or "").upper()
-                or "研发" in (pr.cost_center.label_zh or "")
-            )
+            cc_obj and ("HPC" in (cc_obj.code or "").upper() or "研发" in (cc_obj.label_zh or ""))
         )
         is_foreign = currency.upper() != "CNY"
 
@@ -672,7 +683,15 @@ async def prepare_payment_approval_draft(
             default_invoice_doc_ids or (supplier and supplier.default_invoice_timing == "prepaid")
         )
 
-        prefix = f"{pr.pr_number}：" if pr else f"{po.po_number}："
+        prefix = (
+            f"{pr.pr_number}："
+            if pr
+            else (
+                f"{po.po_number}："
+                if po
+                else f"{schedule.bill_number or (contract.contract_number if contract else '')}："
+            )
+        )
         line_reason = f"{prefix}{project_name}，本次为第 {schedule.installment_no} 期（{schedule.label}）付款。"
         reason_lines.append(f"{idx + 1}、{line_reason}" if len(unique_ids) > 1 else line_reason)
 
@@ -698,6 +717,10 @@ async def prepare_payment_approval_draft(
         if supplier and not (supplier.payee_bank and supplier.payee_bank_account):
             warnings.append("missing_bank_info")
 
+        # For recurring bills with a per-period bill_number, use bill_number as the finance
+        # contract/tracking code while keeping the parent framework contract_id linked.
+        finance_tracking_no = schedule.bill_number or (contract.contract_number if contract else "")
+
         items_out.append(
             {
                 "schedule_id": str(schedule.id),
@@ -705,9 +728,10 @@ async def prepare_payment_approval_draft(
                 "schedule_label": schedule.label,
                 "schedule_status": schedule.status,
                 "contract_id": str(contract.id) if contract else None,
-                "contract_number": contract.contract_number if contract else "",
-                "po_id": str(po.id),
-                "po_number": po.po_number,
+                "contract_number": finance_tracking_no,
+                "bill_number": schedule.bill_number,
+                "po_id": str(po.id) if po else None,
+                "po_number": po.po_number if po else None,
                 "pr_number": pr.pr_number if pr else None,
                 "is_foreign": is_foreign,
                 "project_name": project_name,
@@ -822,6 +846,7 @@ async def _auto_ingest_invoice_documents(
     project_name: str,
     doc_ids: list[UUID],
     po_id: UUID | None = None,
+    contract_id: UUID | None = None,
     notes_hint: str | None = None,
 ) -> Invoice | None:
     """Auto-extract uploaded invoice PDF/image into a formal Mica Invoice record (idempotent)."""
@@ -957,7 +982,7 @@ async def _auto_ingest_invoice_documents(
         invoice_date=inv_date,
         lines_in=[
             {
-                "line_type": "product",
+                "line_type": "service" if po_id is None else "product",
                 "po_item_id": matched_po_item_id,
                 "item_name": clean_item_name,
                 "qty": line_qty,
@@ -968,6 +993,8 @@ async def _auto_ingest_invoice_documents(
         tax_number=tax_number,
         notes=notes_hint,
         attachment_document_ids=[d.id for d in ordered_docs],
+        contract_id=contract_id,
+        currency=currency,
     )
     if currency and invoice.currency != currency:
         invoice.currency = currency
@@ -1284,18 +1311,28 @@ async def submit_payment_approval(
                 await _upload_mica_document_to_feishu(db, feishu, did) for did in other_doc_ids
             ]
 
+            from app.services import recurring_spend as rec_svc
+
+            req_amt = Decimal(str(item["amount"]))
+            rec_svc.assert_schedule_payable(schedule, contract, requested_amount=req_amt)
+
             resolved_rows.append(
                 {
                     "schedule": schedule,
                     "contract": contract,
                     "po": po,
-                    "supplier_id": (contract.supplier_id if contract else None) or po.supplier_id,
+                    "supplier_id": (contract.supplier_id if contract else None)
+                    or (po.supplier_id if po else None),
                     "is_foreign": bool(item.get("is_foreign", False)),
                     "project_name": str(item["project_name"]).strip(),
                     "fee_attribution": str(item.get("fee_attribution") or "non_rd"),
                     "contract_entity": str(item["contract_entity"]).strip(),
-                    "contract_number": str(item.get("contract_number") or "").strip(),
-                    "amount": Decimal(str(item["amount"])),
+                    "contract_number": str(
+                        item.get("contract_number")
+                        or schedule.bill_number
+                        or (contract.contract_number if contract else "")
+                    ).strip(),
+                    "amount": req_amt,
                     "currency": str(item.get("currency") or "CNY").upper(),
                     "payee_name": str(item.get("payee_name") or "").strip(),
                     "payee_bank": str(item.get("payee_bank") or "").strip(),
@@ -1363,14 +1400,14 @@ async def submit_payment_approval(
             schedule = row["schedule"]
             contract = row["contract"]
             po = row["po"]
-            prefix_label = contract.contract_number if contract else po.po_number
+            prefix_label = contract.contract_number if contract else (po.po_number if po else "PAY")
             payment_number = await _allocate_payment_number(db, prefix_label)
             timing = "prepaid" if row["has_invoice"] else "postpaid"
 
             payment = PaymentRecord(
                 id=new_uuid(),
                 payment_number=payment_number,
-                po_id=po.id,
+                po_id=po.id if po is not None else None,
                 contract_id=contract.id if contract else None,
                 installment_no=schedule.installment_no,
                 amount=row["amount"],
@@ -1398,7 +1435,7 @@ async def submit_payment_approval(
                 payment_schedule_id=schedule.id,
                 payment_record_id=payment.id,
                 contract_id=contract.id if contract else None,
-                po_id=po.id,
+                po_id=po.id if po is not None else None,
                 invoice_id=row["invoice_id"],
                 project_name=row["project_name"],
                 amount=row["amount"],
@@ -1431,7 +1468,8 @@ async def submit_payment_approval(
                         fallback_amount=row["amount"],
                         project_name=row["project_name"],
                         doc_ids=row["invoice_document_ids"],
-                        po_id=row["po"].id,
+                        po_id=row["po"].id if row["po"] is not None else None,
+                        contract_id=row["contract"].id if row["contract"] is not None else None,
                         notes_hint=f"Auto-ingested from Feishu payment approval {instance_code}",
                     )
                     if inv is not None:
@@ -2073,31 +2111,36 @@ async def link_existing_feishu_approval(
         grace_days = await system_params.get_int_or(db, "payment.invoice_grace_days", 30)
 
         for idx, sid in enumerate(unique_ids):
+            from app.services import recurring_spend as rec_svc
+
             schedule, contract, po, _supplier, company_name = await _load_schedule_context(db, sid)
+            rec_svc.assert_schedule_payable(schedule, contract)
             rrow = remote_rows[idx] if idx < len(remote_rows) else {}
 
             # Reuse existing PaymentRecord if this schedule was already paid manually,
             # so sync will never double-count PO.amount_paid.
             payment_record_id = schedule.payment_record_id
             if payment_record_id is None:
-                prefix_label = contract.contract_number if contract else po.po_number
+                prefix_label = (
+                    contract.contract_number if contract else (po.po_number if po else "PAY")
+                )
                 payment_number = await _allocate_payment_number(db, prefix_label)
                 has_inv = bool(rrow.get("has_invoice", bool(schedule.invoice_id)))
                 timing = "prepaid" if has_inv else "postpaid"
                 pay_amount = (
                     schedule.actual_amount
                     if schedule.actual_amount is not None
-                    else schedule.planned_amount
+                    else rec_svc.effective_schedule_amount(schedule)
                 )
                 payment = PaymentRecord(
                     id=new_uuid(),
                     payment_number=payment_number,
-                    po_id=po.id,
+                    po_id=po.id if po is not None else None,
                     contract_id=contract.id if contract else None,
                     installment_no=schedule.installment_no,
                     amount=pay_amount,
                     currency=rrow.get("currency")
-                    or (contract.currency if contract else po.currency)
+                    or (contract.currency if contract else (po.currency if po else None))
                     or "CNY",
                     due_date=deadline or schedule.planned_date,
                     payment_method="bank_transfer",
@@ -2122,13 +2165,13 @@ async def link_existing_feishu_approval(
                     payment_schedule_id=schedule.id,
                     payment_record_id=payment_record_id,
                     contract_id=contract.id if contract else None,
-                    po_id=po.id,
+                    po_id=po.id if po is not None else None,
                     invoice_id=schedule.invoice_id,
                     project_name=rrow.get("project_name")
-                    or (contract.title if contract else po.po_number),
-                    amount=rrow.get("amount") or schedule.planned_amount,
+                    or (contract.title if contract else (po.po_number if po else schedule.label)),
+                    amount=rrow.get("amount") or rec_svc.effective_schedule_amount(schedule),
                     currency=rrow.get("currency")
-                    or (contract.currency if contract else po.currency)
+                    or (contract.currency if contract else (po.currency if po else None))
                     or "CNY",
                     is_foreign=bool(rrow.get("is_foreign", False)),
                     fee_attribution=str(rrow.get("fee_attribution") or "non_rd"),
@@ -2476,19 +2519,26 @@ async def list_pending_schedules_for_feishu(
                 if lk.contract:
                     contract_by_po_id.setdefault(lk.po_id, lk.contract)
 
+    from app.services import recurring_spend as rec_svc
+
     out: list[dict[str, Any]] = []
     for s in visible_schedules:
         contract = s.contract or (contract_by_po_id.get(s.po_id) if s.po_id else None)
+        if not rec_svc.is_recurring_schedule_eligible_for_payment(s, contract):
+            continue
         po_id = s.po_id or (contract.po_id if contract else None)
         po = pos_by_id.get(po_id) if po_id else None
         preview = _entity_preview_fields(contract, po)
+        eff_amt = rec_svc.effective_schedule_amount(s)
         out.append(
             {
                 "schedule_id": str(s.id),
                 "installment_no": s.installment_no,
                 "label": s.label,
+                "billing_period": s.billing_period,
+                "bill_number": s.bill_number,
                 "status": s.status,
-                "planned_amount": str(s.planned_amount),
+                "planned_amount": str(eff_amt),
                 "planned_date": s.planned_date.isoformat() if s.planned_date else None,
                 "currency": (contract.currency if contract else (po.currency if po else "CNY")),
                 **preview,

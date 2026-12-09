@@ -39,7 +39,8 @@ async def _resolve_po(
     if contract_id:
         contract = await db.get(Contract, contract_id)
         if contract:
-            return await db.get(PurchaseOrder, contract.po_id), contract
+            po = await db.get(PurchaseOrder, contract.po_id) if contract.po_id is not None else None
+            return po, contract
     return None, None
 
 

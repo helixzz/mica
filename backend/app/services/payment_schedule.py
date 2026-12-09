@@ -35,7 +35,10 @@ class _Parent:
     number: str
     currency: str
     total_amount: Decimal
-    po_id_for_payment: UUID
+    po_id_for_payment: UUID | None
+    supplier_id: UUID | None = None
+    contract_type: str = "po_linked"
+    contract_obj: Contract | None = None
 
 
 async def _resolve_parent(
@@ -64,6 +67,9 @@ async def _resolve_parent(
             currency=contract.currency,
             total_amount=contract.total_amount,
             po_id_for_payment=contract.po_id,
+            supplier_id=contract.supplier_id,
+            contract_type=contract.contract_type,
+            contract_obj=contract,
         )
 
     assert po_id is not None
@@ -83,6 +89,8 @@ async def _resolve_parent(
         currency=po.currency,
         total_amount=po.total_amount,
         po_id_for_payment=po.id,
+        supplier_id=po.supplier_id,
+        contract_type="po_linked",
     )
 
 
@@ -195,16 +203,29 @@ async def build_summary_for(
     contract_id: UUID | None = None,
     po_id: UUID | None = None,
 ) -> dict:
+    from app.models import ContractType
+
     parent = await _resolve_parent(db, contract_id=contract_id, po_id=po_id)
     items = await _list_schedules_for_summary(db, parent)
-    planned_total = sum((s.planned_amount for s in items), Decimal("0"))
-    paid_total = sum((s.actual_amount or Decimal("0") for s in items), Decimal("0"))
+    planned_total = sum(
+        (s.confirmed_amount if s.confirmed_amount is not None else s.planned_amount for s in items),
+        Decimal("0"),
+    )
+    paid_total = sum(
+        (
+            s.actual_amount or Decimal("0")
+            for s in items
+            if s.status in (ScheduleItemStatus.PAID.value, ScheduleItemStatus.PARTIALLY_PAID.value)
+        ),
+        Decimal("0"),
+    )
+    is_recurring = parent.contract_type == ContractType.RECURRING_SERVICE.value
     return {
         "contract_total": parent.total_amount,
         "planned_total": planned_total,
         "paid_total": paid_total,
         "remaining": planned_total - paid_total,
-        "total_mismatch": planned_total != parent.total_amount,
+        "total_mismatch": False if is_recurring else (planned_total != parent.total_amount),
         "items": items,
     }
 
@@ -216,7 +237,11 @@ async def replace_schedule(
     contract_id: UUID | None = None,
     po_id: UUID | None = None,
 ) -> list[PaymentSchedule]:
+    from app.models import ContractType
+
     parent = await _resolve_parent(db, contract_id=contract_id, po_id=po_id)
+    if parent.contract_type == ContractType.RECURRING_SERVICE.value:
+        raise HTTPException(409, "contract.recurring_replace_forbidden")
 
     await db.execute(
         delete(PaymentSchedule).where(
@@ -284,12 +309,18 @@ async def delete_schedule_item(
     contract_id: UUID | None = None,
     po_id: UUID | None = None,
 ) -> None:
+    from app.services import recurring_spend as rec_svc
+
     parent = await _resolve_parent(db, contract_id=contract_id, po_id=po_id)
     item = await _find_schedule_item(db, parent, installment_no)
     if item is None:
         raise HTTPException(404, "schedule_item.not_found")
     if item.status in (ScheduleItemStatus.PAID.value, ScheduleItemStatus.PARTIALLY_PAID.value):
         raise HTTPException(409, "schedule_item.cannot_delete_paid")
+    if item.service_confirmed_at is not None or item.active_approval_instance_id is not None:
+        raise HTTPException(409, "schedule_item.cannot_delete_confirmed")
+    if await rec_svc._has_active_payment_or_feishu(db, item.id):
+        raise HTTPException(409, "schedule_item.payment_in_progress")
     await db.delete(item)
     await db.flush()
 
@@ -306,34 +337,67 @@ async def execute_schedule_item(
     po_id: UUID | None = None,
     invoice_timing: str | None = None,
 ) -> PaymentSchedule:
+    from app.services import recurring_spend as rec_svc
+
     parent = await _resolve_parent(db, contract_id=contract_id, po_id=po_id)
 
     item = await _find_schedule_item(db, parent, installment_no)
     if item is None:
         raise HTTPException(404, "schedule_item.not_found")
-    # Match delete_payment's schedule -> PO order; refresh paid state after lock waits.
+    # Match delete_payment's schedule -> parent lock order; refresh paid state after lock waits.
     await db.refresh(item, with_for_update=True)
     if item.status == ScheduleItemStatus.PAID.value:
         raise HTTPException(409, "schedule_item.already_paid")
 
-    # Serialize numbering and amount_paid updates across this PO's schedule executions.
-    po = (
-        await db.execute(
-            select(PurchaseOrder)
-            .where(PurchaseOrder.id == parent.po_id_for_payment)
-            .with_for_update()
-            .execution_options(populate_existing=True)
-        )
-    ).scalar_one()
+    # Enforce recurring service confirmation, exception approval & amount lock
+    rec_svc.assert_schedule_payable(
+        item,
+        parent.contract_obj,
+        requested_amount=amount_override,
+    )
 
-    pay_amount = amount_override if amount_override is not None else item.planned_amount
+    po: PurchaseOrder | None = None
+    supplier_id: UUID | None = parent.supplier_id
+    if parent.po_id_for_payment is not None:
+        # Serialize numbering and amount_paid updates across this PO's schedule executions.
+        po = (
+            await db.execute(
+                select(PurchaseOrder)
+                .where(PurchaseOrder.id == parent.po_id_for_payment)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        ).scalar_one()
+        supplier_id = po.supplier_id
+    else:
+        # PO-free recurring contract: serialize numbering across this Contract row
+        locked_contract = (
+            await db.execute(
+                select(Contract)
+                .where(Contract.id == parent.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        ).scalar_one()
+        supplier_id = locked_contract.supplier_id
+
+    if amount_override is not None:
+        pay_amount = amount_override
+    elif item.confirmed_amount is not None:
+        pay_amount = item.confirmed_amount
+    else:
+        pay_amount = item.planned_amount
 
     # 先票 / 后票: the supplier's habit by default, overridable per execution.
     supplier_timing = (
-        await db.execute(
-            select(Supplier.default_invoice_timing).where(Supplier.id == po.supplier_id)
-        )
-    ).scalar_one_or_none() or "postpaid"
+        (
+            await db.execute(
+                select(Supplier.default_invoice_timing).where(Supplier.id == supplier_id)
+            )
+        ).scalar_one_or_none()
+        if supplier_id is not None
+        else None
+    ) or "postpaid"
     resolved_timing = invoice_timing or supplier_timing
     if resolved_timing == "prepaid" and invoice_id is None:
         # Chosen deliberately over the supplier default, so insisting is fair.
@@ -383,7 +447,8 @@ async def execute_schedule_item(
     item.payment_record_id = payment.id
     item.status = ScheduleItemStatus.PAID.value
 
-    po.amount_paid = (po.amount_paid or Decimal("0")) + pay_amount
+    if po is not None:
+        po.amount_paid = (po.amount_paid or Decimal("0")) + pay_amount
 
     if invoice_id is not None:
         invoice = await db.get(Invoice, invoice_id)
@@ -418,14 +483,27 @@ async def link_invoice(
 
 
 def build_summary(contract: Contract, items: list[PaymentSchedule]) -> dict:
-    planned_total = sum((s.planned_amount for s in items), Decimal("0"))
-    paid_total = sum((s.actual_amount or Decimal("0") for s in items), Decimal("0"))
+    from app.models import ContractType
+
+    planned_total = sum(
+        (s.confirmed_amount if s.confirmed_amount is not None else s.planned_amount for s in items),
+        Decimal("0"),
+    )
+    paid_total = sum(
+        (
+            s.actual_amount or Decimal("0")
+            for s in items
+            if s.status in (ScheduleItemStatus.PAID.value, ScheduleItemStatus.PARTIALLY_PAID.value)
+        ),
+        Decimal("0"),
+    )
+    is_recurring = contract.contract_type == ContractType.RECURRING_SERVICE.value
     return {
         "contract_total": contract.total_amount,
         "planned_total": planned_total,
         "paid_total": paid_total,
         "remaining": planned_total - paid_total,
-        "total_mismatch": planned_total != contract.total_amount,
+        "total_mismatch": False if is_recurring else (planned_total != contract.total_amount),
         "items": items,
     }
 
@@ -484,7 +562,12 @@ async def payment_forecast(
             month_end = date(y, m + 1, 1)
 
         planned_from_schedule = select(
-            func.coalesce(func.sum(PaymentSchedule.planned_amount), 0)
+            func.coalesce(
+                func.sum(
+                    func.coalesce(PaymentSchedule.confirmed_amount, PaymentSchedule.planned_amount)
+                ),
+                0,
+            )
         ).where(
             PaymentSchedule.planned_date >= month_start,
             PaymentSchedule.planned_date < month_end,
@@ -637,12 +720,35 @@ async def invoice_forecast(
         else:
             month_end = date(y, m + 1, 1)
 
+        from app.models import ContractType
+
         invoiceable_q = select(func.coalesce(func.sum(PurchaseOrder.total_amount), 0)).where(
             PurchaseOrder.created_at >= month_start,
             PurchaseOrder.created_at < month_end,
             PurchaseOrder.status.in_(active_po_statuses),
         )
-        invoiceable = Decimal(str((await db.execute(invoiceable_q)).scalar()))
+        recurring_invoiceable_q = (
+            select(
+                func.coalesce(
+                    func.sum(
+                        func.coalesce(
+                            PaymentSchedule.confirmed_amount, PaymentSchedule.planned_amount
+                        )
+                    ),
+                    0,
+                )
+            )
+            .join(Contract, Contract.id == PaymentSchedule.contract_id)
+            .where(
+                Contract.contract_type == ContractType.RECURRING_SERVICE.value,
+                PaymentSchedule.status != ScheduleItemStatus.CANCELLED.value,
+                PaymentSchedule.planned_date >= month_start,
+                PaymentSchedule.planned_date < month_end,
+            )
+        )
+        invoiceable = Decimal(str((await db.execute(invoiceable_q)).scalar())) + Decimal(
+            str((await db.execute(recurring_invoiceable_q)).scalar())
+        )
 
         invoiced_q = select(func.coalesce(func.sum(Invoice.total_amount), 0)).where(
             Invoice.invoice_date >= month_start,
@@ -664,12 +770,29 @@ async def invoice_forecast(
             }
         )
 
+    from app.models import ContractType
+
     grand_invoiceable_to_date_q = select(
         func.coalesce(func.sum(PurchaseOrder.total_amount), 0)
     ).where(PurchaseOrder.status.in_(active_po_statuses))
+    grand_recurring_invoiceable_q = (
+        select(
+            func.coalesce(
+                func.sum(
+                    func.coalesce(PaymentSchedule.confirmed_amount, PaymentSchedule.planned_amount)
+                ),
+                0,
+            )
+        )
+        .join(Contract, Contract.id == PaymentSchedule.contract_id)
+        .where(
+            Contract.contract_type == ContractType.RECURRING_SERVICE.value,
+            PaymentSchedule.status != ScheduleItemStatus.CANCELLED.value,
+        )
+    )
     grand_invoiceable_to_date = Decimal(
         str((await db.execute(grand_invoiceable_to_date_q)).scalar())
-    )
+    ) + Decimal(str((await db.execute(grand_recurring_invoiceable_q)).scalar()))
 
     grand_invoiced_to_date_q = select(func.coalesce(func.sum(Invoice.total_amount), 0)).where(
         Invoice.status.in_(invoiced_statuses)

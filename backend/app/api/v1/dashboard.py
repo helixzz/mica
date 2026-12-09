@@ -171,13 +171,19 @@ async def get_dashboard_metrics(
     now = datetime.now(UTC)
     today = now.date()
     in_30_days = today + timedelta(days=30)
+    renewed_parent_ids = select(Contract.parent_contract_id).where(
+        Contract.parent_contract_id.is_not(None),
+        Contract.status == "active",
+    )
     expiring_soon = int(
         (
             await db.execute(
                 select(func.count(Contract.id)).where(
+                    Contract.status == "active",
                     Contract.expiry_date.isnot(None),
                     Contract.expiry_date >= today,
                     Contract.expiry_date <= in_30_days,
+                    Contract.id.notin_(renewed_parent_ids),
                 )
             )
         ).scalar()
@@ -260,43 +266,39 @@ async def get_budget_summary(
         if budget_end is None:
             budget_end = date(datetime.now(UTC).year, 12, 31)
 
-        start_dt = datetime.combine(budget_start, datetime.min.time()).replace(tzinfo=UTC)
-        end_dt = datetime.combine(budget_end, datetime.max.time()).replace(tzinfo=UTC)
+        # Fixed ADR 0007 budget double-counting bug:
+        # Aggregate confirmed PaymentRecords ONCE (never add PO.amount_paid + PaymentRecord.amount),
+        # period-bucketed by COALESCE(payment_date, created_at::date), converted to CNY, and
+        # covering both PO-linked spend (via PO->PR.cost_center_id) and PO-free recurring service
+        # contracts (via Contract.cost_center_id).
+        from app.services.recurring_spend import convert_to_cny
 
-        po_spend = float(
-            (
-                await db.execute(
-                    select(func.coalesce(func.sum(PurchaseOrder.amount_paid), 0)).where(
-                        PurchaseOrder.pr.has(
-                            PurchaseRequisition.cost_center_id == cc.id,
-                        ),
-                        PurchaseOrder.created_at >= start_dt,
-                        PurchaseOrder.created_at <= end_dt,
-                    )
-                )
-            ).scalar()
-            or 0
+        eff_pay_date = func.coalesce(
+            PaymentRecord.payment_date, func.cast(PaymentRecord.created_at, Date)
         )
-
-        pmt_spend = float(
-            (
-                await db.execute(
-                    select(func.coalesce(func.sum(PaymentRecord.amount), 0)).where(
-                        PaymentRecord.status == PaymentStatus.CONFIRMED.value,
+        pmt_rows = (
+            await db.execute(
+                select(PaymentRecord.currency, func.coalesce(func.sum(PaymentRecord.amount), 0))
+                .where(
+                    PaymentRecord.status == PaymentStatus.CONFIRMED.value,
+                    eff_pay_date >= budget_start,
+                    eff_pay_date <= budget_end,
+                    or_(
                         PaymentRecord.po.has(
-                            PurchaseOrder.pr.has(
-                                PurchaseRequisition.cost_center_id == cc.id,
-                            ),
+                            PurchaseOrder.pr.has(PurchaseRequisition.cost_center_id == cc.id)
                         ),
-                        PaymentRecord.created_at >= start_dt,
-                        PaymentRecord.created_at <= end_dt,
-                    )
+                        (PaymentRecord.po_id.is_(None))
+                        & PaymentRecord.contract.has(Contract.cost_center_id == cc.id),
+                    ),
                 )
-            ).scalar()
-            or 0
-        )
+                .group_by(PaymentRecord.currency)
+            )
+        ).all()
 
-        actual_spend = po_spend + pmt_spend
+        actual_spend_dec = Decimal("0")
+        for cur, amt in pmt_rows:
+            actual_spend_dec += await convert_to_cny(db, Decimal(str(amt or 0)), cur or "CNY")
+        actual_spend = float(round(actual_spend_dec, 2))
         annual_budget = float(cc.annual_budget) if cc.annual_budget is not None else None
         utilization_pct = (
             round((actual_spend / annual_budget * 100), 1)

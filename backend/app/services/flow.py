@@ -280,6 +280,7 @@ async def list_contracts(
     db: AsyncSession,
     po_id: UUID | None = None,
     actor: User | None = None,
+    contract_type: str | None = None,
 ) -> list[Contract]:
     stmt = (
         select(Contract)
@@ -288,8 +289,13 @@ async def list_contracts(
             selectinload(Contract.po),
             selectinload(Contract.supplier),
             selectinload(Contract.company),
+            selectinload(Contract.cost_center),
+            selectinload(Contract.department),
+            selectinload(Contract.owner),
         )
     )
+    if contract_type:
+        stmt = stmt.where(Contract.contract_type == contract_type)
     if po_id:
         linked_ids = (
             (
@@ -305,11 +311,11 @@ async def list_contracts(
         else:
             stmt = stmt.where(Contract.po_id == po_id)
     if actor is not None:
-        from app.core.scoping import visible_po_id_subquery
+        from app.core.scoping import visible_contract_id_subquery
 
-        visible_po_ids = await visible_po_id_subquery(db, actor)
-        if visible_po_ids is not None:
-            stmt = stmt.where(Contract.po_id.in_(visible_po_ids))
+        visible_contract_ids = await visible_contract_id_subquery(db, actor)
+        if visible_contract_ids is not None:
+            stmt = stmt.where(Contract.id.in_(visible_contract_ids))
     return list((await db.execute(stmt)).scalars().all())
 
 
@@ -354,10 +360,14 @@ async def link_po_contract(
     po_id: UUID,
     contract_id: UUID,
 ) -> POContractLink:
+    from app.models import ContractType
+
     po = await _load_po(db, po_id)
     if po is None:
         raise HTTPException(404, "po.not_found")
     contract = await _load_contract(db, contract_id)
+    if contract.contract_type == ContractType.RECURRING_SERVICE.value or contract.po_id is None:
+        raise HTTPException(409, "po_contract_link.recurring_not_allowed")
 
     existing = (
         await db.execute(
@@ -462,21 +472,22 @@ async def get_contract(db: AsyncSession, contract_id: UUID, actor: User | None =
             selectinload(Contract.po),
             selectinload(Contract.supplier),
             selectinload(Contract.company),
+            selectinload(Contract.cost_center),
+            selectinload(Contract.department),
+            selectinload(Contract.owner),
         )
     )
     contract = (await db.execute(stmt)).scalar_one_or_none()
     if contract is None:
         raise HTTPException(404, "contract.not_found")
     if actor is not None:
-        from app.core.scoping import has_full_access, visible_pr_filter
+        from app.core.scoping import has_full_access, visible_contract_id_subquery
 
-        if not has_full_access(actor) and contract.po is not None:
-            scope_filter = await visible_pr_filter(db, actor)
-            if scope_filter is not None:
+        if not has_full_access(actor):
+            vis_sub = await visible_contract_id_subquery(db, actor)
+            if vis_sub is not None:
                 check = await db.execute(
-                    select(PurchaseRequisition.id).where(
-                        PurchaseRequisition.id == contract.po.pr_id, scope_filter
-                    )
+                    select(Contract.id).where(Contract.id == contract.id, Contract.id.in_(vis_sub))
                 )
                 if check.scalar_one_or_none() is None:
                     raise HTTPException(403, "insufficient_role")
@@ -484,7 +495,31 @@ async def get_contract(db: AsyncSession, contract_id: UUID, actor: User | None =
 
 
 _ALLOWED_CONTRACT_EDIT_FIELDS: frozenset[str] = frozenset(
-    {"title", "total_amount", "signed_date", "effective_date", "expiry_date", "notes"}
+    {
+        "title",
+        "total_amount",
+        "signed_date",
+        "effective_date",
+        "expiry_date",
+        "notes",
+        "service_category",
+        "billing_mode",
+        "billing_cycle",
+        "billing_day",
+        "estimated_period_amount",
+        "monthly_budget_cap",
+        "mom_increase_pct_threshold",
+        "mom_increase_min_abs_cny",
+        "exception_approval_mode",
+        "auto_confirm_fixed",
+        "is_uncapped",
+        "cost_center_id",
+        "department_id",
+        "expense_type_id",
+        "procurement_category_id",
+        "owner_id",
+        "renewal_reminder_days",
+    }
 )
 
 #: Contract field → notification label key. Unknown fields fall back to the raw
@@ -587,7 +622,13 @@ async def update_contract(
         async with AsyncSessionLocal() as notif_db:
             if await notification_enabled(notif_db, "contract_updated"):
                 recipients: set[UUID] = set()
-                po = await notif_db.get(PurchaseOrder, contract.po_id)
+                if contract.owner_id:
+                    recipients.add(contract.owner_id)
+                po = (
+                    await notif_db.get(PurchaseOrder, contract.po_id)
+                    if contract.po_id is not None
+                    else None
+                )
                 if po and po.created_by_id:
                     recipients.add(po.created_by_id)
                 if po and po.pr_id:
@@ -722,7 +763,13 @@ async def transition_contract_status(
             async with AsyncSessionLocal() as notif_db:
                 if await notification_enabled(notif_db, "contract_status_changed"):
                     recipients: set[UUID] = set()
-                    po = await notif_db.get(PurchaseOrder, contract.po_id)
+                    if contract.owner_id:
+                        recipients.add(contract.owner_id)
+                    po = (
+                        await notif_db.get(PurchaseOrder, contract.po_id)
+                        if contract.po_id is not None
+                        else None
+                    )
                     if po and po.created_by_id:
                         recipients.add(po.created_by_id)
                     if po and po.pr_id:
@@ -806,19 +853,57 @@ async def delete_contract(
     actor: User,
     contract_id: UUID,
 ) -> None:
+    from app.models import (
+        BillExceptionStatus,
+        FeishuPaymentApproval,
+        FeishuPaymentApprovalItem,
+    )
+
     contract = await _load_contract(db, contract_id)
-    paid = (
+    active_payments = (
         await db.execute(
             select(func.count(PaymentRecord.id)).where(
-                PaymentRecord.schedule_item_id.in_(
-                    select(PaymentSchedule.id).where(PaymentSchedule.contract_id == contract.id)
+                or_(
+                    PaymentRecord.contract_id == contract.id,
+                    PaymentRecord.schedule_item_id.in_(
+                        select(PaymentSchedule.id).where(PaymentSchedule.contract_id == contract.id)
+                    ),
                 ),
-                PaymentRecord.status == PaymentStatus.CONFIRMED.value,
+                PaymentRecord.status != PaymentStatus.CANCELLED.value,
             )
         )
     ).scalar_one() or 0
-    if paid > 0:
+    if active_payments > 0:
         raise HTTPException(409, "contract.cannot_delete_with_paid_schedule")
+
+    active_feishu = (
+        await db.execute(
+            select(func.count(FeishuPaymentApprovalItem.id))
+            .join(
+                FeishuPaymentApproval,
+                FeishuPaymentApproval.id == FeishuPaymentApprovalItem.approval_id,
+            )
+            .where(
+                FeishuPaymentApprovalItem.contract_id == contract.id,
+                FeishuPaymentApproval.business_stage.in_(
+                    ("in_review", "approved_pending_receipt", "paid")
+                ),
+            )
+        )
+    ).scalar_one() or 0
+    if active_feishu > 0:
+        raise HTTPException(409, "contract.cannot_delete_with_active_approval")
+
+    pending_exc = (
+        await db.execute(
+            select(func.count(PaymentSchedule.id)).where(
+                PaymentSchedule.contract_id == contract.id,
+                PaymentSchedule.exception_status == BillExceptionStatus.PENDING_APPROVAL.value,
+            )
+        )
+    ).scalar_one() or 0
+    if pending_exc > 0:
+        raise HTTPException(409, "contract.cannot_delete_with_active_approval")
 
     number = contract.contract_number
     await db.delete(contract)
@@ -1742,26 +1827,38 @@ async def create_payment(
     transaction_ref: str | None = None,
     notes: str | None = None,
 ) -> PaymentRecord:
-    po = await _load_po(db, po_id)
-    if po is None:
-        raise HTTPException(404, "po.not_found")
+    from app.models import ContractType
+    from app.services import recurring_spend as rec_svc
+
+    po: PurchaseOrder | None = None
+    if po_id is not None:
+        po = await _load_po(db, po_id)
+        if po is None:
+            raise HTTPException(404, "po.not_found")
 
     contract = (
         await db.execute(select(Contract).where(Contract.id == contract_id))
     ).scalar_one_or_none()
     if contract is None:
         raise HTTPException(404, "contract.not_found")
-    if contract.po_id != po_id:
-        link_exists = (
-            await db.execute(
-                select(func.count(POContractLink.po_id)).where(
-                    POContractLink.po_id == po_id,
-                    POContractLink.contract_id == contract_id,
+
+    if contract.contract_type == ContractType.RECURRING_SERVICE.value and po_id is None:
+        pass
+    else:
+        if po_id is None:
+            raise HTTPException(400, "payment.po_required")
+        assert po is not None
+        if contract.po_id != po_id:
+            link_exists = (
+                await db.execute(
+                    select(func.count(POContractLink.po_id)).where(
+                        POContractLink.po_id == po_id,
+                        POContractLink.contract_id == contract_id,
+                    )
                 )
-            )
-        ).scalar_one()
-        if not link_exists:
-            raise HTTPException(409, "payment.contract_po_mismatch")
+            ).scalar_one()
+            if not link_exists:
+                raise HTTPException(409, "payment.contract_po_mismatch")
 
     if schedule_item_id is not None:
         schedule_item = (
@@ -1769,16 +1866,36 @@ async def create_payment(
         ).scalar_one_or_none()
         if schedule_item is None:
             raise HTTPException(404, "schedule_item.not_found")
-        if schedule_item.contract_id is not None and contract.po_id != po_id:
-            raise HTTPException(409, "payment.schedule_requires_primary_po")
-        if schedule_item.contract_id != contract_id and schedule_item.po_id != po_id:
-            raise HTTPException(409, "payment.schedule_parent_mismatch")
+        if contract.contract_type == ContractType.RECURRING_SERVICE.value:
+            if schedule_item.contract_id != contract_id:
+                raise HTTPException(409, "payment.schedule_parent_mismatch")
+            rec_svc.assert_schedule_payable(
+                schedule_item, contract, requested_amount=_as_decimal(amount)
+            )
+        else:
+            if schedule_item.contract_id is not None and contract.po_id != po_id:
+                raise HTTPException(409, "payment.schedule_requires_primary_po")
+            if schedule_item.contract_id != contract_id and schedule_item.po_id != po_id:
+                raise HTTPException(409, "payment.schedule_parent_mismatch")
 
-    existing_count = (
-        await db.execute(select(func.count(PaymentRecord.id)).where(PaymentRecord.po_id == po_id))
-    ).scalar_one() or 0
-    installment_no = existing_count + 1
-    payment_number = f"{po.po_number}-P{installment_no:02d}"
+    if po is not None:
+        existing_count = (
+            await db.execute(
+                select(func.count(PaymentRecord.id)).where(PaymentRecord.po_id == po_id)
+            )
+        ).scalar_one() or 0
+        installment_no = existing_count + 1
+        payment_number = f"{po.po_number}-P{installment_no:02d}"
+        currency = po.currency
+    else:
+        existing_count = (
+            await db.execute(
+                select(func.count(PaymentRecord.id)).where(PaymentRecord.contract_id == contract_id)
+            )
+        ).scalar_one() or 0
+        installment_no = existing_count + 1
+        payment_number = f"{contract.contract_number}-P{installment_no:02d}"
+        currency = contract.currency
 
     status = PaymentStatus.CONFIRMED.value if payment_date else PaymentStatus.PENDING.value
     record = PaymentRecord(
@@ -1788,7 +1905,7 @@ async def create_payment(
         schedule_item_id=schedule_item_id,
         installment_no=installment_no,
         amount=_as_decimal(amount),
-        currency=po.currency,
+        currency=currency,
         due_date=due_date,
         payment_date=payment_date,
         payment_method=payment_method,
@@ -1799,7 +1916,7 @@ async def create_payment(
     db.add(record)
     await db.flush()
 
-    if status == PaymentStatus.CONFIRMED.value:
+    if status == PaymentStatus.CONFIRMED.value and po is not None:
         po.amount_paid = (po.amount_paid or Decimal("0")) + _as_decimal(amount)
 
     if schedule_item_id is not None and status == PaymentStatus.CONFIRMED.value:
@@ -1934,6 +2051,9 @@ async def update_payment(
         if candidate is None:
             raise HTTPException(400, "payment.contract_required")
         if candidate != record.contract_id:
+            if record.po_id is None:
+                # PO-free recurring service payments cannot be reassigned across contracts
+                raise HTTPException(409, "payment.contract_po_mismatch")
             contract = (
                 await db.execute(select(Contract).where(Contract.id == candidate))
             ).scalar_one_or_none()
@@ -1974,16 +2094,20 @@ async def update_payment(
                 ).scalar_one_or_none()
                 if new_item is None:
                     raise HTTPException(404, "schedule_item.not_found")
-                if new_item.contract_id is not None:
-                    contract = (
-                        await db.execute(select(Contract).where(Contract.id == new_contract_id))
-                    ).scalar_one_or_none()
-                    if contract is None:
-                        raise HTTPException(404, "contract.not_found")
-                    if contract.po_id != record.po_id:
-                        raise HTTPException(409, "payment.schedule_requires_primary_po")
-                if new_item.contract_id != new_contract_id and new_item.po_id != record.po_id:
-                    raise HTTPException(409, "payment.schedule_parent_mismatch")
+                if record.po_id is None:
+                    if new_item.contract_id != new_contract_id:
+                        raise HTTPException(409, "payment.schedule_parent_mismatch")
+                else:
+                    if new_item.contract_id is not None:
+                        contract = (
+                            await db.execute(select(Contract).where(Contract.id == new_contract_id))
+                        ).scalar_one_or_none()
+                        if contract is None:
+                            raise HTTPException(404, "contract.not_found")
+                        if contract.po_id != record.po_id:
+                            raise HTTPException(409, "payment.schedule_requires_primary_po")
+                    if new_item.contract_id != new_contract_id and new_item.po_id != record.po_id:
+                        raise HTTPException(409, "payment.schedule_parent_mismatch")
                 if record.status == PaymentStatus.CONFIRMED.value:
                     new_item.actual_amount = record.amount
                     new_item.actual_date = record.payment_date
@@ -2001,9 +2125,10 @@ async def update_payment(
         if new != record.amount:
             old = record.amount
             if record.status == PaymentStatus.CONFIRMED.value:
-                po = await _load_po(db, record.po_id)
-                if po is not None:
-                    po.amount_paid = (po.amount_paid or Decimal("0")) - old + new
+                if record.po_id is not None:
+                    po = await _load_po(db, record.po_id)
+                    if po is not None:
+                        po.amount_paid = (po.amount_paid or Decimal("0")) - old + new
                 if record.schedule_item_id is not None:
                     schedule_item = await db.get(PaymentSchedule, record.schedule_item_id)
                     if schedule_item is not None:
@@ -2160,7 +2285,7 @@ async def delete_payment(db: AsyncSession, actor: User, payment_id: UUID) -> Non
     await db.delete(record)
     await db.flush()
 
-    if was_confirmed:
+    if was_confirmed and po_id is not None:
         amount_paid = (
             await db.execute(
                 select(func.coalesce(func.sum(PaymentRecord.amount), 0)).where(
@@ -2202,9 +2327,17 @@ async def confirm_payment(
     record.payment_date = payment_date or datetime.now(UTC).date()
     if transaction_ref:
         record.transaction_ref = transaction_ref
-    po = await _load_po(db, record.po_id)
-    if po:
-        po.amount_paid = (po.amount_paid or Decimal("0")) + record.amount
+    if record.po_id is not None:
+        po = await _load_po(db, record.po_id)
+        if po:
+            po.amount_paid = (po.amount_paid or Decimal("0")) + record.amount
+    if record.schedule_item_id is not None:
+        schedule_item = await db.get(PaymentSchedule, record.schedule_item_id)
+        if schedule_item is not None and schedule_item.status != ScheduleItemStatus.PAID.value:
+            schedule_item.actual_amount = record.amount
+            schedule_item.actual_date = record.payment_date
+            schedule_item.payment_record_id = record.id
+            schedule_item.status = ScheduleItemStatus.PAID.value
     await _audit_write(db, actor, "payment.confirmed", "payment_record", str(record.id))
     await db.commit()
     await db.refresh(record)
@@ -2220,11 +2353,17 @@ async def list_payments(
     if po_id:
         stmt = stmt.where(PaymentRecord.po_id == po_id)
     if actor is not None:
-        from app.core.scoping import visible_po_id_subquery
+        from app.core.scoping import visible_contract_id_subquery, visible_po_id_subquery
 
         visible_po_ids = await visible_po_id_subquery(db, actor)
-        if visible_po_ids is not None:
-            stmt = stmt.where(PaymentRecord.po_id.in_(visible_po_ids))
+        visible_contract_ids = await visible_contract_id_subquery(db, actor)
+        if visible_po_ids is not None or visible_contract_ids is not None:
+            clauses = []
+            if visible_po_ids is not None:
+                clauses.append(PaymentRecord.po_id.in_(visible_po_ids))
+            if visible_contract_ids is not None:
+                clauses.append(PaymentRecord.contract_id.in_(visible_contract_ids))
+            stmt = stmt.where(or_(*clauses))
     return list((await db.execute(stmt)).scalars().all())
 
 
@@ -2239,6 +2378,8 @@ async def create_invoice(
     due_date=None,
     notes: str | None = None,
     attachment_document_ids: list[UUID] | None = None,
+    contract_id: UUID | None = None,
+    currency: str | None = None,
 ) -> tuple[Invoice, list[dict]]:
     if not attachment_document_ids:
         raise HTTPException(422, "invoice.attachments_required")
@@ -2295,7 +2436,7 @@ async def create_invoice(
 
     po_item_ids = {line.get("po_item_id") for line in lines_in if line.get("po_item_id")}
     po_items_map: dict[str, POItem] = {}
-    currency = "CNY"
+    resolved_currency = (currency or "").strip().upper() or None
     if po_item_ids:
         po_items = (
             (await db.execute(select(POItem).where(POItem.id.in_(po_item_ids)))).scalars().all()
@@ -2306,7 +2447,12 @@ async def create_invoice(
                 await db.execute(select(PurchaseOrder).where(PurchaseOrder.id == po_items[0].po_id))
             ).scalar_one_or_none()
             if first_po:
-                currency = first_po.currency
+                resolved_currency = first_po.currency
+    if resolved_currency is None and contract_id is not None:
+        linked_contract = await db.get(Contract, contract_id)
+        if linked_contract is not None:
+            resolved_currency = linked_contract.currency
+    resolved_currency = resolved_currency or "CNY"
 
     subtotal = Decimal("0")
     total_tax = Decimal("0")
@@ -2365,12 +2511,13 @@ async def create_invoice(
         internal_number=internal_number,
         invoice_number=invoice_number,
         supplier_id=supplier_id,
+        contract_id=contract_id,
         invoice_date=invoice_date,
         due_date=due_date,
         subtotal=subtotal,
         tax_amount=total_tax,
         total_amount=total,
-        currency=currency,
+        currency=resolved_currency,
         tax_number=tax_number,
         status=initial_status,
         notes=notes,
