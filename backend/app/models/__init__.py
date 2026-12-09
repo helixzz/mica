@@ -84,6 +84,46 @@ class AddressSharedScope(StrEnum):
 
 class ApprovalBizType(StrEnum):
     PURCHASE_REQUISITION = "purchase_requisition"
+    RECURRING_BILL = "recurring_bill"
+
+
+class ContractType(StrEnum):
+    PO_LINKED = "po_linked"
+    RECURRING_SERVICE = "recurring_service"
+
+
+class ServiceCategory(StrEnum):
+    IDC = "idc"
+    NETWORK = "network"
+    CLOUD = "cloud"
+    SAAS = "saas"
+    OTHER_SERVICE = "other_service"
+
+
+class BillingMode(StrEnum):
+    FIXED = "fixed"
+    USAGE_BASED = "usage_based"
+
+
+class BillingCycle(StrEnum):
+    MONTHLY = "monthly"
+    QUARTERLY = "quarterly"
+    ANNUAL = "annual"
+
+
+class ExceptionApprovalMode(StrEnum):
+    AUTO_THRESHOLD = "auto_threshold"
+    ALWAYS = "always"
+    NEVER = "never"
+
+
+class BillExceptionStatus(StrEnum):
+    NONE = "none"
+    WARN_ONLY = "warn_only"
+    PENDING_APPROVAL = "pending_approval"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    RETURNED = "returned"
 
 
 class POStatus(StrEnum):
@@ -156,6 +196,7 @@ class DeliveryPlanStatus(StrEnum):
 
 class InvoiceLineType(StrEnum):
     PRODUCT = "product"
+    SERVICE = "service"
     FREIGHT = "freight"
     ADJUSTMENT = "adjustment"
     TAX_SURCHARGE = "tax_surcharge"
@@ -778,8 +819,8 @@ class Contract(Base, TimestampMixin):
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=new_uuid)
     contract_number: Mapped[str] = mapped_column(String(32), unique=True, nullable=False)
-    po_id: Mapped[UUID] = mapped_column(
-        PGUUID(as_uuid=True), ForeignKey("purchase_orders.id"), nullable=False
+    po_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("purchase_orders.id"), nullable=True
     )
     supplier_id: Mapped[UUID] = mapped_column(
         PGUUID(as_uuid=True), ForeignKey("suppliers.id"), nullable=False
@@ -790,6 +831,41 @@ class Contract(Base, TimestampMixin):
     company_id: Mapped[UUID | None] = mapped_column(
         PGUUID(as_uuid=True), ForeignKey("companies.id"), nullable=True, index=True
     )
+    contract_type: Mapped[str] = mapped_column(
+        String(32), default=ContractType.PO_LINKED.value, nullable=False
+    )
+    service_category: Mapped[str | None] = mapped_column(String(32))
+    billing_mode: Mapped[str | None] = mapped_column(String(16))
+    billing_cycle: Mapped[str | None] = mapped_column(String(16))
+    billing_day: Mapped[int | None] = mapped_column(Integer)
+    estimated_period_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
+    monthly_budget_cap: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
+    mom_increase_pct_threshold: Mapped[Decimal | None] = mapped_column(Numeric(8, 2))
+    mom_increase_min_abs_cny: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
+    exception_approval_mode: Mapped[str] = mapped_column(
+        String(24), default=ExceptionApprovalMode.AUTO_THRESHOLD.value, nullable=False
+    )
+    auto_confirm_fixed: Mapped[bool] = mapped_column(default=False, nullable=False)
+    is_uncapped: Mapped[bool] = mapped_column(default=False, nullable=False)
+    cost_center_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("cost_centers.id", ondelete="SET NULL"), index=True
+    )
+    department_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("departments.id", ondelete="SET NULL"), index=True
+    )
+    expense_type_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("lookup_values.id", ondelete="SET NULL")
+    )
+    procurement_category_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("procurement_categories.id", ondelete="SET NULL")
+    )
+    owner_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
+    parent_contract_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("contracts.id", ondelete="SET NULL"), index=True
+    )
+    renewal_reminder_days: Mapped[int] = mapped_column(Integer, default=60, nullable=False)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     current_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     status: Mapped[str] = mapped_column(
@@ -802,9 +878,17 @@ class Contract(Base, TimestampMixin):
     expiry_date: Mapped[date | None] = mapped_column(Date)
     notes: Mapped[str | None] = mapped_column(Text)
 
-    po: Mapped[PurchaseOrder] = relationship()
+    po: Mapped[PurchaseOrder | None] = relationship()
     supplier: Mapped[Supplier] = relationship()
     company: Mapped[Company | None] = relationship()
+    cost_center: Mapped[CostCenter | None] = relationship()
+    department: Mapped[Department | None] = relationship()
+    expense_type: Mapped[LookupValue | None] = relationship()
+    procurement_category: Mapped[ProcurementCategory | None] = relationship()
+    owner: Mapped[User | None] = relationship(foreign_keys=[owner_id])
+    parent_contract: Mapped[Contract | None] = relationship(
+        remote_side=[id], foreign_keys=[parent_contract_id]
+    )
     schedules: Mapped[list[PaymentSchedule]] = relationship(
         back_populates="contract",
         cascade="all, delete-orphan",
@@ -902,6 +986,29 @@ class PaymentSchedule(Base, TimestampMixin):
     )
     actual_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
     actual_date: Mapped[date | None] = mapped_column(Date)
+    # Recurring service bill fields (ADR 0007):
+    # - planned_amount = monthly fixed rent / estimated baseline
+    # - confirmed_amount = IT-confirmed billable amount (NEVER overwrite actual_amount before payment)
+    # - actual_amount = actual paid amount (set only on payment execution/confirmation)
+    billing_period: Mapped[str | None] = mapped_column(String(16), index=True)
+    bill_number: Mapped[str | None] = mapped_column(String(64), unique=True, index=True)
+    confirmed_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
+    service_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    service_confirmed_by_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    service_confirm_note: Mapped[str | None] = mapped_column(Text)
+    bill_document_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("documents.id", ondelete="SET NULL")
+    )
+    exception_status: Mapped[str] = mapped_column(
+        String(24), default=BillExceptionStatus.NONE.value, nullable=False
+    )
+    exception_reasons_json: Mapped[list[dict[str, JSONValue]] | None] = mapped_column(JSONB)
+    active_approval_instance_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("approval_instances.id", ondelete="SET NULL")
+    )
+    confirmation_version: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     payment_record_id: Mapped[UUID | None] = mapped_column(
         PGUUID(as_uuid=True),
         ForeignKey("payment_records.id", ondelete="SET NULL"),
@@ -920,6 +1027,8 @@ class PaymentSchedule(Base, TimestampMixin):
         foreign_keys=[payment_record_id],
     )
     invoice: Mapped[Invoice | None] = relationship()
+    service_confirmed_by: Mapped[User | None] = relationship(foreign_keys=[service_confirmed_by_id])
+    bill_document: Mapped[Document | None] = relationship(foreign_keys=[bill_document_id])
 
 
 class Shipment(Base, TimestampMixin):
@@ -1066,8 +1175,8 @@ class PaymentRecord(Base, TimestampMixin):
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=new_uuid)
     payment_number: Mapped[str] = mapped_column(String(32), unique=True, nullable=False)
-    po_id: Mapped[UUID] = mapped_column(
-        PGUUID(as_uuid=True), ForeignKey("purchase_orders.id"), nullable=False
+    po_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("purchase_orders.id"), nullable=True
     )
     installment_no: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     amount: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
@@ -1097,7 +1206,7 @@ class PaymentRecord(Base, TimestampMixin):
         index=True,
     )
 
-    po: Mapped[PurchaseOrder] = relationship()
+    po: Mapped[PurchaseOrder | None] = relationship()
     contract: Mapped[Contract | None] = relationship(foreign_keys=[contract_id])
 
 
@@ -1109,6 +1218,9 @@ class Invoice(Base, TimestampMixin):
     invoice_number: Mapped[str] = mapped_column(String(64), nullable=False)
     supplier_id: Mapped[UUID] = mapped_column(
         PGUUID(as_uuid=True), ForeignKey("suppliers.id"), nullable=False
+    )
+    contract_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("contracts.id", ondelete="SET NULL"), index=True
     )
     invoice_date: Mapped[date] = mapped_column(Date, nullable=False)
     received_date: Mapped[date | None] = mapped_column(Date)
@@ -1127,6 +1239,7 @@ class Invoice(Base, TimestampMixin):
     notes: Mapped[str | None] = mapped_column(Text)
 
     supplier: Mapped[Supplier] = relationship()
+    contract: Mapped[Contract | None] = relationship(foreign_keys=[contract_id])
     lines: Mapped[list[InvoiceLine]] = relationship(
         back_populates="invoice", cascade="all, delete-orphan", order_by="InvoiceLine.line_no"
     )

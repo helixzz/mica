@@ -54,7 +54,7 @@ export function PaymentEditModal({ open, payment, onClose, onSaved }: PaymentEdi
     setContractId(payment.contract_id)
     setScheduleItemId(payment.schedule_item_id)
     api
-      .listContracts(payment.po_id)
+      .listContracts(payment.po_id ?? undefined)
       .then(setContractOptions)
       .catch(() => setContractOptions([]))
   }, [open, payment])

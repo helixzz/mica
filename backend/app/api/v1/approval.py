@@ -25,7 +25,7 @@ router = APIRouter()
 async def my_pending(user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]):
     from sqlalchemy import select
 
-    from app.models import PurchaseRequisition
+    from app.models import Contract, PaymentSchedule, PurchaseRequisition
 
     tasks = await svc.list_pending_tasks_for_user(db, user)
     pr_ids = {
@@ -33,6 +33,13 @@ async def my_pending(user: CurrentUser, db: Annotated[AsyncSession, Depends(get_
         for t in tasks
         if t.instance
         and t.instance.biz_type in ("PR", ApprovalBizType.PURCHASE_REQUISITION.value)
+        and t.instance.biz_id is not None
+    }
+    bill_ids = {
+        t.instance.biz_id
+        for t in tasks
+        if t.instance
+        and t.instance.biz_type == ApprovalBizType.RECURRING_BILL.value
         and t.instance.biz_id is not None
     }
     pr_currency_map: dict[UUID, str] = {}
@@ -45,6 +52,16 @@ async def my_pending(user: CurrentUser, db: Annotated[AsyncSession, Depends(get_
             )
         ).all()
         pr_currency_map = {row[0]: row[1] for row in rows}
+    if bill_ids:
+        bill_rows = (
+            await db.execute(
+                select(PaymentSchedule.id, Contract.currency)
+                .join(Contract, Contract.id == PaymentSchedule.contract_id)
+                .where(PaymentSchedule.id.in_(bill_ids))
+            )
+        ).all()
+        for sid, cur in bill_rows:
+            pr_currency_map[sid] = cur
 
     result = []
     for t in tasks:
@@ -128,6 +145,14 @@ async def get_by_biz(
     target_uuid = UUID(biz_id)
     if biz_type in ("PR", ApprovalBizType.PURCHASE_REQUISITION.value):
         await purchase_svc.get_pr(db, user, target_uuid)
+    elif biz_type == ApprovalBizType.RECURRING_BILL.value:
+        from app.models import PaymentSchedule
+        from app.services import flow as flow_svc
+
+        sched = await db.get(PaymentSchedule, target_uuid)
+        if sched is None or sched.contract_id is None:
+            return None
+        await flow_svc.get_contract(db, sched.contract_id, actor=user)
     elif user.role not in FULL_ACCESS_ROLES:
         raise HTTPException(403, "insufficient_role")
     inst = await svc.get_instance_for_biz(db, biz_type, target_uuid)

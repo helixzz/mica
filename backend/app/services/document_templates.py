@@ -155,7 +155,7 @@ def _as_date_str(value: Any) -> str:
 
 
 def build_context(
-    po: PurchaseOrder,
+    po: PurchaseOrder | None,
     contract: Contract,
     supplier: Supplier,
     schedule: PaymentSchedule,
@@ -166,8 +166,15 @@ def build_context(
 ) -> dict[str, Any]:
     payee_name = supplier.payee_name or supplier.name
     amount = (
-        schedule.actual_amount if schedule.actual_amount is not None else schedule.planned_amount
+        schedule.actual_amount
+        if schedule.actual_amount is not None
+        else (
+            schedule.confirmed_amount
+            if schedule.confirmed_amount is not None
+            else schedule.planned_amount
+        )
     )
+    currency = (po.currency if po is not None else contract.currency) or "CNY"
     date_value = schedule.actual_date or schedule.planned_date
     today = datetime.now(UTC).date()
 
@@ -189,13 +196,20 @@ def build_context(
 
     return {
         "po": {
-            "po_number": po.po_number,
-            "currency": po.currency,
-            "total_amount": fmt_amount(po.total_amount, po.currency),
-            "status": po.status,
+            "po_number": (
+                po.po_number
+                if po is not None
+                else (schedule.bill_number or contract.contract_number)
+            ),
+            "currency": currency,
+            "total_amount": fmt_amount(
+                po.total_amount if po is not None else contract.total_amount, currency
+            ),
+            "status": po.status if po is not None else contract.status,
         },
         "contract": {
             "contract_number": contract.contract_number,
+            "bill_number": schedule.bill_number or contract.contract_number,
             "title": contract.title,
             "total_amount": fmt_amount(contract.total_amount, contract.currency),
             "currency": contract.currency,
@@ -219,15 +233,17 @@ def build_context(
         "schedule": {
             "installment_no": schedule.installment_no,
             "label": schedule.label,
+            "billing_period": schedule.billing_period or "",
+            "bill_number": schedule.bill_number or "",
             "label_with_installment": f"第 {schedule.installment_no} 期 · {schedule.label}",
-            "planned_amount": fmt_amount(schedule.planned_amount, po.currency),
+            "planned_amount": fmt_amount(schedule.planned_amount, currency),
             "planned_date": _as_date_str(schedule.planned_date),
-            "actual_amount": fmt_amount(schedule.actual_amount, po.currency)
+            "actual_amount": fmt_amount(schedule.actual_amount, currency)
             if schedule.actual_amount
             else "",
             "actual_date": _as_date_str(schedule.actual_date),
             "status": schedule.status,
-            "effective_amount": fmt_amount(amount, po.currency),
+            "effective_amount": fmt_amount(amount, currency),
             "effective_amount_raw": str(amount),
             "effective_date": _as_date_str(date_value),
             "trigger_type": schedule.trigger_type,
@@ -812,7 +828,7 @@ async def generate_payment_document(
         raise HTTPException(409, "template.supplier_missing")
 
     company = None
-    company_id = getattr(po, "company_id", None)
+    company_id = getattr(po, "company_id", None) or getattr(contract, "company_id", None)
     if company_id is not None:
         company = (
             await db.execute(select(Company).where(Company.id == company_id))

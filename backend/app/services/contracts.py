@@ -17,7 +17,6 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.core.scoping import visible_po_id_subquery
 from app.models import (
     AuditLog,
     Contract,
@@ -250,12 +249,13 @@ async def search_contracts(
         )
     )
 
-    # Row-level scoping: the list endpoint only shows contracts whose PO the
-    # actor can see, and search must not be a way around that.
+    # Row-level scoping: reuse unified visible_contract_id_subquery (po_linked + recurring_service).
     if actor is not None:
-        visible_po_ids = await visible_po_id_subquery(db, actor)
-        if visible_po_ids is not None:
-            stmt = stmt.where(Contract.po_id.in_(visible_po_ids))
+        from app.core.scoping import visible_contract_id_subquery
+
+        visible_contract_ids = await visible_contract_id_subquery(db, actor)
+        if visible_contract_ids is not None:
+            stmt = stmt.where(Contract.id.in_(visible_contract_ids))
 
     rows = (
         await db.execute(
@@ -360,13 +360,32 @@ def to_dict(cd: ContractDocument, d: Document) -> dict[str, object]:
 def contract_snapshot(contract: Contract) -> dict[str, object]:
     return {
         "contract_number": contract.contract_number,
-        "po_id": str(contract.po_id),
+        "contract_type": getattr(contract, "contract_type", "po_linked"),
+        "po_id": str(contract.po_id) if contract.po_id else None,
         "supplier_id": str(contract.supplier_id),
+        "company_id": str(contract.company_id) if contract.company_id else None,
         "title": contract.title,
         "current_version": contract.current_version,
         "status": contract.status,
         "currency": contract.currency,
         "total_amount": str(contract.total_amount),
+        "service_category": getattr(contract, "service_category", None),
+        "billing_mode": getattr(contract, "billing_mode", None),
+        "billing_cycle": getattr(contract, "billing_cycle", None),
+        "estimated_period_amount": (
+            str(contract.estimated_period_amount)
+            if getattr(contract, "estimated_period_amount", None) is not None
+            else None
+        ),
+        "monthly_budget_cap": (
+            str(contract.monthly_budget_cap)
+            if getattr(contract, "monthly_budget_cap", None) is not None
+            else None
+        ),
+        "cost_center_id": (
+            str(contract.cost_center_id) if getattr(contract, "cost_center_id", None) else None
+        ),
+        "owner_id": str(contract.owner_id) if getattr(contract, "owner_id", None) else None,
         "signed_date": contract.signed_date.isoformat() if contract.signed_date else None,
         "effective_date": contract.effective_date.isoformat() if contract.effective_date else None,
         "expiry_date": contract.expiry_date.isoformat() if contract.expiry_date else None,

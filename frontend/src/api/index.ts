@@ -405,13 +405,35 @@ export interface DocumentTemplate {
 export interface Contract {
   id: string
   contract_number: string
-  po_id: string
+  po_id: string | null
   po_number?: string | null
   po_status?: string | null
   supplier_id: string
   supplier_name?: string | null
   company_id?: string | null
   company_name?: string | null
+  contract_type?: 'po_linked' | 'recurring_service'
+  service_category?: 'idc' | 'network' | 'cloud' | 'saas' | 'other_service' | null
+  billing_mode?: 'fixed' | 'usage_based' | null
+  billing_cycle?: 'monthly' | 'quarterly' | 'annual' | null
+  billing_day?: number | null
+  estimated_period_amount?: string | null
+  monthly_budget_cap?: string | null
+  mom_increase_pct_threshold?: string | null
+  mom_increase_min_abs_cny?: string | null
+  exception_approval_mode?: 'auto_threshold' | 'always' | 'never'
+  auto_confirm_fixed?: boolean
+  is_uncapped?: boolean
+  cost_center_id?: string | null
+  cost_center_name?: string | null
+  department_id?: string | null
+  department_name?: string | null
+  expense_type_id?: string | null
+  procurement_category_id?: string | null
+  owner_id?: string | null
+  owner_name?: string | null
+  parent_contract_id?: string | null
+  renewal_reminder_days?: number
   title: string
   current_version: number
   status: string
@@ -429,6 +451,50 @@ export interface Contract {
     total_amount: string
     currency: string
   }[]
+}
+
+export interface MonthlyBill {
+  schedule_id: string
+  contract_id: string
+  contract_number: string
+  contract_title: string
+  service_category: string | null
+  billing_mode: 'fixed' | 'usage_based' | null
+  billing_cycle: string | null
+  supplier_id: string
+  supplier_name: string
+  company_id: string | null
+  company_name: string | null
+  cost_center_id: string | null
+  cost_center_name: string | null
+  owner_id: string | null
+  owner_name: string | null
+  currency: string
+  installment_no: number
+  billing_period: string | null
+  bill_number: string | null
+  label: string
+  planned_amount: string
+  confirmed_amount: string | null
+  effective_amount: string
+  actual_amount: string | null
+  monthly_budget_cap: string | null
+  prev_period_amount: string | null
+  planned_date: string | null
+  status: string
+  service_confirmed_at: string | null
+  service_confirmed_by_name: string | null
+  service_confirm_note: string | null
+  bill_document_id: string | null
+  invoice_id: string | null
+  payment_record_id: string | null
+  exception_status: 'none' | 'warn_only' | 'pending_approval' | 'approved' | 'rejected' | 'returned'
+  exception_reasons_json: Record<string, unknown>[] | null
+  active_approval_instance_id: string | null
+  confirmation_version: number
+  feishu_approval_serial: string | null
+  feishu_approval_stage: string | null
+  auto_confirm_fixed: boolean
 }
 
 export interface ContractVersion {
@@ -488,7 +554,7 @@ export interface Receipt {
 export interface PaymentRecord {
   id: string
   payment_number: string
-  po_id: string
+  po_id: string | null
   po_number?: string | null
   contract_id: string | null
   contract_number?: string | null
@@ -867,6 +933,17 @@ export interface PaymentScheduleItem {
   status: string
   actual_amount: string | null
   actual_date: string | null
+  billing_period?: string | null
+  bill_number?: string | null
+  confirmed_amount?: string | null
+  service_confirmed_at?: string | null
+  service_confirmed_by_id?: string | null
+  service_confirm_note?: string | null
+  bill_document_id?: string | null
+  exception_status?: string
+  exception_reasons_json?: Record<string, unknown>[] | null
+  active_approval_instance_id?: string | null
+  confirmation_version?: number
   payment_record_id: string | null
   invoice_id: string | null
   notes: string | null
@@ -1960,8 +2037,13 @@ export const api = {
     const { data } = await client.get<POProgress>(`/purchase-orders/${id}/progress`)
     return data
   },
-  async listContracts(po_id?: string): Promise<Contract[]> {
-    const { data } = await client.get<Contract[]>('/contracts', { params: { po_id } })
+  async listContracts(po_id?: string, contract_type?: string): Promise<Contract[]> {
+    const params: Record<string, string | undefined> = {}
+    if (po_id) params.po_id = po_id
+    if (contract_type) params.contract_type = contract_type
+    const { data } = await client.get<Contract[]>('/contracts', {
+      params: Object.keys(params).length > 0 ? params : undefined,
+    })
     return data
   },
   async getContract(contractId: string): Promise<Contract> {
@@ -1979,16 +2061,120 @@ export const api = {
     return data
   },
   async createContract(payload: {
-    po_id: string
+    po_id?: string | null
+    contract_type?: 'po_linked' | 'recurring_service'
     title: string
     total_amount: number | string
+    currency?: string | null
     signed_date?: string | null
     effective_date?: string | null
     expiry_date?: string | null
     notes?: string | null
     contract_number?: string | null
+    supplier_id?: string | null
+    company_id?: string | null
+    service_category?: 'idc' | 'network' | 'cloud' | 'saas' | 'other_service' | null
+    billing_mode?: 'fixed' | 'usage_based' | null
+    billing_cycle?: 'monthly' | 'quarterly' | 'annual' | null
+    billing_day?: number | null
+    estimated_period_amount?: number | string | null
+    monthly_budget_cap?: number | string | null
+    mom_increase_pct_threshold?: number | string | null
+    mom_increase_min_abs_cny?: number | string | null
+    exception_approval_mode?: 'auto_threshold' | 'always' | 'never'
+    auto_confirm_fixed?: boolean
+    is_uncapped?: boolean
+    cost_center_id?: string | null
+    department_id?: string | null
+    expense_type_id?: string | null
+    procurement_category_id?: string | null
+    owner_id?: string | null
+    renewal_reminder_days?: number
+    auto_generate_schedules?: boolean
   }): Promise<Contract> {
     const { data } = await client.post<Contract>('/contracts', payload)
+    return data
+  },
+  async generateRecurringBills(
+    contractId: string,
+    payload?: { start_date?: string | null; end_date?: string | null },
+  ): Promise<PaymentScheduleItem[]> {
+    const { data } = await client.post<PaymentScheduleItem[]>(
+      `/contracts/${contractId}/generate-bills`,
+      payload ?? {},
+    )
+    return data
+  },
+  async amendRecurringContract(
+    contractId: string,
+    payload: {
+      effective_period: string
+      estimated_period_amount?: number | string | null
+      monthly_budget_cap?: number | string | null
+      total_amount?: number | string | null
+      update_unconfirmed_schedules?: boolean
+      change_reason: string
+    },
+  ): Promise<Contract> {
+    const { data } = await client.post<Contract>(
+      `/contracts/${contractId}/amend-recurring`,
+      payload,
+    )
+    return data
+  },
+  async renewRecurringContract(
+    contractId: string,
+    payload: {
+      contract_number?: string | null
+      title?: string | null
+      effective_date?: string | null
+      expiry_date?: string | null
+      total_amount?: number | string | null
+      estimated_period_amount?: number | string | null
+      monthly_budget_cap?: number | string | null
+      notes?: string | null
+      auto_generate_schedules?: boolean
+    } = {},
+  ): Promise<Contract> {
+    const { data } = await client.post<Contract>(`/contracts/${contractId}/renew`, payload)
+    return data
+  },
+  async listRecurringBills(params?: {
+    billing_period?: string
+    contract_id?: string
+  }): Promise<MonthlyBill[]> {
+    const { data } = await client.get<MonthlyBill[]>('/recurring-bills', { params })
+    return data
+  },
+  async confirmServiceBill(
+    scheduleId: string,
+    payload: {
+      confirmed_amount?: number | string | null
+      bill_number?: string | null
+      bill_document_id?: string | null
+      note?: string | null
+    } = {},
+  ): Promise<PaymentScheduleItem> {
+    const { data } = await client.post<PaymentScheduleItem>(
+      `/payment-schedules/${scheduleId}/confirm-service`,
+      payload,
+    )
+    return data
+  },
+  async unconfirmServiceBill(scheduleId: string): Promise<PaymentScheduleItem> {
+    const { data } = await client.post<PaymentScheduleItem>(
+      `/payment-schedules/${scheduleId}/unconfirm-service`,
+    )
+    return data
+  },
+  async batchConfirmRecurringBills(payload: {
+    schedule_ids: string[]
+    note?: string | null
+  }): Promise<PaymentScheduleItem[]> {
+    const { data } = await client.post<PaymentScheduleItem[]>(
+      '/recurring-bills/batch-confirm',
+      payload,
+    )
     return data
   },
   async suggestContractNumber(): Promise<{ suggested_number: string }> {
@@ -2206,6 +2392,8 @@ export const api = {
   },
   async createInvoice(payload: {
     supplier_id: string
+    contract_id?: string | null
+    currency?: string | null
     invoice_number: string
     invoice_date: string
     tax_number?: string | null
@@ -2214,7 +2402,7 @@ export const api = {
     attachment_document_ids: string[]
     lines: {
       po_item_id?: string | null
-      line_type?: 'product' | 'freight' | 'adjustment' | 'tax_surcharge' | 'note'
+      line_type?: 'product' | 'service' | 'freight' | 'adjustment' | 'tax_surcharge' | 'note'
       item_name: string
       qty: number
       unit_price: number

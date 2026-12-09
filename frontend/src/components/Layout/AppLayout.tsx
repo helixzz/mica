@@ -136,6 +136,7 @@ export function AppLayout() {
   const menuItems = isItSpecialist
     ? [
         { key: '/purchase-requisitions', icon: <SolutionOutlined />, label: <Link to="/purchase-requisitions" onClick={() => setMobileMenuOpen(false)}>{t('nav.purchase_requisitions')}</Link> },
+        { key: '/contracts', icon: <ScheduleOutlined />, label: <Link to="/contracts?tab=bills" onClick={() => setMobileMenuOpen(false)}>{t('recurring.nav_bills')}</Link> },
         { key: '/purchase-orders', icon: <FileTextOutlined />, label: <Link to="/purchase-orders" onClick={() => setMobileMenuOpen(false)}>{t('nav.purchase_orders')}</Link> },
         { key: '/shipments', icon: <CarOutlined />, label: <Link to="/shipments" onClick={() => setMobileMenuOpen(false)}>{t('nav.shipments')}</Link> },
         { key: '/settings', icon: <KeyOutlined />, label: <Link to="/settings/api-tokens" onClick={() => setMobileMenuOpen(false)}>{t('nav.api_tokens')}</Link> },

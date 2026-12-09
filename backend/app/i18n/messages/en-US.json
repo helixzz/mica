@@ -266,6 +266,9 @@
       "new": "New",
       "resolved": "Resolved",
       "ignored": "Ignored"
+    },
+    "recurring": {
+      "bill_due_soon": "Monthly bill confirmation due: {title} ({period})"
     }
   },
   "feishu": {
@@ -594,8 +597,14 @@
     "invalid_status_transition": "Invalid contract status transition",
     "cannot_delete_with_paid_schedule": "Contract has paid payment records and cannot be deleted",
     "number_required": "Contract number must not be empty",
-    "number_duplicate": "Contract number is already in use",
-    "version_not_found": "contract version not found"
+    "number_duplicate": "Contract number already exists",
+    "version_not_found": "contract version not found",
+    "recurring_missing_fields": "Recurring service contract is missing required ownership or billing fields",
+    "not_recurring_service": "This action is only supported for recurring service contracts",
+    "recurring_replace_forbidden": "Bulk schedule replacement is disabled for recurring contracts; use incremental generation or amendment",
+    "cannot_delete_with_active_approval": "Cannot delete contract with active approvals or Feishu payment workflows",
+    "invalid_date_range": "Contract end date cannot precede start date",
+    "po_id_required": "PO-linked contracts require a purchase order"
   },
   "template": {
     "not_found": "Template not found",
@@ -613,7 +622,8 @@
     "has_payments": "Cannot unlink: this PO already has payment records referencing this contract",
     "supplier_mismatch": "Cannot link PO and contract with different suppliers",
     "company_mismatch": "Cannot link PO and contract from different companies",
-    "currency_mismatch": "Cannot link PO and contract with different currencies"
+    "currency_mismatch": "Cannot link PO and contract with different currencies",
+    "recurring_not_allowed": "Recurring service contracts cannot be linked to purchase orders"
   },
   "payment": {
     "not_found": "Payment record not found",
@@ -630,7 +640,13 @@
     "not_found": "Payment schedule item not found",
     "cannot_delete_paid": "Cannot delete a paid schedule item",
     "already_paid": "This installment has already been paid",
-    "orphan": "Payment schedule item error"
+    "orphan": "Payment schedule item error",
+    "service_confirmation_required": "Recurring bill must be service-confirmed before payment",
+    "exception_approval_required": "Recurring bill requires exception approval before payment",
+    "confirmed_amount_required": "A positive confirmed amount is required",
+    "amount_locked_to_confirmed": "Payment amount must match the confirmed bill amount",
+    "cannot_delete_confirmed": "Cannot delete a confirmed or approval-linked billing period",
+    "payment_in_progress": "Cannot modify or delete a bill with an active payment or Feishu approval"
   },
   "invoice": {
     "not_found": "Invoice not found",
@@ -730,5 +746,10 @@
       "partial": "Partially matched",
       "unmatched": "Unmatched"
     }
+  },
+  "recurring_bill": {
+    "resubmit_note_required": "Provide an explanation note when resubmitting with the same amount",
+    "bill_number_duplicate": "Bill number already exists",
+    "return_to_procurement_not_applicable": "Recurring bill exception approvals can only be returned to the contract owner"
   }
 }

@@ -1,25 +1,30 @@
-import { DeleteOutlined, DownloadOutlined, EditOutlined, RobotOutlined, ScanOutlined, SearchOutlined, StopOutlined, UploadOutlined } from '@ant-design/icons'
+import { DeleteOutlined, DownloadOutlined, EditOutlined, PlusOutlined, RobotOutlined, ScanOutlined, SearchOutlined, StopOutlined, UploadOutlined } from '@ant-design/icons'
 import {
+  Badge,
   Button,
   Card,
   Dropdown,
   Input,
   Modal,
+  Segmented,
   Space,
   Table,
+  Tabs,
   Tag,
   Typography,
   Upload,
   message,
 } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 
 import { api, type Contract, type ContractExpiring, type ContractSearchHit } from '@/api'
 import { extractError } from '@/api/client'
 import { useAuth } from '@/auth/useAuth'
+import { MonthlyBillsWorkbench } from '@/components/Contract/MonthlyBillsWorkbench'
+import { RecurringContractModal } from '@/components/Contract/RecurringContractModal'
 import { ContractFormModal } from '@/components/ContractFormModal'
 import { EmptyState } from '@/components/ui'
 import { ExportDrawer, canExport } from '@/components/Export'
@@ -32,7 +37,17 @@ import { StatusTag } from '@/components/ui/StatusTag'
 
 export function ContractsPage() {
   const { t } = useTranslation()
+  const [searchParams, setSearchParams] = useSearchParams()
   const user = useAuth((s) => s.user)
+  const isItSpecialist = user?.role === 'it_specialist'
+  const activeTab = searchParams.get('tab') === 'bills' || (isItSpecialist && !searchParams.get('tab'))
+    ? 'bills'
+    : 'list'
+  const [contractKind, setContractKind] = useState<'po_linked' | 'recurring_service'>(
+    isItSpecialist ? 'recurring_service' : 'po_linked',
+  )
+  const [recurringModalOpen, setRecurringModalOpen] = useState(false)
+  const [pendingBillsCount, setPendingBillsCount] = useState(0)
   const [rows, setRows] = useState<Contract[]>([])
   const [expiring, setExpiring] = useState<ContractExpiring[]>([])
   const [query, setQuery] = useState('')
@@ -232,131 +247,200 @@ export function ContractsPage() {
     },
   ]
 
+  const displayedContracts = useMemo(() => {
+    if (isItSpecialist || contractKind === 'recurring_service') {
+      return rows.filter((c) => c.contract_type === 'recurring_service')
+    }
+    return rows.filter((c) => !c.contract_type || c.contract_type === 'po_linked')
+  }, [rows, contractKind, isItSpecialist])
+
+  const recurringCount = useMemo(
+    () => rows.filter((c) => c.contract_type === 'recurring_service').length,
+    [rows],
+  )
+
   return (
     <Space direction="vertical" size="large" style={{ width: '100%' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <Typography.Title level={3} style={{ margin: 0 }}>{t('nav.contracts')}</Typography.Title>
-        <Space>
-        {canExportData && (
-          <Button icon={<DownloadOutlined />} onClick={() => setExportOpen(true)}>{t('button.export')}</Button>
-        )}
-        <Upload
-          accept=".pdf,.jpg,.jpeg,.png"
-          showUploadList={false}
-          beforeUpload={async (file) => {
-            const hideLoading = message.loading(t('contract.extracting'), 0)
-            try {
-              const doc = await api.uploadDocument(file, 'contract')
-              const result = await api.extractContract(doc.id)
-              hideLoading()
-              if (result.error) { void message.error(result.error); return false }
-              setExtractedData(result as unknown as Record<string, unknown>)
-              setScanCreateOpen(true)
-            } catch (e) {
-              hideLoading()
-              void message.error(extractError(e).detail)
-            }
-            return false
-          }}
-        >
-          <Button icon={<ScanOutlined />}>{t('contract.scan_create')}</Button>
-        </Upload>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+        <Typography.Title level={3} style={{ margin: 0 }}>
+          {isItSpecialist ? t('recurring.nav_bills') : t('nav.contracts')}
+        </Typography.Title>
+        <Space wrap>
+          {canWrite && (
+            <Button
+              type="primary"
+              icon={<PlusOutlined />}
+              onClick={() => setRecurringModalOpen(true)}
+            >
+              {t('recurring.create_contract_btn')}
+            </Button>
+          )}
+          {canExportData && !isItSpecialist && (
+            <Button icon={<DownloadOutlined />} onClick={() => setExportOpen(true)}>
+              {t('button.export')}
+            </Button>
+          )}
+          {canWrite && (
+            <Upload
+              accept=".pdf,.jpg,.jpeg,.png"
+              showUploadList={false}
+              beforeUpload={async (file) => {
+                const hideLoading = message.loading(t('contract.extracting'), 0)
+                try {
+                  const doc = await api.uploadDocument(file, 'contract')
+                  const result = await api.extractContract(doc.id)
+                  hideLoading()
+                  if (result.error) { void message.error(result.error); return false }
+                  setExtractedData(result as unknown as Record<string, unknown>)
+                  setScanCreateOpen(true)
+                } catch (e) {
+                  hideLoading()
+                  void message.error(extractError(e).detail)
+                }
+                return false
+              }}
+            >
+              <Button icon={<ScanOutlined />}>{t('contract.scan_create')}</Button>
+            </Upload>
+          )}
         </Space>
       </div>
 
-      <Card>
-        <Input.Search
-          placeholder={t('contract.search_placeholder')}
-          enterButton={
-            <Button icon={<SearchOutlined />} type="primary">
-              {t('contract.search_btn')}
-            </Button>
-          }
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onSearch={doSearch}
-          size="large"
-        />
-        {searchedQuery && (
-          <Table
-            style={{ marginTop: 16 }}
-            rowKey="id"
-            dataSource={searchHits}
-            loading={searching}
-            pagination={false}
-            size="small"
-            locale={{
-              emptyText: (
-                <EmptyState
-                  illustration="search"
-                  size="compact"
-                  title={t('contract.search_no_results', { query: searchedQuery })}
-                  description={t('contract.search_no_results_hint')}
-                />
-              ),
-            }}
-            columns={[
-              {
-                title: t('field.contract_number'),
-                dataIndex: 'contract_number',
-                render: (v, r) => <ResourcePreviewLink type="contract" id={r.id} label={v} />,
-              },
-              { title: t('field.title'), dataIndex: 'title' },
-              {
-                title: t('contract.match_col'),
-                dataIndex: 'matched_in',
-                render: (v: string[]) => v.map((m, i) => <Tag key={i}>{m.slice(0, 60)}</Tag>),
-              },
-              { title: t('field.expiry_date'), dataIndex: 'expiry_date' },
-            ]}
-          />
-        )}
-      </Card>
+      <Tabs
+        activeKey={activeTab}
+        onChange={(key) => {
+          setSearchParams(
+            (prev) => {
+              const next = new URLSearchParams(prev)
+              if (key === 'bills') next.set('tab', 'bills')
+              else next.set('tab', 'list')
+              return next
+            },
+            { replace: true },
+          )
+        }}
+        items={[
+          {
+            key: 'list',
+            label: isItSpecialist ? t('recurring.tab_service_contracts') : t('recurring.tab_contract_ledger'),
+            children: (
+              <Space direction="vertical" size="large" style={{ width: '100%' }}>
+                <Card>
+                  <Input.Search
+                    placeholder={t('contract.search_placeholder')}
+                    enterButton={
+                      <Button icon={<SearchOutlined />} type="primary">
+                        {t('contract.search_btn')}
+                      </Button>
+                    }
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    onSearch={doSearch}
+                    size="large"
+                  />
+                  {searchedQuery && (
+                    <Table
+                      style={{ marginTop: 16 }}
+                      rowKey="id"
+                      dataSource={searchHits}
+                      loading={searching}
+                      pagination={false}
+                      size="small"
+                      locale={{
+                        emptyText: (
+                          <EmptyState
+                            illustration="search"
+                            size="compact"
+                            title={t('contract.search_no_results', { query: searchedQuery })}
+                            description={t('contract.search_no_results_hint')}
+                          />
+                        ),
+                      }}
+                      columns={[
+                        {
+                          title: t('field.contract_number'),
+                          dataIndex: 'contract_number',
+                          render: (v, r) => <ResourcePreviewLink type="contract" id={r.id} label={v} />,
+                        },
+                        { title: t('field.title'), dataIndex: 'title' },
+                        {
+                          title: t('contract.match_col'),
+                          dataIndex: 'matched_in',
+                          render: (v: string[]) => v.map((m, i) => <Tag key={i}>{m.slice(0, 60)}</Tag>),
+                        },
+                        { title: t('field.expiry_date'), dataIndex: 'expiry_date' },
+                      ]}
+                    />
+                  )}
+                </Card>
 
-      {expiring.length > 0 && (
-        <Card
-          title={t('contract.expiring_title', { count: expiring.length })}
-          style={{ background: 'var(--color-state-warning-50)', borderColor: 'var(--color-state-warning-200)' }}
-        >
-          <Table
-            rowKey="id"
-            dataSource={expiring}
-            pagination={false}
-            size="small"
-            columns={[
-              {
-                title: t('field.contract_number'),
-                dataIndex: 'contract_number',
-                render: (v, r) => <ResourcePreviewLink type="contract" id={r.id} label={v} />,
-              },
-              { title: t('field.title'), dataIndex: 'title' },
-              { title: t('field.expiry_date'), dataIndex: 'expiry_date' },
-              {
-                title: t('field.amount'),
-                render: (_, r) => fmtAmountNode(r.total_amount, r.currency),
-                align: 'right',
-              },
-            ]}
-          />
-        </Card>
-      )}
-
-      <Card title={t('contract.all_title')}>
-        <Table<Contract>
-          rowKey="id"
-          dataSource={rows}
-          columns={columns}
-          loading={loading}
-          pagination={pagination}
-          scroll={{ x: 1100 }}
-        />
-      </Card>
+                <Card
+                  title={
+                    <Space wrap>
+                      <span>{t('contract.all_title')}</span>
+                      {!isItSpecialist && (
+                        <Segmented<'po_linked' | 'recurring_service'>
+                          size="small"
+                          value={contractKind}
+                          onChange={(v) => setContractKind(v)}
+                          options={[
+                            { label: t('recurring.kind_po_linked'), value: 'po_linked' },
+                            {
+                              label: `${t('recurring.kind_recurring')} (${recurringCount})`,
+                              value: 'recurring_service',
+                            },
+                          ]}
+                        />
+                      )}
+                    </Space>
+                  }
+                  extra={
+                    expiring.length > 0 ? (
+                      <Typography.Text type="warning" style={{ fontSize: 12 }}>
+                        {t('contract.expiring_title', { count: expiring.length })}
+                      </Typography.Text>
+                    ) : null
+                  }
+                >
+                  <Table<Contract>
+                    rowKey="id"
+                    dataSource={displayedContracts}
+                    columns={columns}
+                    loading={loading}
+                    pagination={pagination}
+                    scroll={{ x: 1100 }}
+                  />
+                </Card>
+              </Space>
+            ),
+          },
+          {
+            key: 'bills',
+            label: (
+              <Space size={6}>
+                <span>{t('recurring.tab_monthly_bills')}</span>
+                {pendingBillsCount > 0 && <Badge count={pendingBillsCount} size="small" />}
+              </Space>
+            ),
+            children: <MonthlyBillsWorkbench onCountChange={setPendingBillsCount} />,
+          },
+        ]}
+      />
 
       <ExportDrawer
         datasetKey="contracts"
         open={exportOpen}
         onClose={() => setExportOpen(false)}
         pageFilters={{ keyword: query }}
+      />
+
+      <RecurringContractModal
+        open={recurringModalOpen}
+        onClose={() => setRecurringModalOpen(false)}
+        onCreated={() => {
+          setContractKind('recurring_service')
+          void load()
+        }}
       />
 
       <ContractFormModal

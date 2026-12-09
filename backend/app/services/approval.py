@@ -395,6 +395,7 @@ async def _send_assignment_notification(
             return
 
         pr: PurchaseRequisition | None = None
+        recurring_contract = None
         if instance.biz_type in ("pr", "purchase_requisition") and instance.biz_id is not None:
             pr = (
                 (
@@ -410,10 +411,24 @@ async def _send_assignment_notification(
                 .scalars()
                 .first()
             )
+        elif (
+            instance.biz_type == ApprovalBizType.RECURRING_BILL.value
+            and instance.biz_id is not None
+        ):
+            from app.models import Contract, PaymentSchedule
+
+            sched = await db.get(PaymentSchedule, instance.biz_id)
+            if sched is not None and sched.contract_id is not None:
+                recurring_contract = await db.get(Contract, sched.contract_id)
 
         department: Department | None = None
-        if pr is not None and pr.department_id is not None:
-            department = await db.get(Department, pr.department_id)
+        dept_id = (
+            pr.department_id
+            if pr is not None
+            else (recurring_contract.department_id if recurring_contract is not None else None)
+        )
+        if dept_id is not None:
+            department = await db.get(Department, dept_id)
 
         waiting_hours: float | None = None
         created_at = getattr(task, "created_at", None)
@@ -423,7 +438,9 @@ async def _send_assignment_notification(
             waiting_hours = max(0.0, (datetime.now(UTC) - created_at).total_seconds() / 3600)
         sla_hours = await system_params.get_int_or(db, "approval.sla_hours", 24)
 
-        currency = getattr(pr, "currency", None) or "CNY"
+        currency = (
+            getattr(pr, "currency", None) or getattr(recurring_contract, "currency", None) or "CNY"
+        )
         amount_text = fmt_amount(instance.amount, currency)
 
         _ = await create_notification(
@@ -878,6 +895,7 @@ async def act_on_task(
     instance = await _load_instance_with_tasks(db, instance_id)
 
     pr: PurchaseRequisition | None = None
+    recurring_contract = None
     if instance.biz_type == ApprovalBizType.PURCHASE_REQUISITION.value:
         pr = (
             (
@@ -902,6 +920,14 @@ async def act_on_task(
             )
         ):
             raise HTTPException(422, "pr.return_to_procurement_not_applicable")
+    elif instance.biz_type == ApprovalBizType.RECURRING_BILL.value:
+        if action == "return" and return_target == "procurement":
+            raise HTTPException(422, "recurring_bill.return_to_procurement_not_applicable")
+        from app.models import Contract, PaymentSchedule
+
+        sched = await db.get(PaymentSchedule, instance.biz_id)
+        if sched is not None and sched.contract_id is not None:
+            recurring_contract = await db.get(Contract, sched.contract_id)
 
     now = _utcnow()
     task.action = action
@@ -1021,7 +1047,11 @@ async def act_on_task(
                             decision_label_key=f"notification.approval.result_{instance.status}",
                             locale=_user_locale(submitter),
                         ),
-                        link_url=f"/purchase-requisitions/{instance.biz_id}",
+                        link_url=(
+                            f"/contracts/{recurring_contract.id}"
+                            if recurring_contract is not None
+                            else f"/purchase-requisitions/{instance.biz_id}"
+                        ),
                         biz_type=instance.biz_type,
                         biz_id=instance.biz_id,
                         meta={
@@ -1034,7 +1064,11 @@ async def act_on_task(
                             "decider": getattr(user, "display_name", "") or "",
                             "comment": comment or "",
                             "amount": str(instance.amount) if instance.amount is not None else None,
-                            "currency": getattr(pr, "currency", None) or "CNY",
+                            "currency": (
+                                getattr(pr, "currency", None)
+                                or getattr(recurring_contract, "currency", None)
+                                or "CNY"
+                            ),
                             "current_stage": instance.current_stage,
                             "total_stages": instance.total_stages,
                         },
@@ -1075,6 +1109,60 @@ async def cancel_pending_instances_for_biz(
                 tsk.comment = reason
 
 
+async def _sync_recurring_bill_status(
+    db: AsyncSession,
+    instance: ApprovalInstance,
+    actor: User,
+    *,
+    comment: str | None,
+) -> None:
+    """TOCTOU-safe status sync for recurring_bill exception approvals (ADR 0007)."""
+    from app.models import AuditLog, BillExceptionStatus, PaymentSchedule
+
+    sched = (
+        await db.execute(
+            select(PaymentSchedule).where(PaymentSchedule.id == instance.biz_id).with_for_update()
+        )
+    ).scalar_one_or_none()
+    if sched is None:
+        return
+    # Ignore stale approval instances superseded by a newer confirmation/resubmission
+    if (
+        sched.active_approval_instance_id != instance.id
+        or sched.exception_status != BillExceptionStatus.PENDING_APPROVAL.value
+    ):
+        return
+
+    status_map = {
+        "approved": BillExceptionStatus.APPROVED.value,
+        "rejected": BillExceptionStatus.REJECTED.value,
+        "returned": BillExceptionStatus.RETURNED.value,
+    }
+    target = status_map.get(instance.status)
+    if target is None:
+        return
+
+    sched.exception_status = target
+    if sched.contract_id is not None:
+        db.add(
+            AuditLog(
+                actor_id=actor.id,
+                actor_name=actor.display_name,
+                event_type=f"recurring_bill.exception_{instance.status}",
+                resource_type="contract",
+                resource_id=str(sched.contract_id),
+                comment=comment,
+                metadata_json={
+                    "schedule_id": str(sched.id),
+                    "billing_period": sched.billing_period,
+                    "bill_number": sched.bill_number,
+                    "approval_instance_id": str(instance.id),
+                    "confirmation_version": sched.confirmation_version,
+                },
+            )
+        )
+
+
 async def _sync_business_status(
     db: AsyncSession,
     instance: ApprovalInstance,
@@ -1083,7 +1171,11 @@ async def _sync_business_status(
     comment: str | None,
     return_target: str = "requester",
 ) -> None:
-    """Reflect an instance decision on the requisition it belongs to."""
+    """Reflect an instance decision on the business object it belongs to."""
+    if instance.biz_type == ApprovalBizType.RECURRING_BILL.value:
+        await _sync_recurring_bill_status(db, instance, actor, comment=comment)
+        return
+
     if instance.biz_type != ApprovalBizType.PURCHASE_REQUISITION.value:
         return
 

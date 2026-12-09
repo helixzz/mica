@@ -414,6 +414,28 @@ def build_scheduler(session_factory: async_sessionmaker[AsyncSession]) -> AsyncI
             except Exception:
                 logger.exception("triage_sla_reminders failed")
 
+    async def _run_recurring_bills_daily():
+        from app.services.recurring_spend import process_recurring_bills_daily
+
+        async with session_factory() as db:
+            try:
+                stats = await process_recurring_bills_daily(db)
+                logger.info(
+                    "recurring_bills_daily: auto_confirmed=%d reminded=%d",
+                    stats.get("auto_confirmed", 0),
+                    stats.get("reminded", 0),
+                )
+            except Exception:
+                logger.exception("recurring_bills_daily failed")
+
+    scheduler.add_job(
+        _run_recurring_bills_daily,
+        CronTrigger(hour=8, minute=30),
+        id="recurring_bills_daily",
+        name="Recurring service bills auto-confirm & reminders",
+        misfire_grace_time=600,
+    )
+
     scheduler.add_job(
         _run_triage_sla_reminders,
         IntervalTrigger(hours=2),

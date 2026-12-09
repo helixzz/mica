@@ -12,14 +12,18 @@ from app.core.security import CurrentUser, require_roles
 from app.db import get_db
 from app.models import Contract, PurchaseOrder, Receipt, Shipment, UserRole
 from app.schemas import (
+    BatchConfirmServiceBillsIn,
+    ConfirmServiceBillIn,
     ContractCreateIn,
     ContractOut,
     ContractStatusIn,
     ContractUpdateIn,
+    GenerateRecurringBillsIn,
     InvoiceCreateIn,
     InvoiceListOut,
     InvoiceOut,
     InvoiceUpdateIn,
+    MonthlyBillOut,
     PaymentConfirmIn,
     PaymentCreateIn,
     PaymentInvoiceIn,
@@ -30,6 +34,8 @@ from app.schemas import (
     POProgressOut,
     ReceiptCreateIn,
     ReceiptOut,
+    RecurringContractAmendIn,
+    RecurringContractRenewIn,
     SerialNumberIn,
     ShipmentAttachIn,
     ShipmentCreateIn,
@@ -69,6 +75,12 @@ def _contract_to_out(c: Contract, linked_pos: list[PurchaseOrder] | None = None)
     data.supplier_name = c.supplier.name if c.supplier else None
     # Company stores name_zh / name_en, not a bare `name`.
     data.company_name = c.company.name_zh if c.company else None
+    if hasattr(c, "cost_center") and c.cost_center is not None:
+        data.cost_center_name = c.cost_center.label_zh
+    if hasattr(c, "department") and c.department is not None:
+        data.department_name = c.department.name_zh
+    if hasattr(c, "owner") and c.owner is not None:
+        data.owner_name = c.owner.display_name
     if linked_pos is not None:
         data.linked_pos = [
             {
@@ -92,6 +104,14 @@ async def create_contract(
     db: Annotated[AsyncSession, Depends(get_db)],
     _role: Annotated[None, Depends(require_roles("admin", "procurement_mgr", "it_buyer"))],
 ):
+    if payload.contract_type == "recurring_service":
+        from app.services import recurring_spend as rec_svc
+
+        c = await rec_svc.create_recurring_contract(db, user, payload)
+        return _contract_to_out(c)
+
+    if payload.po_id is None:
+        raise HTTPException(422, "contract.po_id_required")
     c = await flow.create_contract(
         db,
         user,
@@ -123,10 +143,14 @@ async def list_contracts(
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
     po_id: UUID | None = None,
+    contract_type: str | None = None,
 ):
     if user.role == UserRole.REQUESTER.value:
         raise HTTPException(403, "insufficient_role")
-    return [_contract_to_out(c) for c in await flow.list_contracts(db, po_id, actor=user)]
+    return [
+        _contract_to_out(c)
+        for c in await flow.list_contracts(db, po_id, actor=user, contract_type=contract_type)
+    ]
 
 
 @router.get("/contracts/{contract_id}", response_model=ContractOut, tags=["flow"])
@@ -183,9 +207,12 @@ async def delete_contract(
 @router.get("/contracts/{contract_id}/linked-pos", tags=["flow"])
 async def list_linked_pos(
     contract_id: UUID,
-    _user: CurrentUser,
+    user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
+    if user.role == UserRole.REQUESTER.value:
+        raise HTTPException(403, "insufficient_role")
+    await flow.get_contract(db, contract_id, actor=user)
     pos = await flow.list_linked_pos(db, contract_id)
     return [
         {
@@ -198,6 +225,117 @@ async def list_linked_pos(
         }
         for p in pos
     ]
+
+
+@router.post("/contracts/{contract_id}/generate-bills", tags=["flow"])
+async def generate_recurring_bills(
+    contract_id: UUID,
+    user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    _role: Annotated[None, Depends(require_roles(*PROCUREMENT_EXEC_ROLES))],
+    payload: GenerateRecurringBillsIn | None = None,
+):
+    from app.schemas import PaymentScheduleItemOut
+    from app.services import recurring_spend as rec_svc
+
+    body = payload or GenerateRecurringBillsIn()
+    created = await rec_svc.generate_billing_schedules(
+        db, user, contract_id, start_date=body.start_date, end_date=body.end_date
+    )
+    return [PaymentScheduleItemOut.model_validate(s) for s in created]
+
+
+@router.post("/contracts/{contract_id}/amend-recurring", response_model=ContractOut, tags=["flow"])
+async def amend_recurring_contract(
+    contract_id: UUID,
+    payload: RecurringContractAmendIn,
+    user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    _role: Annotated[None, Depends(require_roles(*PROCUREMENT_EXEC_ROLES))],
+):
+    from app.services import recurring_spend as rec_svc
+
+    c = await rec_svc.amend_recurring_contract(db, user, contract_id, payload)
+    return _contract_to_out(c)
+
+
+@router.post(
+    "/contracts/{contract_id}/renew",
+    response_model=ContractOut,
+    status_code=status.HTTP_201_CREATED,
+    tags=["flow"],
+)
+async def renew_recurring_contract(
+    contract_id: UUID,
+    payload: RecurringContractRenewIn,
+    user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    _role: Annotated[None, Depends(require_roles(*PROCUREMENT_EXEC_ROLES))],
+):
+    from app.services import recurring_spend as rec_svc
+
+    c = await rec_svc.renew_recurring_contract(db, user, contract_id, payload)
+    return _contract_to_out(c)
+
+
+@router.get("/recurring-bills", response_model=list[MonthlyBillOut], tags=["flow"])
+async def list_recurring_bills(
+    user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    billing_period: str | None = None,
+    contract_id: UUID | None = None,
+):
+    from app.services import recurring_spend as rec_svc
+
+    return await rec_svc.list_monthly_bills(
+        db, user, billing_period=billing_period, contract_id=contract_id
+    )
+
+
+@router.post(
+    "/payment-schedules/{schedule_id}/confirm-service",
+    tags=["flow"],
+)
+async def confirm_service_bill(
+    schedule_id: UUID,
+    payload: ConfirmServiceBillIn,
+    user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    from app.schemas import PaymentScheduleItemOut
+    from app.services import recurring_spend as rec_svc
+
+    sched = await rec_svc.confirm_service_bill(db, user, schedule_id, payload)
+    return PaymentScheduleItemOut.model_validate(sched)
+
+
+@router.post(
+    "/payment-schedules/{schedule_id}/unconfirm-service",
+    tags=["flow"],
+)
+async def unconfirm_service_bill(
+    schedule_id: UUID,
+    user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    from app.schemas import PaymentScheduleItemOut
+    from app.services import recurring_spend as rec_svc
+
+    sched = await rec_svc.unconfirm_service_bill(db, user, schedule_id)
+    return PaymentScheduleItemOut.model_validate(sched)
+
+
+@router.post("/recurring-bills/batch-confirm", tags=["flow"])
+async def batch_confirm_recurring_bills(
+    payload: BatchConfirmServiceBillsIn,
+    user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    from app.schemas import PaymentScheduleItemOut
+    from app.services import recurring_spend as rec_svc
+
+    items = await rec_svc.batch_confirm_fixed_bills(db, user, payload)
+    return [PaymentScheduleItemOut.model_validate(s) for s in items]
 
 
 @router.delete("/contracts/{contract_id}/documents/{document_id}", status_code=204, tags=["flow"])
@@ -675,6 +813,8 @@ async def create_invoice(
         due_date=payload.due_date,
         notes=payload.notes,
         attachment_document_ids=payload.attachment_document_ids,
+        contract_id=payload.contract_id,
+        currency=payload.currency,
     )
     inv_dict = InvoiceOut.model_validate(inv).model_dump(mode="json")
     inv_dict["attachments"] = [
@@ -719,6 +859,8 @@ async def list_invoices(
     if po_id:
         rows = await flow.list_invoices_for_po(db, po_id)
     elif contract_id:
+        from app.models import Invoice
+
         linked_po_ids = list(
             (
                 await db.execute(
@@ -731,16 +873,28 @@ async def list_invoices(
         contract_obj = await db.get(Contract, contract_id)
         if contract_obj and contract_obj.po_id and contract_obj.po_id not in linked_po_ids:
             linked_po_ids.append(contract_obj.po_id)
-        if not linked_po_ids:
-            rows = []
-        else:
-            seen_ids: set[UUID] = set()
-            rows = []
-            for pid in linked_po_ids:
-                for inv in await flow.list_invoices_for_po(db, pid):
-                    if inv.id not in seen_ids:
-                        seen_ids.add(inv.id)
-                        rows.append(inv)
+        seen_ids: set[UUID] = set()
+        rows = []
+        # Include direct contract-linked invoices (PO-free recurring service contracts)
+        direct_invs = (
+            (
+                await db.execute(
+                    select(Invoice)
+                    .where(Invoice.contract_id == contract_id)
+                    .order_by(Invoice.created_at.desc())
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for inv in direct_invs:
+            seen_ids.add(inv.id)
+            rows.append(inv)
+        for pid in linked_po_ids:
+            for inv in await flow.list_invoices_for_po(db, pid):
+                if inv.id not in seen_ids:
+                    seen_ids.add(inv.id)
+                    rows.append(inv)
     else:
         rows = await flow.list_invoices(db, actor=user)
 
@@ -885,7 +1039,7 @@ async def get_invoice(
         {
             "id": str(p.id),
             "payment_number": p.payment_number,
-            "po_id": str(p.po_id),
+            "po_id": str(p.po_id) if p.po_id else None,
             "contract_id": str(p.contract_id) if p.contract_id else None,
             "amount": str(p.amount),
             "currency": p.currency,
