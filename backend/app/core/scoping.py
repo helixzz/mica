@@ -117,14 +117,37 @@ async def visible_po_id_subquery(session: AsyncSession, user: User):
     return select(PurchaseOrder.id).where(PurchaseOrder.pr_id.in_(pr_sub))
 
 
+async def has_assigned_recurring_contract(session: AsyncSession, user: User) -> bool:
+    """Return True if *user* is an owner or backup collaborator on any recurring service contract."""
+    from app.models import Contract, ContractType
+
+    uid_str = str(user.id)
+    hit = (
+        await session.execute(
+            select(Contract.id)
+            .where(
+                Contract.contract_type == ContractType.RECURRING_SERVICE.value,
+                or_(
+                    Contract.owner_id == user.id,
+                    Contract.collaborator_ids.contains([uid_str]),
+                ),
+            )
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    return hit is not None
+
+
 async def visible_contract_id_subquery(session: AsyncSession, user: User):
     """Return a subquery of Contract IDs visible to user, or None for full access.
 
-    Handles both contract types (ADR 0007):
-    - ``po_linked`` contracts: visible when any linked PO is visible;
-    - ``recurring_service`` contracts: visible to full-access roles, same-department
-      ``dept_manager``, and ``it_specialist`` who owns or shares the contract's department.
-    Requesters see no contracts.
+    Strict least-privilege rules (ADR 0007 RBAC hardening):
+    - Full-access roles: all contracts;
+    - ``po_linked`` contracts: visible when any linked PO is visible (never visible to requesters);
+    - ``recurring_service`` contracts:
+      - ``dept_manager``: own department OR owner OR backup collaborator;
+      - ``it_specialist``: STRICTLY owner OR backup collaborator (never blanket whole-department);
+      - ``requester``: STRICTLY owner OR backup collaborator (0 rows if unassigned).
     """
     from sqlalchemy import and_
 
@@ -132,40 +155,47 @@ async def visible_contract_id_subquery(session: AsyncSession, user: User):
 
     if has_full_access(user):
         return None
-    if user.role == UserRole.REQUESTER.value:
-        return select(Contract.id).where(false())
 
-    po_sub = await visible_po_id_subquery(session, user)
-    po_clauses = []
-    if po_sub is not None:
-        linked_contract_ids = select(POContractLink.contract_id).where(
-            POContractLink.po_id.in_(po_sub)
-        )
-        po_clauses.append(
-            and_(
-                Contract.contract_type == ContractType.PO_LINKED.value,
-                or_(Contract.po_id.in_(po_sub), Contract.id.in_(linked_contract_ids)),
+    uid_str = str(user.id)
+    is_owner_or_collab = or_(
+        Contract.owner_id == user.id,
+        Contract.collaborator_ids.contains([uid_str]),
+    )
+
+    clauses = []
+    if user.role != UserRole.REQUESTER.value:
+        po_sub = await visible_po_id_subquery(session, user)
+        if po_sub is not None:
+            linked_contract_ids = select(POContractLink.contract_id).where(
+                POContractLink.po_id.in_(po_sub)
             )
-        )
+            clauses.append(
+                and_(
+                    Contract.contract_type == ContractType.PO_LINKED.value,
+                    or_(Contract.po_id.in_(po_sub), Contract.id.in_(linked_contract_ids)),
+                )
+            )
 
-    recurring_conds = []
     if user.role == UserRole.DEPT_MANAGER.value:
-        if user.department_id:
-            recurring_conds.append(Contract.department_id == user.department_id)
-        recurring_conds.append(Contract.owner_id == user.id)
-    elif user.role == UserRole.IT_SPECIALIST.value:
-        recurring_conds.append(Contract.owner_id == user.id)
-        if user.department_id:
-            recurring_conds.append(Contract.department_id == user.department_id)
-
-    if recurring_conds:
-        po_clauses.append(
+        rec_cond = (
+            or_(Contract.department_id == user.department_id, is_owner_or_collab)
+            if user.department_id
+            else is_owner_or_collab
+        )
+        clauses.append(
             and_(
                 Contract.contract_type == ContractType.RECURRING_SERVICE.value,
-                or_(*recurring_conds),
+                rec_cond,
+            )
+        )
+    elif user.role in (UserRole.IT_SPECIALIST.value, UserRole.REQUESTER.value):
+        clauses.append(
+            and_(
+                Contract.contract_type == ContractType.RECURRING_SERVICE.value,
+                is_owner_or_collab,
             )
         )
 
-    if not po_clauses:
+    if not clauses:
         return select(Contract.id).where(false())
-    return select(Contract.id).where(or_(*po_clauses))
+    return select(Contract.id).where(or_(*clauses))

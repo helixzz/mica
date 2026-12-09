@@ -62,7 +62,15 @@ export function MonthlyBillsWorkbench({
   const { token } = theme.useToken()
   const { user } = useAuth()
   const isProcurement = ['admin', 'it_buyer', 'procurement_mgr'].includes(user?.role ?? '')
-  const isItOrProc = isProcurement || user?.role === 'it_specialist'
+  const canConfirmRow = useCallback(
+    (b: MonthlyBill) =>
+      isProcurement ||
+      Boolean(
+        user?.id &&
+          (b.owner_id === user.id || (b.collaborator_ids ?? []).includes(user.id)),
+      ),
+    [isProcurement, user?.id],
+  )
 
   const [month, setMonth] = useState<string>(() => dayjs().format('YYYY-MM'))
   const [filter, setFilter] = useState<'all' | 'pending' | 'exception'>('all')
@@ -197,6 +205,7 @@ export function MonthlyBillsWorkbench({
       .filter(
         (r) =>
           selectedIds.includes(r.schedule_id) &&
+          canConfirmRow(r) &&
           r.billing_mode === 'fixed' &&
           !r.service_confirmed_at &&
           r.status !== 'paid',
@@ -290,10 +299,20 @@ export function MonthlyBillsWorkbench({
       )
     }
     if (b.service_confirmed_at) {
+      const isProxy =
+        Boolean(b.service_confirmed_by_name && b.owner_name) &&
+        b.service_confirmed_by_name !== b.owner_name
       return (
-        <StatusTag state="info" variant="dot">
-          {t('recurring.status_ready_pay')}
-        </StatusTag>
+        <div>
+          <StatusTag state="info" variant="dot">
+            {t('recurring.status_ready_pay')}
+          </StatusTag>
+          {isProxy && (
+            <div style={{ fontSize: 11, color: token.colorTextTertiary }}>
+              {t('recurring.confirmed_by_proxy', { name: b.service_confirmed_by_name })}
+            </div>
+          )}
+        </div>
       )
     }
     return (
@@ -409,8 +428,9 @@ export function MonthlyBillsWorkbench({
       title: t('field.actions'),
       width: 150,
       render: (_, b) => {
+        const rowCanConfirm = canConfirmRow(b)
         const canConfirm =
-          isItOrProc &&
+          rowCanConfirm &&
           b.status !== 'paid' &&
           !b.feishu_approval_stage &&
           (!b.service_confirmed_at ||
@@ -433,7 +453,7 @@ export function MonthlyBillsWorkbench({
                 },
               ]
             : []),
-          ...(b.service_confirmed_at && b.status !== 'paid' && !b.feishu_approval_stage && isItOrProc
+          ...(b.service_confirmed_at && b.status !== 'paid' && !b.feishu_approval_stage && rowCanConfirm
             ? [
                 {
                   key: 'unconfirm',
@@ -540,7 +560,8 @@ export function MonthlyBillsWorkbench({
               {t('recurring.confirmed_progress', { done: confirmedCount, total: rows.length })}
             </MonoNum>
           </Text>
-          {selectedIds.length > 0 && isItOrProc && (
+          {selectedIds.length > 0 &&
+            rows.some((r) => selectedIds.includes(r.schedule_id) && canConfirmRow(r)) && (
             <Button size="small" onClick={() => void handleBatchConfirm()}>
               {t('recurring.btn_batch_confirm', { count: selectedIds.length })}
             </Button>

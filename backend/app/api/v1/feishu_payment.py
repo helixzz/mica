@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -121,7 +121,6 @@ async def list_approvals(
     limit: int = Query(100, ge=1, le=200),
     _guard: Any = Depends(require_roles(*_READ_ROLES)),
 ) -> list[dict[str, Any]]:
-    _ = user
     approvals = await svc.list_feishu_approvals(
         db,
         contract_id=contract_id,
@@ -129,6 +128,7 @@ async def list_approvals(
         schedule_id=schedule_id,
         business_stage=business_stage,
         limit=limit,
+        actor=user,
     )
     return [await svc.serialize_feishu_approval(db, a) for a in approvals]
 
@@ -180,8 +180,13 @@ async def get_approval(
     db: Annotated[AsyncSession, Depends(get_db)],
     _guard: Any = Depends(require_roles(*_READ_ROLES)),
 ) -> dict[str, Any]:
-    _ = user
+    from app.core.scoping import has_full_access
+
     approval = await svc.get_feishu_approval_by_id(db, approval_id)
+    if not has_full_access(user):
+        visible = await svc.list_feishu_approvals(db, limit=200, actor=user)
+        if approval.id not in {a.id for a in visible}:
+            raise HTTPException(403, "insufficient_role")
     return await svc.serialize_feishu_approval(db, approval)
 
 
@@ -190,7 +195,7 @@ async def sync_one(
     approval_id: UUID,
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
-    _guard: Any = Depends(require_roles(*_READ_ROLES)),
+    _guard: Any = Depends(require_roles(*_WRITE_ROLES)),
 ) -> dict[str, Any]:
     _ = user
     approval = await svc.get_feishu_approval_by_id(db, approval_id)

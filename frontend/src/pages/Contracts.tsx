@@ -50,7 +50,7 @@ export function ContractsPage() {
   const { token } = theme.useToken()
   const [searchParams, setSearchParams] = useSearchParams()
   const user = useAuth((s) => s.user)
-  const isItSpecialist = user?.role === 'it_specialist'
+  const isItSpecialist = user?.role === 'it_specialist' || user?.role === 'requester'
 
   const activeTab: ContractsTabKey = useMemo(() => {
     const raw = searchParams.get('tab')

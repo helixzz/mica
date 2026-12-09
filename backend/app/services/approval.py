@@ -587,6 +587,31 @@ async def create_instance_for_pr(
         )
         if index == 1 and preferred_id is not None:
             assignees = _apply_preferred_first_approver(assignees, preferred_id)
+        if biz_type == ApprovalBizType.RECURRING_BILL.value:
+            # Hard SoD: the person who confirmed an over-budget recurring bill cannot approve it.
+            filtered = [(u, m) for u, m in assignees if u.id != submitter.id]
+            if not filtered:
+                esc_rows = (
+                    (
+                        await db.execute(
+                            select(User).where(
+                                User.role.in_(
+                                    [UserRole.ADMIN.value, UserRole.PROCUREMENT_MGR.value]
+                                ),
+                                User.is_active.is_(True),
+                                User.id != submitter.id,
+                            )
+                        )
+                    )
+                    .scalars()
+                    .all()
+                )
+                # Prefer admins first when escalating from a procurement_mgr submitter
+                esc_rows.sort(key=lambda u: 0 if u.role == UserRole.ADMIN.value else 1)
+                if esc_rows:
+                    filtered = [(u, {"sod_escalated": True}) for u in esc_rows[:1]]
+            if filtered:
+                assignees = filtered
         stage_order = stage["order"]
         for approver, delegation_meta in assignees:
             meta = {
@@ -921,6 +946,8 @@ async def act_on_task(
         ):
             raise HTTPException(422, "pr.return_to_procurement_not_applicable")
     elif instance.biz_type == ApprovalBizType.RECURRING_BILL.value:
+        if instance.submitter_id == user.id:
+            raise HTTPException(403, "approval.cannot_self_approve")
         if action == "return" and return_target == "procurement":
             raise HTTPException(422, "recurring_bill.return_to_procurement_not_applicable")
         from app.models import Contract, PaymentSchedule

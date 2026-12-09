@@ -124,6 +124,7 @@ export function RecurringContractModal({
         expense_type_id: vals.expense_type_id || null,
         procurement_category_id: vals.procurement_category_id || null,
         owner_id: vals.owner_id,
+        collaborator_ids: vals.collaborator_ids?.length ? vals.collaborator_ids : null,
         service_category: vals.service_category,
         billing_mode: vals.billing_mode,
         billing_cycle: vals.billing_cycle,
@@ -253,6 +254,18 @@ export function RecurringContractModal({
                 <Select
                   showSearch
                   optionFilterProp="label"
+                  options={users.map((u) => ({ value: u.id, label: u.display_name }))}
+                />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={24}>
+              <Form.Item label={t('recurring.collaborators_label')} name="collaborator_ids">
+                <Select
+                  mode="multiple"
+                  allowClear
+                  showSearch
+                  optionFilterProp="label"
+                  placeholder={t('recurring.collaborators_placeholder')}
                   options={users.map((u) => ({ value: u.id, label: u.display_name }))}
                 />
               </Form.Item>

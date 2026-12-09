@@ -2275,6 +2275,7 @@ async def list_feishu_approvals(
     schedule_id: UUID | None = None,
     business_stage: str | None = None,
     limit: int = 100,
+    actor: User | None = None,
 ) -> list[FeishuPaymentApproval]:
     stmt = (
         select(FeishuPaymentApproval)
@@ -2295,6 +2296,29 @@ async def list_feishu_approvals(
                 FeishuPaymentApprovalItem.payment_schedule_id == schedule_id
             )
         stmt = stmt.where(FeishuPaymentApproval.id.in_(item_subq))
+
+    if actor is not None:
+        from sqlalchemy import or_
+
+        from app.core.scoping import (
+            has_full_access,
+            visible_contract_id_subquery,
+            visible_po_id_subquery,
+        )
+
+        if not has_full_access(actor):
+            vis_c = await visible_contract_id_subquery(db, actor)
+            vis_p = await visible_po_id_subquery(db, actor)
+            vis_clauses = []
+            if vis_c is not None:
+                vis_clauses.append(FeishuPaymentApprovalItem.contract_id.in_(vis_c))
+            if vis_p is not None:
+                vis_clauses.append(FeishuPaymentApprovalItem.po_id.in_(vis_p))
+            if vis_clauses:
+                vis_appr_ids = select(FeishuPaymentApprovalItem.approval_id).where(
+                    or_(*vis_clauses)
+                )
+                stmt = stmt.where(FeishuPaymentApproval.id.in_(vis_appr_ids))
 
     return list((await db.execute(stmt)).scalars().all())
 

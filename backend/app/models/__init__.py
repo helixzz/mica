@@ -863,6 +863,7 @@ class Contract(Base, TimestampMixin):
     owner_id: Mapped[UUID | None] = mapped_column(
         PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), index=True
     )
+    collaborator_ids: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
     parent_contract_id: Mapped[UUID | None] = mapped_column(
         PGUUID(as_uuid=True), ForeignKey("contracts.id", ondelete="SET NULL"), index=True
     )
