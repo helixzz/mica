@@ -14,12 +14,14 @@ import {
   type Department,
   type Item,
   type ProxyCandidate,
+  type PurchaseRequisition,
   type Supplier,
 } from '@/api'
 import { client, extractError } from '@/api/client'
 import { useAuth } from '@/auth/useAuth'
 import { AutosaveBanner, AutosaveUnavailableBanner } from '@/components/AutosaveBanner'
 import ApprovalPreview from '@/components/PR/ApprovalPreview'
+import { EmployeePRForm } from '@/components/PR/EmployeePRForm'
 import { PRFormFields } from '@/components/PR/PRFormFields'
 import { PRLineItemsEditor, type PRLineForm } from '@/components/PR/PRLineItemsEditor'
 import { PRQuoteConfirmModal } from '@/components/PRQuoteConfirmModal'
@@ -39,12 +41,37 @@ function serializeDraftValues(raw: Record<string, unknown>, items: PRLineForm[])
 }
 
 export function PREditPage() {
+  const { user } = useAuth()
+  const { id } = useParams<{ id: string }>()
+  if (user?.role === 'requester') {
+    return <EmployeePREditWrapper id={id} />
+  }
+  return <StaffPREditPage />
+}
+
+function EmployeePREditWrapper({ id }: { id?: string }) {
+  const { t } = useTranslation()
+  const [pr, setPr] = useState<PurchaseRequisition | null>(null)
+
+  useEffect(() => {
+    if (!id) return
+    void api.getPR(id).then(setPr).catch(() => {})
+  }, [id])
+
+  if (!pr) return <div>{t('message.loading')}</div>
+  return <EmployeePRForm mode="edit" existingPR={pr} />
+}
+
+function StaffPREditPage() {
   const { t } = useTranslation()
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const [form] = Form.useForm()
   const { user } = useAuth()
   const isRequester = user?.role === 'requester'
+  const isProcurementRole = ['admin', 'procurement_mgr', 'it_buyer', 'finance_auditor'].includes(
+    user?.role ?? '',
+  )
   const canProxy =
     user?.role === 'admin' || user?.role === 'procurement_mgr' || user?.role === 'it_buyer'
   const canMaintainShared = user?.role === 'admin' || user?.role === 'procurement_mgr'
@@ -69,7 +96,9 @@ export function PREditPage() {
   const autosave = useAutosave(`pr-edit-${id || user?.id || 'unknown'}`)
 
   useEffect(() => {
-    void api.suppliers().then(setSuppliers)
+    if (isProcurementRole) {
+      void api.suppliers().then(setSuppliers).catch(() => {})
+    }
     void api.items().then(setItems)
     void api.companies().then(setCompanies)
     void api.departments().then(setDepartments).catch(() => {})
@@ -83,7 +112,7 @@ export function PREditPage() {
     if (canProxy) {
       void api.listProxyCandidates().then(setProxyCandidates).catch(() => {})
     }
-  }, [canProxy])
+  }, [canProxy, isProcurementRole])
 
   useEffect(() => {
     if (!id) return

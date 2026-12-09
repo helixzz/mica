@@ -17,8 +17,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import CurrentUser, require_roles
 from app.db import get_db
-from app.models import ApiToken, User
+from app.models import ApiToken, User, UserRole
 from app.services import api_tokens as api_token_svc
+from app.services.system_params import system_params
 
 router = APIRouter()
 admin_router = APIRouter()
@@ -106,6 +107,10 @@ async def create_my_token(
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> ApiTokenCreatedOut:
+    if user.role == UserRole.REQUESTER.value:
+        allowed = await system_params.get_bool_or(db, "api.allow_requester_pat", False)
+        if not allowed:
+            raise HTTPException(403, "api_token.requester_disabled")
     row, plaintext = await api_token_svc.create_token(
         db,
         actor=user,
@@ -129,6 +134,10 @@ async def rotate_my_token(
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> ApiTokenCreatedOut:
+    if user.role == UserRole.REQUESTER.value:
+        allowed = await system_params.get_bool_or(db, "api.allow_requester_pat", False)
+        if not allowed:
+            raise HTTPException(403, "api_token.requester_disabled")
     row = await api_token_svc.get_token_for_actor(db, token_id, actor=user)
     ceiling = _caller_scopes(request)
     if ceiling is not None and any(scope not in ceiling for scope in (row.scopes or [])):

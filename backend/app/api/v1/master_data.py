@@ -1,13 +1,14 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.roles import PROCUREMENT_EXEC_ROLES, SUPPLIER_VIEW_ROLES
 from app.core.security import CurrentUser, require_roles
 from app.db import get_db
-from app.models import Item, Supplier
+from app.models import CatalogVisibility, Item, Supplier, UserRole
 from app.schemas import (
     CompanyCreate,
     CompanyOut,
@@ -30,7 +31,7 @@ router = APIRouter()
 
 @router.get("/suppliers", tags=["master-data"])
 async def list_suppliers(
-    _user: CurrentUser,
+    _user: Annotated[CurrentUser, Depends(require_roles(*SUPPLIER_VIEW_ROLES))],
     db: Annotated[AsyncSession, Depends(get_db)],
     search: str | None = Query(None),
     is_enabled: bool | None = Query(None),
@@ -67,9 +68,10 @@ async def list_suppliers(
 
 @router.get("/items", response_model=dict, tags=["master-data"])
 async def list_items(
-    _user: CurrentUser,
+    user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
     category_id: UUID | None = Query(None),
+    catalog_visibility: str | None = Query(None),
     search: str | None = Query(None),
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=500),
@@ -78,8 +80,20 @@ async def list_items(
     from sqlalchemy import or_
 
     query = select(Item).where(Item.is_deleted.is_(False))
-    if not include_inactive:
-        query = query.where(Item.is_enabled.is_(True))
+    if user.role == UserRole.REQUESTER.value:
+        # Ordinary employees only see enabled public-catalog items (fail-closed)
+        query = query.where(
+            Item.is_enabled.is_(True),
+            Item.catalog_visibility == CatalogVisibility.PUBLIC.value,
+        )
+    else:
+        if not include_inactive:
+            query = query.where(Item.is_enabled.is_(True))
+        if catalog_visibility in (
+            CatalogVisibility.PUBLIC.value,
+            CatalogVisibility.INTERNAL.value,
+        ):
+            query = query.where(Item.catalog_visibility == catalog_visibility)
     if category_id:
         query = query.where(Item.category_id == category_id)
     if search:
@@ -170,10 +184,14 @@ async def delete_supplier(
 @router.get("/items/{item_id}", response_model=ItemOut, tags=["master-data"])
 async def get_item(
     item_id: UUID,
-    _user: CurrentUser,
+    user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> ItemOut:
     item = await master_data_svc.get_item(db, item_id)
+    if user.role == UserRole.REQUESTER.value and (
+        not item.is_enabled or item.catalog_visibility != CatalogVisibility.PUBLIC.value
+    ):
+        raise HTTPException(status_code=404, detail="Item not found")
     return ItemOut.model_validate(item)
 
 
@@ -185,9 +203,7 @@ async def get_item(
 )
 async def create_item(
     payload: ItemCreate,
-    user: Annotated[
-        CurrentUser, Depends(require_roles("admin", "procurement_mgr", "it_buyer", "requester"))
-    ],
+    user: Annotated[CurrentUser, Depends(require_roles(*PROCUREMENT_EXEC_ROLES))],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> ItemOut:
     item = await master_data_svc.create_item(db, user, payload)

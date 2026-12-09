@@ -152,7 +152,8 @@
     "copy": "Copy",
     "enable_selected": "Enable Selected",
     "disable_selected": "Disable Selected",
-    "upload": "Upload"
+    "upload": "Upload",
+    "withdraw": "Withdraw"
   },
   "address": {
     "select_placeholder": "Pick from address book",
@@ -171,7 +172,10 @@
     "label_placeholder": "e.g. Zhangjiang DC, Zone A",
     "shared": "Shared company address",
     "shared_help": "When on, everyone in the company can pick it; only admins and procurement managers can maintain shared addresses",
-    "shared_badge": "Shared"
+    "shared_badge": "Shared",
+    "shared_scope": "Shared Scope",
+    "scope_public": "Public Office (All Employees)",
+    "scope_restricted": "Restricted Facility (DC / Warehouse)"
   },
   "field": {
     "invoice_amount": "Invoice amount",
@@ -303,15 +307,19 @@
     "complete": "Complete",
     "unmatched": "Unmatched",
     "due": "Due",
-    "partially_paid": "Partially Paid"
+    "partially_paid": "Partially Paid",
+    "pending_it_review": "Pending IT Review",
+    "pending_procurement_review": "Pending Procurement Review",
+    "fulfilled_internally": "Fulfilled Internally"
   },
   "role": {
     "admin": "Administrator",
-    "requester": "Requester",
-    "it_buyer": "IT Buyer",
+    "requester": "Employee",
+    "it_buyer": "Buyer",
     "dept_manager": "Department Manager",
     "finance_auditor": "Finance Auditor",
-    "procurement_mgr": "Procurement Manager"
+    "procurement_mgr": "Procurement Manager",
+    "it_specialist": "IT Specialist"
   },
   "auth": {
     "or_continue_with": "or continue with",
@@ -354,7 +362,8 @@
     "created": "Created",
     "deleted": "Deleted",
     "invoice_date_not_recognised": "The AI could not read an invoice date — today's date is filled in; please check it before saving",
-    "invoice_date_from_ai": "Invoice date came from the AI result"
+    "invoice_date_from_ai": "Invoice date came from the AI result",
+    "action_success": "Action completed"
   },
   "placeholder": {
     "enter_username": "Username",
@@ -953,7 +962,10 @@
     "collaborator_not_found": "No matching user",
     "collaborator_candidates_failed": "Could not load the list of users you can add. Please try again later.",
     "collaborator_added": "Collaborator added",
-    "no_collaborators": "No collaborators yet"
+    "no_collaborators": "No collaborators yet",
+    "confirm_withdraw_title": "Withdraw request back to draft?",
+    "confirm_withdraw_body": "You can edit the request and submit it again.",
+    "withdraw_success": "Request withdrawn to draft"
   },
   "apiTokens": {
     "title": "API Tokens",
@@ -1401,7 +1413,13 @@
     "code_tooltip": "Code auto-fills from the name and can be edited. Only uppercase letters, digits, hyphens, and underscores are allowed.",
     "code_format_error": "Code only allows uppercase letters, digits, hyphens - and underscores _",
     "sku_picker_label": "Pick SKU",
-    "item_name_tooltip_after_pick": "Picking a SKU auto-fills the name. You can still adjust it to whatever should appear on the PO."
+    "item_name_tooltip_after_pick": "Picking a SKU auto-fills the name. You can still adjust it to whatever should appear on the PO.",
+    "catalog_visibility": "Catalog Visibility",
+    "visibility_internal": "Internal Only (IT / Procurement)",
+    "visibility_public": "Public Employee Catalog",
+    "catalog_guide_price": "Employee Guide Price",
+    "skip_it_review": "Skip IT Review",
+    "allow_auto_pass": "Allow Fast-Track Auto-Coding"
   },
   "contract": {
     "company_label": "Contracting entity",
@@ -2066,6 +2084,97 @@
     "open_in_mica": "Open the full request in Mica",
     "deep_link_missing": "This task was already decided, or this account cannot act on it",
     "action_done": "Decision submitted",
-    "action_failed": "Something went wrong, please retry"
+    "action_failed": "Something went wrong, please retry",
+    "return_target_label": "Choose return recipient",
+    "return_to_requester": "Return to requester (revise items / quantity / reason)",
+    "return_to_procurement": "Return to procurement (adjust accounting / pricing)",
+    "select_return_target": "Please select who should handle this return",
+    "accounting_context": "Accounting",
+    "price_calibration": "Price Calibration"
+  },
+  "employee_pr": {
+    "my_requests": "My Requests",
+    "new_btn": "New Request",
+    "new_title": "New Purchase Request",
+    "edit_title": "Edit Purchase Request",
+    "category_label": "Request Type",
+    "cat_it_hardware": "IT Hardware",
+    "cat_software": "Software",
+    "cat_general": "General",
+    "separate_general_hint": "Submit non-IT items in a separate request for faster turnaround",
+    "item_placeholder": "Search standard catalog or type item name (#{{index}})",
+    "spec_placeholder": "Specs, model, or reference product link (optional)",
+    "est_price_optional": "Est. unit price (optional)",
+    "guide_price_short": "Guide {{price}}",
+    "reason_placeholder": "Briefly describe who needs this and why",
+    "deliver_to": "Deliver to",
+    "delivery_unset": "No delivery address set",
+    "change_delivery": "Change",
+    "collapse_delivery": "Done",
+    "est_total": "Est. Total",
+    "tbd_price": "TBD by Procurement",
+    "auto_title_multi": "{{first}} + {{count}} items",
+    "at_least_one_item": "Please enter at least one item",
+    "route_fast_track": "Fast-track standard item · Auto-coded straight to approval",
+    "route_with_it": "Next: IT Review → Procurement Pricing → Dept Approval",
+    "route_without_it": "Next: Procurement Pricing → Dept Approval",
+    "filter_in_progress": "In Progress",
+    "filter_action_needed": "Action Needed",
+    "filter_done": "Completed"
+  },
+  "journey": {
+    "submitted": "Submitted",
+    "draft_editing": "Draft",
+    "waiting_resubmit": "Needs Revision",
+    "it_review": "IT Review",
+    "waiting_it": "Pending IT",
+    "procurement_review": "Procurement",
+    "waiting_procurement": "Pending Procurement",
+    "waiting_person": "Pending {{name}}",
+    "approval": "Approval",
+    "in_approval": "In Approval",
+    "fulfillment": "Delivery",
+    "fulfillment_sourcing": "Sourcing",
+    "fulfillment_ordered": "Ordered",
+    "fulfillment_in_transit": "In Transit",
+    "fulfillment_partial": "Partially Received",
+    "fulfillment_received": "Received",
+    "fulfilled_internally": "Fulfilled by IT Stock",
+    "pending_receipt_count": "{{count}} pending receipt",
+    "returned_banner": "Returned for revision",
+    "edit_and_resubmit": "Edit & Resubmit",
+    "internal_pickup": "Pickup Info",
+    "internal_fulfilled_default": "Fulfilled internally via existing IT stock or license",
+    "receipt_prompt": "{{count}} item(s) ready for delivery confirmation",
+    "confirm_receipt_btn": "Confirm Received",
+    "confirm_receipt_title": "Confirm goods received?",
+    "confirm_receipt_body": "This records receipt and notifies procurement and finance.",
+    "receipt_confirmed_success": "Receipt confirmed!",
+    "price_calibrated_note": "Price calibrated: {{from}} → {{to}}"
+  },
+  "triage": {
+    "it_panel_title": "IT Pre-Review",
+    "proc_panel_title": "Procurement Triage & Coding",
+    "assigned_to": "Assigned to: {{name}}",
+    "claim_btn": "Claim",
+    "claimed_success": "Claimed for review",
+    "apply_dept_suggestions": "Apply Dept Defaults",
+    "suggestions_applied": "Applied 30-day department defaults",
+    "internal_stock_col": "IT Stock",
+    "from_stock": "Fulfill from stock",
+    "it_comment_placeholder": "IT spec/stock review note (optional)",
+    "pickup_note_placeholder": "Pickup location / contact if fulfilled from stock",
+    "it_pass_external": "Approve for Purchase",
+    "it_fulfill_internally": "Fulfill All Internally",
+    "return_to_requester": "Return to Requester",
+    "approver_returned_note": "Returned by approver to procurement: {{comment}}",
+    "link_sku": "Link Official SKU (optional)",
+    "calibrated_unit_price": "Calibrated Price",
+    "employee_est": "Employee Est.",
+    "calibrated_total": "Calibrated Total",
+    "price_jump_comment_hint": "Price jump exceeds threshold — note required",
+    "price_jump_comment_required": "Explain price increase (required)",
+    "proc_comment_placeholder": "Coding / pricing note (optional)",
+    "push_to_approval": "Complete & Push to Approval"
   }
 }

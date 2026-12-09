@@ -182,7 +182,14 @@ async def test_list_delivery_plans_filters_by_po_id_and_actor_scope(seeded_db_se
     po_filtered = await dp_svc.list_delivery_plans(db, po_id=alice_po.id)
     assert {plan.id for plan in po_filtered} == {alice_plan.id}
 
+    # Under ADR 0006, requester cannot see commercial PO/contract delivery plans;
+    # it_specialist sees plans for own/department POs but not unrelated POs.
     alice.role = UserRole.REQUESTER.value
+    await db.flush()
+    requester_filtered = await dp_svc.list_delivery_plans(db, actor=alice)
+    assert requester_filtered == []
+
+    alice.role = UserRole.IT_SPECIALIST.value
     await db.flush()
     actor_filtered = await dp_svc.list_delivery_plans(db, actor=alice)
 
@@ -192,8 +199,8 @@ async def test_list_delivery_plans_filters_by_po_id_and_actor_scope(seeded_db_se
 
 
 async def test_requester_sees_contract_linked_delivery_plan(seeded_db_session):
-    """Regression: a contract-only delivery plan (po_id=NULL) must be visible
-    to the requester whose PR produced the contract's PO.
+    """Under ADR 0006, requester is isolated from commercial contracts/delivery plans,
+    while it_specialist sees contract-linked plans for their own PR's contract.
     """
     from decimal import Decimal
 
@@ -222,11 +229,15 @@ async def test_requester_sees_contract_linked_delivery_plan(seeded_db_session):
 
     alice.role = UserRole.REQUESTER.value
     await db.flush()
+    assert await dp_svc.list_delivery_plans(db, contract_id=contract.id, actor=alice) == []
+
+    alice.role = UserRole.IT_SPECIALIST.value
+    await db.flush()
 
     # Filtered by contract_id (as the contract detail page does)
     by_contract = await dp_svc.list_delivery_plans(db, contract_id=contract.id, actor=alice)
     assert plan.id in {p.id for p in by_contract}, (
-        "requester must see contract-linked delivery plan for their own PR's contract"
+        "it_specialist must see contract-linked delivery plan for their own PR's contract"
     )
 
 

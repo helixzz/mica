@@ -6,6 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.roles import ANALYTICS_VIEW_ROLES
 from app.core.security import CurrentUser, require_roles
 from app.db import get_db
 from app.schemas import (
@@ -18,7 +19,9 @@ from app.schemas import (
     PaymentScheduleLinkInvoiceIn,
     PaymentScheduleSummaryOut,
 )
+from app.services import flow as flow_svc
 from app.services import payment_schedule as svc
+from app.services import purchase as purchase_svc
 
 router = APIRouter(tags=["payment-schedule"])
 
@@ -31,9 +34,10 @@ _SCHEDULE_WRITE_ROLES = ("admin", "procurement_mgr", "finance_auditor", "it_buye
 )
 async def list_contract_payment_schedule(
     contract_id: UUID,
-    _user: CurrentUser,
+    user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
+    await flow_svc.get_contract(db, contract_id, actor=user)
     return await svc.build_summary_for(db, contract_id=contract_id)
 
 
@@ -137,9 +141,10 @@ async def link_invoice_to_contract_schedule(
 )
 async def list_po_payment_schedule(
     po_id: UUID,
-    _user: CurrentUser,
+    user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
+    await purchase_svc.get_po(db, po_id, actor=user)
     return await svc.build_summary_for(db, po_id=po_id)
 
 
@@ -234,7 +239,7 @@ async def link_invoice_to_po_schedule(
 
 @router.get("/dashboard/payment-forecast", response_model=PaymentForecastOut)
 async def get_payment_forecast(
-    _user: CurrentUser,
+    _user: Annotated[CurrentUser, Depends(require_roles(*ANALYTICS_VIEW_ROLES))],
     db: Annotated[AsyncSession, Depends(get_db)],
     months: Annotated[int, Query(ge=1, le=24)] = 6,
     past_months: Annotated[int, Query(ge=0, le=24)] = 0,
@@ -257,7 +262,7 @@ async def get_payment_forecast(
 
 @router.get("/dashboard/invoice-forecast", response_model=InvoiceForecastOut)
 async def get_invoice_forecast(
-    _user: CurrentUser,
+    _user: Annotated[CurrentUser, Depends(require_roles(*ANALYTICS_VIEW_ROLES))],
     db: Annotated[AsyncSession, Depends(get_db)],
     months: Annotated[int, Query(ge=1, le=24)] = 6,
     past_months: Annotated[int, Query(ge=0, le=24)] = 0,

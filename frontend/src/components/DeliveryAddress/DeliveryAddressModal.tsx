@@ -1,4 +1,4 @@
-import { Form, Input, Modal, Switch, message } from 'antd'
+import { Form, Input, Modal, Select, Switch, message } from 'antd'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -20,6 +20,7 @@ interface DeliveryAddressFormValues {
   contact_phone: string
   detail: string
   is_shared: boolean
+  shared_scope?: 'public' | 'restricted'
 }
 
 /**
@@ -60,6 +61,10 @@ export function DeliveryAddressModal({
         contact_phone: values.contact_phone.trim(),
         detail: values.detail.trim(),
         is_shared: canMaintainShared && !!values.is_shared,
+        shared_scope:
+          canMaintainShared && values.is_shared
+            ? (values.shared_scope ?? 'restricted')
+            : 'restricted',
       })
       void message.success(t('address.create_success'))
       onSaved(saved)
@@ -110,14 +115,37 @@ export function DeliveryAddressModal({
           <Input maxLength={64} placeholder={t('address.label_placeholder')} />
         </Form.Item>
         {canMaintainShared && (
-          <Form.Item
-            label={t('address.shared')}
-            name="is_shared"
-            valuePropName="checked"
-            extra={t('address.shared_help')}
-          >
-            <Switch />
-          </Form.Item>
+          <>
+            <Form.Item
+              label={t('address.shared')}
+              name="is_shared"
+              valuePropName="checked"
+              extra={t('address.shared_help')}
+            >
+              <Switch />
+            </Form.Item>
+            <Form.Item
+              noStyle
+              shouldUpdate={(prev, cur) => prev.is_shared !== cur.is_shared}
+            >
+              {({ getFieldValue }) =>
+                getFieldValue('is_shared') ? (
+                  <Form.Item
+                    label={t('address.shared_scope')}
+                    name="shared_scope"
+                    initialValue="restricted"
+                  >
+                    <Select
+                      options={[
+                        { value: 'public', label: t('address.scope_public') },
+                        { value: 'restricted', label: t('address.scope_restricted') },
+                      ]}
+                    />
+                  </Form.Item>
+                ) : null
+              }
+            </Form.Item>
+          </>
         )}
       </Form>
     </Modal>

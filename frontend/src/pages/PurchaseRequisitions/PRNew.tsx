@@ -21,6 +21,7 @@ import { client, extractError } from '@/api/client'
 import { useAuth } from '@/auth/useAuth'
 import { AutosaveBanner, AutosaveUnavailableBanner } from '@/components/AutosaveBanner'
 import ApprovalPreview from '@/components/PR/ApprovalPreview'
+import { EmployeePRForm } from '@/components/PR/EmployeePRForm'
 import { PRFormFields } from '@/components/PR/PRFormFields'
 import { PRLineItemsEditor, type PRLineForm } from '@/components/PR/PRLineItemsEditor'
 import { PRQuoteConfirmModal } from '@/components/PRQuoteConfirmModal'
@@ -40,6 +41,15 @@ function serializeDraftValues(raw: Record<string, unknown>, items: PRLineForm[])
 }
 
 export function PRNewPage() {
+  const { user } = useAuth()
+  const copyId = useParams<{ copyId: string }>().copyId
+  if (user?.role === 'requester') {
+    return <EmployeePRForm mode="create" copyFromId={copyId} />
+  }
+  return <StaffPRNewPage />
+}
+
+function StaffPRNewPage() {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const [form] = Form.useForm()
@@ -69,6 +79,9 @@ export function PRNewPage() {
   const [savedPRId, setSavedPRId] = useState<string | null>(null)
   const { user } = useAuth()
   const isRequester = user?.role === 'requester'
+  const isProcurementRole = ['admin', 'procurement_mgr', 'it_buyer', 'finance_auditor'].includes(
+    user?.role ?? '',
+  )
   const canProxy = ['admin', 'procurement_mgr', 'it_buyer'].includes(user?.role ?? '')
   const canMaintainShared = ['admin', 'procurement_mgr'].includes(user?.role ?? '')
   const [proxyCandidates, setProxyCandidates] = useState<ProxyCandidate[]>([])
@@ -79,7 +92,9 @@ export function PRNewPage() {
   const copyId = useParams<{ copyId: string }>().copyId
 
   useEffect(() => {
-    void api.suppliers().then(setSuppliers)
+    if (isProcurementRole) {
+      void api.suppliers().then(setSuppliers).catch(() => {})
+    }
     void api.items().then(setItems)
     void api.companies().then(setCompanies)
     void api.departments().then(setDepartments).catch(() => {})
@@ -93,7 +108,7 @@ export function PRNewPage() {
     if (canProxy) {
       void api.listProxyCandidates().then(setProxyCandidates).catch(() => {})
     }
-  }, [canProxy])
+  }, [canProxy, isProcurementRole])
 
   useEffect(() => {
     if (!copyId) return
@@ -209,22 +224,24 @@ export function PRNewPage() {
       triggerAutosave(next)
       return next
     })
-    void client
-      .get<Record<string, { latest_price: number | null; avg_price: number | null }>>(
-        `/sku/reference-prices?item_ids=${itemId}`,
-      )
-      .then((r) => {
-        const price = r.data[itemId]?.latest_price
-        if (price != null) {
-          setLines((ls) => {
-            const next = ls.map((l) => (l.key === key ? { ...l, unit_price: price } : l))
-            triggerAutosave(next)
-            return next
-          })
-        }
-        setRefPrices((prev) => ({ ...prev, ...r.data }))
-      })
-      .catch(() => {})
+    if (isProcurementRole) {
+      void client
+        .get<Record<string, { latest_price: number | null; avg_price: number | null }>>(
+          `/sku/reference-prices?item_ids=${itemId}`,
+        )
+        .then((r) => {
+          const price = r.data[itemId]?.latest_price
+          if (price != null) {
+            setLines((ls) => {
+              const next = ls.map((l) => (l.key === key ? { ...l, unit_price: price } : l))
+              triggerAutosave(next)
+              return next
+            })
+          }
+          setRefPrices((prev) => ({ ...prev, ...r.data }))
+        })
+        .catch(() => {})
+    }
   }
 
   const removeLine = (key: number) => {
@@ -309,7 +326,11 @@ export function PRNewPage() {
         navigate(`/purchase-requisitions/${pr.id}`)
       } else {
         void message.success(t('message.save_success'))
-        setSavedPRId(pr.id)
+        if (canProxy) {
+          setSavedPRId(pr.id)
+        } else {
+          navigate(`/purchase-requisitions/${pr.id}`)
+        }
       }
     } catch (e: unknown) {
       if ((e as { errorFields?: unknown })?.errorFields) return

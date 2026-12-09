@@ -1308,6 +1308,8 @@ async def test_collaborator_candidates_offered_to_dept_manager(seeded_db_session
     supplier = await _get_supplier(db)
     requester = await _make_requester(db)
     bob = await _get_user(db, "bob")
+    requester.department_id = bob.department_id
+    await db.flush()
     pr = await _create_pr(
         db, requester, supplier.id, title="Candidates DM PR", department_id=bob.department_id
     )

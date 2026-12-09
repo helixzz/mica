@@ -6,11 +6,13 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.roles import ANALYTICS_VIEW_ROLES
 from app.core.security import CurrentUser, require_roles
 from app.db import get_db
 from app.models import ContractDocument
 from app.schemas import ContractVersionOut
 from app.services import contracts as svc
+from app.services import flow as flow_svc
 
 router = APIRouter()
 
@@ -51,6 +53,7 @@ async def list_attachments(
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
+    await flow_svc.get_contract(db, contract_id, actor=user)
     pairs = await svc.list_contract_documents(db, contract_id)
     return [svc.to_dict(cd, d) for cd, d in pairs]
 
@@ -65,7 +68,7 @@ async def get_attachment_ocr(
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
-    _ = user
+    await flow_svc.get_contract(db, contract_id, actor=user)
     row = (
         await db.execute(
             select(ContractDocument).where(
@@ -93,7 +96,7 @@ async def list_versions(
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
-    _ = user
+    await flow_svc.get_contract(db, contract_id, actor=user)
     rows = await svc.list_contract_versions(db, contract_id)
     return [ContractVersionOut.model_validate(row) for row in rows]
 
@@ -109,7 +112,7 @@ async def get_version(
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
-    _ = user
+    await flow_svc.get_contract(db, contract_id, actor=user)
     row = await svc.get_contract_version(db, contract_id, version_number)
     if row is None:
         raise HTTPException(404, "contract.version_not_found")
@@ -128,11 +131,17 @@ async def search(
 
 @router.get("/contracts-expiring", tags=["contracts"])
 async def list_expiring(
-    user: CurrentUser,
+    user: Annotated[CurrentUser, Depends(require_roles(*ANALYTICS_VIEW_ROLES))],
     db: Annotated[AsyncSession, Depends(get_db)],
     within_days: int | None = None,
 ):
+    from app.core.scoping import visible_contract_id_subquery
+
     rows = await svc.expiring_contracts(db, within_days)
+    vis_sub = await visible_contract_id_subquery(db, user)
+    if vis_sub is not None:
+        allowed_ids = set((await db.execute(vis_sub)).scalars().all())
+        rows = [r for r in rows if r.id in allowed_ids]
     return [
         {
             "id": str(r.id),

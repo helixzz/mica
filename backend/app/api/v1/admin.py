@@ -414,7 +414,13 @@ class UserCreateIn(BaseModel):
     display_name: str
     password: str = Field(..., min_length=8)
     role: Literal[
-        "admin", "requester", "it_buyer", "dept_manager", "finance_auditor", "procurement_mgr"
+        "admin",
+        "requester",
+        "it_specialist",
+        "it_buyer",
+        "dept_manager",
+        "finance_auditor",
+        "procurement_mgr",
     ]
     company_id: UUID
     department_id: UUID | None = None
@@ -664,7 +670,13 @@ class UserUpdateIn(BaseModel):
     email: str | None = None
     role: (
         Literal[
-            "admin", "requester", "it_buyer", "dept_manager", "finance_auditor", "procurement_mgr"
+            "admin",
+            "requester",
+            "it_specialist",
+            "it_buyer",
+            "dept_manager",
+            "finance_auditor",
+            "procurement_mgr",
         ]
         | None
     ) = None

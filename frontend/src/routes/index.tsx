@@ -137,10 +137,34 @@ function Protected({ children }: { children: React.ReactNode }) {
   return <>{children}</>
 }
 
+function HomeRedirect() {
+  const { user } = useAuth()
+  if (user && (user.role === 'requester' || user.role === 'it_specialist')) {
+    return <Navigate to="/purchase-requisitions" replace />
+  }
+  return <Navigate to="/dashboard" replace />
+}
+
 function ProcurementGate({ children }: { children: React.ReactNode }) {
   const { user } = useAuth()
+  if (!user || user.role === 'requester' || user.role === 'it_specialist') {
+    return <Navigate to="/purchase-requisitions" replace />
+  }
+  return <>{children}</>
+}
+
+function AnalyticsGate({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth()
+  if (!user || user.role === 'requester' || user.role === 'it_specialist') {
+    return <Navigate to="/purchase-requisitions" replace />
+  }
+  return <>{children}</>
+}
+
+function RequesterBlockedGate({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth()
   if (!user || user.role === 'requester') {
-    return <Navigate to="/dashboard" replace />
+    return <Navigate to="/purchase-requisitions" replace />
   }
   return <>{children}</>
 }
@@ -168,21 +192,21 @@ export function AppRoutes() {
               </Protected>
             }
           >
-            <Route path="/" element={<Navigate to="/dashboard" replace />} />
-            <Route path="/dashboard" element={<DashboardPage />} />
-            <Route path="/insights" element={<InsightsPage />} />
-            <Route path="/approvals" element={<ApprovalsPage />} />
+            <Route path="/" element={<HomeRedirect />} />
+            <Route path="/dashboard" element={<AnalyticsGate><DashboardPage /></AnalyticsGate>} />
+            <Route path="/insights" element={<AnalyticsGate><InsightsPage /></AnalyticsGate>} />
+            <Route path="/approvals" element={<RequesterBlockedGate><ApprovalsPage /></RequesterBlockedGate>} />
             <Route path="/purchase-requisitions" element={<PRListPage />} />
             <Route path="/purchase-requisitions/new" element={<PRNewPage />} />
             <Route path="/purchase-requisitions/new/:copyId" element={<PRNewPage />} />
             <Route path="/purchase-requisitions/:id/edit" element={<PREditPage />} />
             <Route path="/purchase-requisitions/:id" element={<PRDetailPage />} />
-            <Route path="/purchase-orders" element={<POListPage />} />
-            <Route path="/purchase-orders/:id" element={<PODetailPage />} />
-            <Route path="/contracts" element={<ContractsPage />} />
-            <Route path="/contracts/:id" element={<ContractDetailPage />} />
-            <Route path="/shipments" element={<Protected><ShipmentsPage /></Protected>} />
-            <Route path="/delivery-plans" element={<Protected><DeliveryPlans /></Protected>} />
+            <Route path="/purchase-orders" element={<RequesterBlockedGate><POListPage /></RequesterBlockedGate>} />
+            <Route path="/purchase-orders/:id" element={<RequesterBlockedGate><PODetailPage /></RequesterBlockedGate>} />
+            <Route path="/contracts" element={<RequesterBlockedGate><ContractsPage /></RequesterBlockedGate>} />
+            <Route path="/contracts/:id" element={<RequesterBlockedGate><ContractDetailPage /></RequesterBlockedGate>} />
+            <Route path="/shipments" element={<RequesterBlockedGate><ShipmentsPage /></RequesterBlockedGate>} />
+            <Route path="/delivery-plans" element={<RequesterBlockedGate><DeliveryPlans /></RequesterBlockedGate>} />
             <Route path="/payments" element={<ProcurementGate><PaymentsPage /></ProcurementGate>} />
             <Route path="/invoices" element={<ProcurementGate><InvoicesPage /></ProcurementGate>} />
             <Route path="/invoices/:id" element={<ProcurementGate><InvoiceDetailPage /></ProcurementGate>} />

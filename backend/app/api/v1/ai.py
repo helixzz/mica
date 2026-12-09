@@ -29,20 +29,12 @@ async def ai_stream(
         query = payload.query or ""
         from sqlalchemy import select
 
-        from app.models import Item
+        from app.models import CatalogVisibility, Item, UserRole
 
-        items = (
-            (
-                await db.execute(
-                    select(Item)
-                    .where(Item.is_deleted.is_(False), Item.is_enabled.is_(True))
-                    .order_by(Item.name)
-                    .limit(30)
-                )
-            )
-            .scalars()
-            .all()
-        )
+        item_stmt = select(Item).where(Item.is_deleted.is_(False), Item.is_enabled.is_(True))
+        if user.role == UserRole.REQUESTER.value:
+            item_stmt = item_stmt.where(Item.catalog_visibility == CatalogVisibility.PUBLIC.value)
+        items = (await db.execute(item_stmt.order_by(Item.name).limit(30))).scalars().all()
         catalog = (
             "\n".join(f"{i.code} | {i.name} | {i.specification or ''}" for i in items)
             or "(catalog empty)"

@@ -322,6 +322,7 @@ async def emit_event_notification(
 _FEISHU_SWITCH_BY_CATEGORY: dict[NotificationCategory, str] = {
     NotificationCategory.FEISHU_PR_SUBMITTED: "auth.feishu.notify_on_pr",
     NotificationCategory.APPROVAL: "auth.feishu.notify_on_approval",
+    NotificationCategory.TRIAGE: "auth.feishu.notify_on_approval",
     NotificationCategory.FEISHU_APPROVAL_DECIDED: "auth.feishu.notify_on_approval",
     NotificationCategory.FEISHU_PO_CREATED: "auth.feishu.notify_on_po",
     NotificationCategory.PO_CREATED: "auth.feishu.notify_on_po",

@@ -58,7 +58,10 @@ async def check_field_access(
 
         results = data.get("results", [])
         if not results:
-            return set(fields)
+            # Fail-closed on empty PDP response; fall back to static matrix
+            dummy = dict.fromkeys(fields, True)
+            filtered = _fallback_filter(dummy, resource_kind, principal_role)
+            return set(filtered.keys())
 
         action_map = results[0].get("actions", {})
         allowed: set[str] = set()

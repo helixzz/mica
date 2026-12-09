@@ -7,9 +7,10 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.roles import ANALYTICS_VIEW_ROLES, PROCUREMENT_EXEC_ROLES, RECEIPT_WRITE_ROLES
 from app.core.security import CurrentUser, require_roles
 from app.db import get_db
-from app.models import Contract, PurchaseOrder, Receipt
+from app.models import Contract, PurchaseOrder, Receipt, Shipment, UserRole
 from app.schemas import (
     ContractCreateIn,
     ContractOut,
@@ -42,9 +43,8 @@ router = APIRouter()
 _PAYMENT_WRITE_ROLES = ("admin", "it_buyer", "procurement_mgr", "finance_auditor")
 
 # Receiving is the requester's act — they are the ones who see the goods — with
-# the procurement side able to record it on their behalf. Finance and department
-# managers stay out of it.
-_RECEIPT_WRITE_ROLES = ("requester", "admin", "it_buyer", "procurement_mgr")
+# IT specialists (for IT equipment) and procurement able to record it too.
+_RECEIPT_WRITE_ROLES = RECEIPT_WRITE_ROLES
 
 
 def _receipt_to_out(receipt: Receipt) -> ReceiptOut:
@@ -124,6 +124,8 @@ async def list_contracts(
     db: Annotated[AsyncSession, Depends(get_db)],
     po_id: UUID | None = None,
 ):
+    if user.role == UserRole.REQUESTER.value:
+        raise HTTPException(403, "insufficient_role")
     return [_contract_to_out(c) for c in await flow.list_contracts(db, po_id, actor=user)]
 
 
@@ -133,6 +135,8 @@ async def get_contract(
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
+    if user.role == UserRole.REQUESTER.value:
+        raise HTTPException(403, "insufficient_role")
     c = await flow.get_contract(db, contract_id, actor=user)
     linked = await flow.list_linked_pos(db, contract_id)
     return _contract_to_out(c, linked_pos=linked)
@@ -310,6 +314,10 @@ async def record_serials(
     payload: list[SerialNumberIn],
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
+    _role: Annotated[
+        None,
+        Depends(require_roles(*PROCUREMENT_EXEC_ROLES, UserRole.IT_SPECIALIST.value)),
+    ],
 ):
     entries = await flow.record_serial_numbers(
         db, user, shipment_item_id, [s.model_dump() for s in payload]
@@ -323,6 +331,7 @@ async def update_shipment(
     payload: ShipmentUpdate,
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
+    _role: Annotated[None, Depends(require_roles(*PROCUREMENT_EXEC_ROLES))],
 ):
     s = await flow.update_shipment(db, user, shipment_id, payload)
     return ShipmentOut.model_validate(s)
@@ -333,6 +342,7 @@ async def delete_shipment(
     shipment_id: UUID,
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
+    _role: Annotated[None, Depends(require_roles(*PROCUREMENT_EXEC_ROLES))],
 ) -> Response:
     await flow.delete_shipment(db, user, shipment_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -344,7 +354,7 @@ async def attach_shipment_document(
     payload: ShipmentAttachIn,
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
-    _role: Annotated[None, Depends(require_roles("admin", "procurement_mgr", "it_buyer"))],
+    _role: Annotated[None, Depends(require_roles(*PROCUREMENT_EXEC_ROLES))],
 ):
     link = await flow.attach_document_to_shipment(
         db, user, shipment_id, payload.document_id, payload.role
@@ -362,6 +372,10 @@ async def list_shipment_attachments(
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
+    sh = await db.get(Shipment, shipment_id)
+    if sh is None:
+        raise HTTPException(404, "shipment.not_found")
+    await purchase.get_po(db, sh.po_id, actor=user)
     return await flow.list_shipment_documents(db, shipment_id)
 
 
@@ -375,6 +389,7 @@ async def remove_shipment_attachment(
     document_id: UUID,
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
+    _role: Annotated[None, Depends(require_roles(*PROCUREMENT_EXEC_ROLES))],
 ) -> Response:
     await flow.remove_shipment_document(db, shipment_id, document_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -386,7 +401,7 @@ async def attach_po_document(
     payload: POAttachIn,
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
-    _role: Annotated[None, Depends(require_roles("admin", "procurement_mgr", "it_buyer"))],
+    _role: Annotated[None, Depends(require_roles(*PROCUREMENT_EXEC_ROLES))],
 ):
     link = await flow.attach_po_document(db, user, po_id, payload.document_id, payload.role)
     return {
@@ -402,6 +417,7 @@ async def list_po_attachments(
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
+    await purchase.get_po(db, po_id, actor=user)
     return await flow.list_po_documents(db, po_id)
 
 
@@ -415,6 +431,7 @@ async def remove_po_attachment(
     document_id: UUID,
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
+    _role: Annotated[None, Depends(require_roles(*PROCUREMENT_EXEC_ROLES))],
 ) -> Response:
     await flow.remove_po_document(db, po_id, document_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -784,6 +801,7 @@ async def get_invoice(
     invoice_id: UUID,
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
+    _role: Annotated[None, Depends(require_roles(*ANALYTICS_VIEW_ROLES))],
 ):
     from sqlalchemy import select
     from sqlalchemy.orm import selectinload
@@ -973,6 +991,7 @@ async def get_available_po_items_for_invoice(
     invoice_id: UUID,
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
+    _role: Annotated[None, Depends(require_roles(*ANALYTICS_VIEW_ROLES))],
 ):
     from app.models import Invoice, POItem, PurchaseOrder
 

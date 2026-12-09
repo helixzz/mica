@@ -207,12 +207,13 @@ export function UsersPanel() {
           )}
           <Form.Item name="role" label={t('admin.role_label')} rules={[{ required: true }]}>
             <Select options={[
-              { value: 'admin', label: 'admin' },
-              { value: 'requester', label: 'requester' },
-              { value: 'it_buyer', label: 'it_buyer' },
-              { value: 'dept_manager', label: 'dept_manager' },
-              { value: 'finance_auditor', label: 'finance_auditor' },
-              { value: 'procurement_mgr', label: 'procurement_mgr' },
+              { value: 'admin', label: t('role.admin') },
+              { value: 'requester', label: t('role.requester') },
+              { value: 'it_specialist', label: t('role.it_specialist') },
+              { value: 'it_buyer', label: t('role.it_buyer') },
+              { value: 'dept_manager', label: t('role.dept_manager') },
+              { value: 'finance_auditor', label: t('role.finance_auditor') },
+              { value: 'procurement_mgr', label: t('role.procurement_mgr') },
             ]} />
           </Form.Item>
           <Form.Item name="company_id" label={t('admin.company_label')} rules={[{ required: true }]}>

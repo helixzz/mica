@@ -107,62 +107,68 @@ export function AppLayout() {
         const searchInput = document.querySelector<HTMLInputElement>('.header-search input')
         searchInput?.focus()
       }
-      if (e.key === 'n' && (e.ctrlKey || e.metaKey)) {
-        e.preventDefault()
-        navigate('/purchase-requisitions/new')
-      }
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [navigate]);
-  const isRequester = user?.role === 'requester';
+  }, [])
+  const isRequester = user?.role === 'requester'
+  const isItSpecialist = user?.role === 'it_specialist'
+  const hideSider = isRequester
+  const homePath = isRequester || isItSpecialist ? '/purchase-requisitions' : '/dashboard'
 
   const onLogout = () => {
-    logout();
-    navigate('/login', { replace: true });
-  };
+    logout()
+    navigate('/login', { replace: true })
+  }
 
   const toggleTheme = () => {
-    if (mode === 'light') setMode('dark');
-    else if (mode === 'dark') setMode('system');
-    else setMode('light');
-  };
+    if (mode === 'light') setMode('dark')
+    else if (mode === 'dark') setMode('system')
+    else setMode('light')
+  }
 
   const getThemeIcon = () => {
-    if (mode === 'light') return <SunOutlined />;
-    if (mode === 'dark') return <MoonOutlined />;
-    return <DesktopOutlined />;
-  };
+    if (mode === 'light') return <SunOutlined />
+    if (mode === 'dark') return <MoonOutlined />
+    return <DesktopOutlined />
+  }
 
-  const menuItems = [
-    { key: '/dashboard', icon: <DashboardOutlined />, label: <Link to="/dashboard" onClick={() => setMobileMenuOpen(false)}>{t('nav.dashboard')}</Link> },
-    { key: '/insights', icon: <BarChartOutlined />, label: <Link to="/insights" onClick={() => setMobileMenuOpen(false)}>{t('insights.title')}</Link> },
-    { key: '/approvals', icon: <AuditOutlined />, label: <Link to="/approvals" onClick={() => setMobileMenuOpen(false)}>{t('nav.approvals')}</Link> },
-    { key: '/purchase-requisitions', icon: <SolutionOutlined />, label: <Link to="/purchase-requisitions" onClick={() => setMobileMenuOpen(false)}>{t('nav.purchase_requisitions')}</Link> },
-    { key: '/purchase-orders', icon: <FileTextOutlined />, label: <Link to="/purchase-orders" onClick={() => setMobileMenuOpen(false)}>{t('nav.purchase_orders')}</Link> },
-    { key: '/delivery-plans', icon: <ScheduleOutlined />, label: <Link to="/delivery-plans" onClick={() => setMobileMenuOpen(false)}>{t('nav.delivery_plans')}</Link> },
-    { key: '/shipments', icon: <CarOutlined />, label: <Link to="/shipments" onClick={() => setMobileMenuOpen(false)}>{t('nav.shipments')}</Link> },
-    ...(isRequester ? [] : [
-      { key: '/contracts', icon: <ApartmentOutlined />, label: <Link to="/contracts" onClick={() => setMobileMenuOpen(false)}>{t('nav.contracts')}</Link> },
-      { key: '/payments', icon: <CreditCardOutlined />, label: <Link to="/payments" onClick={() => setMobileMenuOpen(false)}>{t('nav.payments')}</Link> },
-      { key: '/invoices', icon: <DollarOutlined />, label: <Link to="/invoices" onClick={() => setMobileMenuOpen(false)}>{t('nav.invoices')}</Link> },
-      { key: '/sku', icon: <LineChartOutlined />, label: <Link to="/sku" onClick={() => setMobileMenuOpen(false)}>{t('nav.sku')}</Link> },
-      { key: '/items', icon: <DatabaseOutlined />, label: <Link to="/items" onClick={() => setMobileMenuOpen(false)}>{t('nav.items')}</Link> },
-      { key: '/rfqs', icon: <TagOutlined />, label: <Link to="/rfqs" onClick={() => setMobileMenuOpen(false)}>{t('nav.rfqs')}</Link> },
-      { key: '/suppliers', icon: <ShopOutlined />, label: <Link to="/suppliers" onClick={() => setMobileMenuOpen(false)}>{t('nav.suppliers')}</Link> },
-    ]),
-    { key: '/settings', icon: <KeyOutlined />, label: <Link to="/settings/api-tokens" onClick={() => setMobileMenuOpen(false)}>{t('nav.api_tokens')}</Link> },
-    ...(user?.role === 'admin'
-      ? [{ key: '/admin', icon: <SettingOutlined />, label: <Link to="/admin" onClick={() => setMobileMenuOpen(false)}>{t('admin.admin_console')}</Link> }]
-      : []),
-  ];
+  const menuItems = isItSpecialist
+    ? [
+        { key: '/purchase-requisitions', icon: <SolutionOutlined />, label: <Link to="/purchase-requisitions" onClick={() => setMobileMenuOpen(false)}>{t('nav.purchase_requisitions')}</Link> },
+        { key: '/purchase-orders', icon: <FileTextOutlined />, label: <Link to="/purchase-orders" onClick={() => setMobileMenuOpen(false)}>{t('nav.purchase_orders')}</Link> },
+        { key: '/shipments', icon: <CarOutlined />, label: <Link to="/shipments" onClick={() => setMobileMenuOpen(false)}>{t('nav.shipments')}</Link> },
+        { key: '/settings', icon: <KeyOutlined />, label: <Link to="/settings/api-tokens" onClick={() => setMobileMenuOpen(false)}>{t('nav.api_tokens')}</Link> },
+      ]
+    : [
+        { key: '/dashboard', icon: <DashboardOutlined />, label: <Link to="/dashboard" onClick={() => setMobileMenuOpen(false)}>{t('nav.dashboard')}</Link> },
+        { key: '/insights', icon: <BarChartOutlined />, label: <Link to="/insights" onClick={() => setMobileMenuOpen(false)}>{t('insights.title')}</Link> },
+        { key: '/approvals', icon: <AuditOutlined />, label: <Link to="/approvals" onClick={() => setMobileMenuOpen(false)}>{t('nav.approvals')}</Link> },
+        { key: '/purchase-requisitions', icon: <SolutionOutlined />, label: <Link to="/purchase-requisitions" onClick={() => setMobileMenuOpen(false)}>{t('nav.purchase_requisitions')}</Link> },
+        { key: '/purchase-orders', icon: <FileTextOutlined />, label: <Link to="/purchase-orders" onClick={() => setMobileMenuOpen(false)}>{t('nav.purchase_orders')}</Link> },
+        { key: '/delivery-plans', icon: <ScheduleOutlined />, label: <Link to="/delivery-plans" onClick={() => setMobileMenuOpen(false)}>{t('nav.delivery_plans')}</Link> },
+        { key: '/shipments', icon: <CarOutlined />, label: <Link to="/shipments" onClick={() => setMobileMenuOpen(false)}>{t('nav.shipments')}</Link> },
+        ...(isRequester ? [] : [
+          { key: '/contracts', icon: <ApartmentOutlined />, label: <Link to="/contracts" onClick={() => setMobileMenuOpen(false)}>{t('nav.contracts')}</Link> },
+          { key: '/payments', icon: <CreditCardOutlined />, label: <Link to="/payments" onClick={() => setMobileMenuOpen(false)}>{t('nav.payments')}</Link> },
+          { key: '/invoices', icon: <DollarOutlined />, label: <Link to="/invoices" onClick={() => setMobileMenuOpen(false)}>{t('nav.invoices')}</Link> },
+          { key: '/sku', icon: <LineChartOutlined />, label: <Link to="/sku" onClick={() => setMobileMenuOpen(false)}>{t('nav.sku')}</Link> },
+          { key: '/items', icon: <DatabaseOutlined />, label: <Link to="/items" onClick={() => setMobileMenuOpen(false)}>{t('nav.items')}</Link> },
+          { key: '/rfqs', icon: <TagOutlined />, label: <Link to="/rfqs" onClick={() => setMobileMenuOpen(false)}>{t('nav.rfqs')}</Link> },
+          { key: '/suppliers', icon: <ShopOutlined />, label: <Link to="/suppliers" onClick={() => setMobileMenuOpen(false)}>{t('nav.suppliers')}</Link> },
+        ]),
+        { key: '/settings', icon: <KeyOutlined />, label: <Link to="/settings/api-tokens" onClick={() => setMobileMenuOpen(false)}>{t('nav.api_tokens')}</Link> },
+        ...(user?.role === 'admin'
+          ? [{ key: '/admin', icon: <SettingOutlined />, label: <Link to="/admin" onClick={() => setMobileMenuOpen(false)}>{t('admin.admin_console')}</Link> }]
+          : []),
+      ]
 
-  const roleTag = user ? t(`role.${user.role}` as 'role.admin') : '';
-  const currentKey = '/' + (location.pathname.split('/')[1] || 'dashboard');
-  const isFormPage = FORM_PAGE_PATTERNS.some((pattern) => pattern.test(location.pathname));
+  const roleTag = user ? t(`role.${user.role}` as 'role.admin') : ''
+  const currentKey = '/' + (location.pathname.split('/')[1] || 'dashboard')
+  const isFormPage = FORM_PAGE_PATTERNS.some((pattern) => pattern.test(location.pathname))
 
   const Logo = ({ collapsed: hideText = false }: { collapsed?: boolean } = {}) => (
-    <Link to="/dashboard" style={{ textDecoration: 'none', display: 'flex', alignItems: 'center' }}>
+    <Link to={homePath} style={{ textDecoration: 'none', display: 'flex', alignItems: 'center' }}>
       <Space size="small" style={{ display: 'flex', alignItems: 'center', cursor: 'pointer' }}>
         <img
           src={logoOtter}
@@ -205,28 +211,30 @@ export function AppLayout() {
           zIndex: token.zIndexPopupBase,
         }}
       >
-        <div className="header-logo" style={{ display: 'flex', alignItems: 'center', width: isMobile ? 'auto' : (collapsed ? 80 : 220), flexShrink: 0, transition: 'width 0.2s' }}>
-          {isMobile ? (
-            <Button
-              type="text"
-              icon={<MenuOutlined />}
-              onClick={() => setMobileMenuOpen(true)}
-              style={{ marginRight: 8 }}
-              title={t('layout.menu_toggle')}
-            />
-          ) : (
-            <Button
-              type="text"
-              icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
-              onClick={toggleCollapsed}
-              style={{ marginRight: 8 }}
-              title={t(collapsed ? 'layout.sider_expand' : 'layout.sider_collapse')}
-            />
+        <div className="header-logo" style={{ display: 'flex', alignItems: 'center', width: hideSider || isMobile ? 'auto' : (collapsed ? 80 : 220), flexShrink: 0, transition: 'width 0.2s' }}>
+          {!hideSider && (
+            isMobile ? (
+              <Button
+                type="text"
+                icon={<MenuOutlined />}
+                onClick={() => setMobileMenuOpen(true)}
+                style={{ marginRight: 8 }}
+                title={t('layout.menu_toggle')}
+              />
+            ) : (
+              <Button
+                type="text"
+                icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+                onClick={toggleCollapsed}
+                style={{ marginRight: 8 }}
+                title={t(collapsed ? 'layout.sider_expand' : 'layout.sider_collapse')}
+              />
+            )
           )}
-          <Logo collapsed={!isMobile && collapsed} />
+          <Logo collapsed={!hideSider && !isMobile && collapsed} />
         </div>
 
-        {!isMobile && (
+        {!isMobile && !isRequester && (
           <div style={{ flex: 1, display: 'flex', justifyContent: 'center', maxWidth: 480, margin: '0 12px', minWidth: 0 }} className="header-search">
             <SearchSlot />
           </div>
@@ -257,11 +265,11 @@ export function AppLayout() {
               placement="bottomRight"
             >
               <Space size="small" style={{ cursor: 'pointer', padding: '4px 8px', borderRadius: token.borderRadiusSM, transition: 'background 0.2s' }} className="user-dropdown">
-                <Avatar size="small" style={{ backgroundColor: token.colorPrimary }}>
+                <Avatar size="small" style={{ backgroundColor: isRequester ? token.colorFillSecondary : token.colorPrimary, color: isRequester ? token.colorText : '#fff' }}>
                   {user.display_name.slice(0, 1).toUpperCase()}
                 </Avatar>
                 <span className="user-name" style={{ color: token.colorText, fontWeight: 500, marginInlineEnd: token.marginXXS }}>{user.display_name}</span>
-                <StatusTag state="info">{roleTag}</StatusTag>
+                {!isRequester && <StatusTag state="info">{roleTag}</StatusTag>}
               </Space>
             </Dropdown>
           )}
@@ -269,8 +277,8 @@ export function AppLayout() {
       </Header>
 
       <Layout>
-        {/* Desktop Sider */}
-        {!isMobile && (
+        {/* Desktop Sider — hidden for requester employee portal */}
+        {!hideSider && !isMobile && (
         <Sider
           width={220}
           collapsible
@@ -319,10 +327,9 @@ export function AppLayout() {
 
         <Content
           style={{
-            // space-4, per the "list card" density rule; the page margin does not
-            // need 24px on top of the shell's own padding.
+            // space-4, per the "list card" density rule; employee portal uses comfortable 960px width.
             padding: `${token.padding}px`,
-            maxWidth: isFormPage ? FORM_PAGE_MAX_WIDTH : undefined,
+            maxWidth: isRequester ? 960 : isFormPage ? FORM_PAGE_MAX_WIDTH : undefined,
             margin: '0 auto',
             width: '100%',
             overflow: 'hidden',

@@ -26,29 +26,46 @@ PASSWORD = "MicaDev2026!"
 
 PROCUREMENT = {"admin", "it_buyer", "procurement_mgr"}
 PAYMENT = {"admin", "it_buyer", "procurement_mgr", "finance_auditor"}
-EVERYONE = {
+ANALYTICS = {"admin", "it_buyer", "procurement_mgr", "finance_auditor", "dept_manager"}
+NON_REQUESTER = {
     "admin",
     "it_buyer",
     "procurement_mgr",
     "finance_auditor",
     "dept_manager",
-    "requester",
+    "it_specialist",
 }
+IT_TRIAGE = {"admin", "it_specialist"}
+EVERYONE = NON_REQUESTER | {"requester"}
+
+FAKE_UUID = "00000000-0000-0000-0000-000000000000"
 
 # (method, path, roles that must NOT get 403)
 CASES: list[tuple[str, str, set[str]]] = [
     ("GET", "/api/v1/purchase-requisitions", EVERYONE),
     ("POST", "/api/v1/purchase-requisitions", EVERYONE),
-    ("GET", "/api/v1/purchase-orders", EVERYONE),
-    ("DELETE", "/api/v1/purchase-orders/00000000-0000-0000-0000-000000000000", {"admin"}),
-    ("PATCH", "/api/v1/contracts/00000000-0000-0000-0000-000000000000", PROCUREMENT),
-    (
-        "POST",
-        "/api/v1/contracts/00000000-0000-0000-0000-000000000000/attachments",
-        PROCUREMENT,
-    ),
+    ("GET", "/api/v1/purchase-orders", NON_REQUESTER),
+    ("DELETE", f"/api/v1/purchase-orders/{FAKE_UUID}", {"admin"}),
+    ("GET", "/api/v1/contracts", NON_REQUESTER),
+    ("PATCH", f"/api/v1/contracts/{FAKE_UUID}", PROCUREMENT),
+    ("POST", f"/api/v1/contracts/{FAKE_UUID}/attachments", PROCUREMENT),
     ("POST", "/api/v1/payments", PAYMENT),
     ("POST", "/api/v1/invoices", PAYMENT),
+    ("GET", f"/api/v1/invoices/{FAKE_UUID}", ANALYTICS),
+    ("GET", "/api/v1/suppliers", PAYMENT),
+    ("POST", "/api/v1/items", PROCUREMENT),
+    ("GET", "/api/v1/sku/prices", PAYMENT),
+    ("GET", f"/api/v1/sku/reference-price/{FAKE_UUID}", PAYMENT),
+    ("GET", f"/api/v1/sku/{FAKE_UUID}/forecast", PAYMENT),
+    ("GET", "/api/v1/dashboard/metrics", ANALYTICS),
+    ("GET", "/api/v1/dashboard/budget-summary", ANALYTICS),
+    ("GET", "/api/v1/dashboard/payment-forecast", ANALYTICS),
+    ("GET", "/api/v1/insights/cash-flow-forecast", ANALYTICS),
+    ("POST", f"/api/v1/purchase-requisitions/{FAKE_UUID}/triage/it-review", IT_TRIAGE),
+    ("POST", f"/api/v1/purchase-requisitions/{FAKE_UUID}/triage/procurement-review", PROCUREMENT),
+    ("GET", f"/api/v1/purchase-requisitions/{FAKE_UUID}/quote-candidates", PROCUREMENT),
+    ("GET", f"/api/v1/purchase-requisitions/{FAKE_UUID}/conversion-preview", PROCUREMENT),
+    ("GET", f"/api/v1/purchase-requisitions/{FAKE_UUID}/export/rfq-sheet", PROCUREMENT),
     ("GET", "/api/v1/admin/audit-logs", {"admin"}),
 ]
 

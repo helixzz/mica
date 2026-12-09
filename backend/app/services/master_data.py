@@ -371,6 +371,11 @@ async def create_item(db: AsyncSession, actor: User, payload: ItemCreate) -> Ite
         uom=payload.uom,
         specification=payload.specification,
         requires_serial=payload.requires_serial,
+        catalog_visibility=payload.catalog_visibility,
+        catalog_guide_price=payload.catalog_guide_price,
+        skip_it_review=payload.skip_it_review,
+        default_expense_type_id=payload.default_expense_type_id,
+        allow_auto_procurement_pass=payload.allow_auto_procurement_pass,
     )
     db.add(item)
     await db.flush()
@@ -436,6 +441,37 @@ async def update_item(db: AsyncSession, actor: User, item_id: UUID, payload: Ite
     if "is_enabled" in payload.model_fields_set and payload.is_enabled is not None:
         _record_change(diff, "is_enabled", item.is_enabled, payload.is_enabled)
         item.is_enabled = payload.is_enabled
+    if "catalog_visibility" in payload.model_fields_set and payload.catalog_visibility is not None:
+        _record_change(
+            diff, "catalog_visibility", item.catalog_visibility, payload.catalog_visibility
+        )
+        item.catalog_visibility = payload.catalog_visibility
+    if "catalog_guide_price" in payload.model_fields_set:
+        old_gp = str(item.catalog_guide_price) if item.catalog_guide_price is not None else None
+        new_gp = (
+            str(payload.catalog_guide_price) if payload.catalog_guide_price is not None else None
+        )
+        _record_change(diff, "catalog_guide_price", old_gp, new_gp)
+        item.catalog_guide_price = payload.catalog_guide_price
+    if "skip_it_review" in payload.model_fields_set and payload.skip_it_review is not None:
+        _record_change(diff, "skip_it_review", item.skip_it_review, payload.skip_it_review)
+        item.skip_it_review = payload.skip_it_review
+    if "default_expense_type_id" in payload.model_fields_set:
+        old_et = str(item.default_expense_type_id) if item.default_expense_type_id else None
+        new_et = str(payload.default_expense_type_id) if payload.default_expense_type_id else None
+        _record_change(diff, "default_expense_type_id", old_et, new_et)
+        item.default_expense_type_id = payload.default_expense_type_id
+    if (
+        "allow_auto_procurement_pass" in payload.model_fields_set
+        and payload.allow_auto_procurement_pass is not None
+    ):
+        _record_change(
+            diff,
+            "allow_auto_procurement_pass",
+            item.allow_auto_procurement_pass,
+            payload.allow_auto_procurement_pass,
+        )
+        item.allow_auto_procurement_pass = payload.allow_auto_procurement_pass
     if diff:
         await db.flush()
         await _audit(

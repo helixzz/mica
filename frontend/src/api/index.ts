@@ -72,6 +72,7 @@ export interface DeliveryAddress {
   owner_id: string | null
   company_id: string | null
   is_shared: boolean
+  shared_scope?: 'public' | 'restricted'
   usage_count: number
   last_used_at: string | null
   is_active: boolean
@@ -85,6 +86,7 @@ export interface DeliveryAddressInput {
   contact_phone: string
   detail: string
   is_shared?: boolean
+  shared_scope?: 'public' | 'restricted'
 }
 
 export interface Supplier {
@@ -114,6 +116,11 @@ export interface Item {
   requires_serial: boolean
   is_enabled: boolean
   is_deleted: boolean
+  catalog_visibility?: 'public' | 'internal'
+  catalog_guide_price?: string | number | null
+  skip_it_review?: boolean
+  default_expense_type_id?: string | null
+  allow_auto_procurement_pass?: boolean
 }
 
 export interface PRItem {
@@ -125,12 +132,16 @@ export interface PRItem {
   supplier_id: string | null
   qty: number | string
   uom: string
-  unit_price: number | string
+  unit_price: number | string | null
   amount?: number | string
+  fulfilled_internally?: boolean
+  internal_fulfillment_note?: string | null
   fulfilled_qty?: string | null
   is_fully_fulfilled?: boolean | null
   fulfillment_breakdown?: Record<string, string> | null
 }
+
+export type PRRequestCategory = 'it_hardware' | 'software' | 'general'
 
 export interface PurchaseRequisition {
   id: string
@@ -147,7 +158,25 @@ export interface PurchaseRequisition {
   cost_center_id: string | null
   cost_center_name: string
   expense_type_id: string | null
+  expense_type_name?: string
   procurement_category_id: string | null
+  procurement_category_name?: string
+  request_category?: PRRequestCategory
+  intake_track?: 'standard' | 'employee'
+  requester_estimated_total?: string | null
+  returned_from_stage?: string | null
+  triage_assignee_id?: string | null
+  triage_assignee_name?: string
+  triage_entered_at?: string | null
+  it_reviewed_by_id?: string | null
+  it_reviewed_by_name?: string
+  it_reviewed_at?: string | null
+  it_review_comment?: string | null
+  procurement_reviewed_by_id?: string | null
+  procurement_reviewed_by_name?: string
+  procurement_reviewed_at?: string | null
+  procurement_review_comment?: string | null
+  internal_fulfillment_note?: string | null
   currency: string
   total_amount: string
   required_date: string | null
@@ -173,11 +202,78 @@ export interface PRListItem {
   title: string
   status: string
   requester_id: string
+  request_category?: PRRequestCategory
+  intake_track?: 'standard' | 'employee'
+  triage_assignee_id?: string | null
+  triage_entered_at?: string | null
   currency: string
   total_amount: string
   expected_delivery_date: string | null
   submitted_at: string | null
   created_at: string
+}
+
+export interface PREmployeeReceiptItem {
+  pr_item_id: string
+  line_no: number
+  item_name: string
+  specification: string | null
+  uom: string
+  qty_ordered: string
+  qty_shipped: string
+  qty_received: string
+  qty_pending_receipt: string
+  fulfilled_internally: boolean
+  internal_fulfillment_note?: string | null
+}
+
+export interface PREmployeeFulfillment {
+  pr_id: string
+  stage:
+    | 'not_started'
+    | 'sourcing'
+    | 'ordered'
+    | 'in_transit'
+    | 'partially_received'
+    | 'received'
+    | 'fulfilled_internally'
+  can_confirm_receipt: boolean
+  pending_receipt_count: number
+  items: PREmployeeReceiptItem[]
+}
+
+export interface PRITReviewPayload {
+  action: 'approve_external' | 'fulfill_internally' | 'return'
+  comment?: string | null
+  internal_fulfillment_note?: string | null
+  item_updates?: {
+    line_id: string
+    item_id?: string | null
+    item_name?: string | null
+    specification?: string | null
+    qty?: number | string | null
+    uom?: string | null
+    fulfilled_internally?: boolean | null
+    internal_fulfillment_note?: string | null
+  }[]
+}
+
+export interface PRProcurementReviewPayload {
+  action: 'push_approval' | 'return'
+  comment?: string | null
+  cost_center_id?: string | null
+  expense_type_id?: string | null
+  procurement_category_id?: string | null
+  currency?: string | null
+  item_updates?: {
+    line_id: string
+    item_id?: string | null
+    item_name?: string | null
+    specification?: string | null
+    qty?: number | string | null
+    uom?: string | null
+    unit_price?: number | string | null
+  }[]
 }
 
 export type FulfillmentType = 'equivalent' | 'downgraded' | 'substitute' | 'supplementary'
@@ -1455,6 +1551,11 @@ export const api = {
   async createItem(body: {
     code: string; name: string; category?: string; uom?: string;
     specification?: string; requires_serial?: boolean; category_id?: string;
+    catalog_visibility?: 'public' | 'internal';
+    catalog_guide_price?: number | string | null;
+    skip_it_review?: boolean;
+    default_expense_type_id?: string | null;
+    allow_auto_procurement_pass?: boolean;
   }): Promise<Item> {
     const { data } = await client.post<Item>('/items', body)
     return data
@@ -1462,6 +1563,11 @@ export const api = {
   async updateItem(id: string, body: {
     name?: string; category?: string; uom?: string;
     specification?: string; requires_serial?: boolean; is_enabled?: boolean; category_id?: string;
+    catalog_visibility?: 'public' | 'internal';
+    catalog_guide_price?: number | string | null;
+    skip_it_review?: boolean;
+    default_expense_type_id?: string | null;
+    allow_auto_procurement_pass?: boolean;
   }): Promise<Item> {
     const { data } = await client.patch<Item>(`/items/${id}`, body)
     return data
@@ -1543,7 +1649,8 @@ export const api = {
   },
   async createPR(payload: {
     title: string
-    business_reason?: string
+    business_reason?: string | null
+    request_category?: PRRequestCategory
     department_id?: string | null
     company_id?: string | null
     cost_center_id?: string | null
@@ -1563,12 +1670,94 @@ export const api = {
     const { data } = await client.post<PurchaseRequisition>('/purchase-requisitions', payload)
     return data
   },
+  async updatePR(
+    id: string,
+    payload: {
+      title?: string
+      business_reason?: string | null
+      request_category?: PRRequestCategory
+      department_id?: string | null
+      company_id?: string | null
+      cost_center_id?: string | null
+      expense_type_id?: string | null
+      procurement_category_id?: string | null
+      currency?: string
+      required_date?: string | null
+      delivery_address?: string | null
+      delivery_contact_name?: string | null
+      delivery_contact_phone?: string | null
+      delivery_address_id?: string | null
+      expected_delivery_date?: string
+      preferred_first_approver_id?: string | null
+      items?: PRItem[]
+    },
+  ): Promise<PurchaseRequisition> {
+    const { data } = await client.patch<PurchaseRequisition>(`/purchase-requisitions/${id}`, payload)
+    return data
+  },
   async listProxyCandidates(): Promise<ProxyCandidate[]> {
     const { data } = await client.get<ProxyCandidate[]>('/purchase-requisitions/proxy-candidates')
     return data
   },
   async submitPR(id: string): Promise<PurchaseRequisition> {
     const { data } = await client.post<PurchaseRequisition>(`/purchase-requisitions/${id}/submit`)
+    return data
+  },
+  async withdrawPR(id: string): Promise<PurchaseRequisition> {
+    const { data } = await client.post<PurchaseRequisition>(
+      `/purchase-requisitions/${id}/withdraw`,
+    )
+    return data
+  },
+  async claimTriagePR(id: string): Promise<PurchaseRequisition> {
+    const { data } = await client.post<PurchaseRequisition>(
+      `/purchase-requisitions/${id}/triage/claim`,
+    )
+    return data
+  },
+  async itReviewPR(id: string, payload: PRITReviewPayload): Promise<PurchaseRequisition> {
+    const { data } = await client.post<PurchaseRequisition>(
+      `/purchase-requisitions/${id}/triage/it-review`,
+      payload,
+    )
+    return data
+  },
+  async procurementReviewPR(
+    id: string,
+    payload: PRProcurementReviewPayload,
+  ): Promise<PurchaseRequisition> {
+    const { data } = await client.post<PurchaseRequisition>(
+      `/purchase-requisitions/${id}/triage/procurement-review`,
+      payload,
+    )
+    return data
+  },
+  async getPRCodingSuggestions(
+    id: string,
+  ): Promise<{
+    cost_center_id: string | null
+    expense_type_id: string | null
+    procurement_category_id: string | null
+  }> {
+    const { data } = await client.get(
+      `/purchase-requisitions/${id}/triage/coding-suggestions`,
+    )
+    return data
+  },
+  async getPREmployeeFulfillment(id: string): Promise<PREmployeeFulfillment> {
+    const { data } = await client.get<PREmployeeFulfillment>(
+      `/purchase-requisitions/${id}/employee-fulfillment`,
+    )
+    return data
+  },
+  async confirmPRReceipt(
+    id: string,
+    payload: { lines?: { pr_item_id: string; qty_received: number }[]; notes?: string } = {},
+  ): Promise<PREmployeeFulfillment> {
+    const { data } = await client.post<PREmployeeFulfillment>(
+      `/purchase-requisitions/${id}/confirm-receipt`,
+      payload,
+    )
     return data
   },
   async deletePR(id: string): Promise<void> {
@@ -1607,11 +1796,12 @@ export const api = {
   async decidePR(
     id: string,
     action: 'approve' | 'reject' | 'return',
-    comment?: string
+    comment?: string,
+    returnTarget: 'requester' | 'procurement' = 'requester',
   ): Promise<PurchaseRequisition> {
     const { data } = await client.post<PurchaseRequisition>(
       `/purchase-requisitions/${id}/decide`,
-      { action, comment }
+      { action, comment, return_target: returnTarget },
     )
     return data
   },
@@ -2079,11 +2269,16 @@ export const api = {
   },
   async actOnApprovalTask(
     taskId: string,
-    payload: { action: 'approve' | 'reject' | 'return'; comment?: string | null },
+    payload: {
+      action: 'approve' | 'reject' | 'return'
+      comment?: string | null
+      return_target?: 'requester' | 'procurement'
+    },
   ): Promise<void> {
     await client.post(`/approval/tasks/${taskId}/action`, {
       action: payload.action,
       comment: payload.comment ?? null,
+      return_target: payload.return_target ?? 'requester',
     })
   },
   async previewApproval(payload: {

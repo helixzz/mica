@@ -31,7 +31,8 @@
     "invalid_scope": "权限范围无效，仅支持 read 与 write",
     "scope_escalation": "只读令牌不能创建或轮换权限更高的令牌",
     "invalid_expiry": "有效期无效，请检查是否超过允许的最大天数",
-    "too_many": "未撤销的令牌数量已达上限，请先撤销不再使用的令牌"
+    "too_many": "未撤销的令牌数量已达上限，请先撤销不再使用的令牌",
+    "requester_disabled": "普通员工默认不可创建 API 令牌"
   },
   "saml": {
     "not_enabled": "saml not enabled",
@@ -78,8 +79,23 @@
     "proxy_not_allowed": "您没有权限代他人提交采购申请",
     "requester_not_found": "指定的需求方不存在或已停用",
     "cannot_delete_active": "审批中或已转订单的采购申请不可删除",
-    "cannot_cancel_non_approved": "仅已批准且尚未生成采购订单的采购申请可作废",
-    "cannot_cancel_with_pos": "该采购申请已生成采购订单，请先在采购订单层处理后续撤销"
+    "cannot_cancel_non_approved": "当前状态不可作废该采购申请",
+    "cannot_cancel_with_pos": "该采购申请已生成采购订单，请先在采购订单层处理后续撤销",
+    "not_in_triage": "该采购申请当前不在预审/初审阶段",
+    "not_pending_it_review": "该采购申请当前不在待 IT 预审状态",
+    "not_pending_procurement_review": "该采购申请当前不在待采购初审状态",
+    "item_not_found": "未找到对应的申请明细行",
+    "missing_cost_center": "推送审批前请先补齐成本中心",
+    "missing_expense_type": "推送审批前请先补齐费用类型（CapEx/OpEx）",
+    "missing_procurement_category": "推送审批前请先补齐采购分类",
+    "no_external_items": "该申请没有需要外采的明细行",
+    "items_missing_unit_price": "推送审批前请先补齐所有外采行的参考单价",
+    "calibration_comment_required": "校准后金额较员工估算大幅上浮，请填写核价说明后再推送审批",
+    "cannot_withdraw_status": "当前状态不支持撤回至草稿",
+    "cannot_withdraw_already_acted": "审批人已处理该申请，无法撤回",
+    "return_to_procurement_not_applicable": "仅经采购受理的员工申请可定向退回采购修正",
+    "nothing_pending_receipt": "当前没有待确认收货的明细",
+    "no_receipt_lines": "请至少选择一条待收货明细"
   },
   "po": {
     "not_found": "po不存在",
@@ -131,6 +147,16 @@
       "result_rejected": "已拒绝",
       "result_returned": "已退回",
       "new_task_body": "采购申请 #{pr_number}「{title}」\n金额：{amount}\n审批阶段：{stage}\n提交人：{submitter}"
+    },
+    "triage": {
+      "pending_it_review": "待 IT 预审：{title}",
+      "pending_procurement_review": "待采购初审与核价：{title}",
+      "it_returned": "IT 预审退回补充：{title}",
+      "procurement_returned": "采购初审退回补充：{title}",
+      "fulfilled_internally": "已由 IT 内部调拨满足：{title}",
+      "price_calibrated": "采购已完成核价并推送审批：{title}",
+      "returned_to_procurement": "审批人退回采购修正：{title}",
+      "sla_overdue": "预审/初审超期提醒：{title}"
     },
     "contract": {
       "expiring": "合同即将到期: {name}"
@@ -632,7 +658,8 @@
     "not_found": "anomaly不存在"
   },
   "cost_center": {
-    "not_found": "cost_center不存在"
+    "not_found": "cost_center不存在",
+    "not_allowed": "您无权使用该成本中心"
   },
   "document": {
     "not_found": "document不存在"
@@ -649,7 +676,8 @@
     "has_pr_items": "物料已有采购申请行项，不可删除",
     "has_price_records": "物料已有价格记录，不可删除",
     "has_price_benchmarks": "物料已有价格基准，不可删除",
-    "has_price_anomalies": "物料已有价格异常记录，不可删除"
+    "has_price_anomalies": "物料已有价格异常记录，不可删除",
+    "not_in_public_catalog": "所选物料不在公开标准目录中，请改用自由文本填写需求"
   },
   "lookup_value": {
     "not_found": "lookup_value不存在"

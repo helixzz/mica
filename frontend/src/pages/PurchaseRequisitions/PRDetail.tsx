@@ -6,6 +6,7 @@ import {
   Modal,
   Popover,
   Progress,
+  Radio,
   Result,
   Select,
   Space,
@@ -26,6 +27,7 @@ import { StatusTag } from '@/components/ui/StatusTag'
 
 import {
   api,
+  type PREmployeeFulfillment,
   type PurchaseRequisition,
   type Supplier,
 } from '@/api'
@@ -33,17 +35,23 @@ import { extractError, getToken } from '@/api/client'
 import { ActivityTimeline } from '@/components/ActivityTimeline'
 import { ConvertToPOModal } from '@/components/PR/ConvertToPOModal'
 import { AddSupplementaryFromPRModal } from '@/components/PR/AddSupplementaryFromPRModal'
+import { PRJourneyBar } from '@/components/PR/PRJourneyBar'
+import { PRTriagePanel } from '@/components/PR/PRTriagePanel'
 import { fmtAmount, fmtAmountNode, fmtQty, fmtQtyNode } from '@/utils/format'
 import { MonoId, MonoNum } from '@/components/ui/Mono'
 import { useAuth } from '@/auth/useAuth'
 
 const statusStateClass: Record<string, string> = {
   draft: 'tag-state tag-state--neutral',
+  pending_it_review: 'tag-state tag-state--progress',
+  pending_procurement_review: 'tag-state tag-state--progress',
   submitted: 'tag-state tag-state--progress',
   approved: 'tag-state tag-state--success',
   rejected: 'tag-state tag-state--error',
   returned: 'tag-state tag-state--warning',
   cancelled: 'tag-state tag-state--neutral',
+  fulfilled_internally: 'tag-state tag-state--success',
+  partially_converted: 'tag-state tag-state--info',
   converted: 'tag-state tag-state--info',
 }
 
@@ -81,9 +89,16 @@ export function PRDetailPage() {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [decisionModal, setDecisionModal] = useState<'approve' | 'reject' | 'return' | null>(null)
   const [decisionComment, setDecisionComment] = useState('')
+  const [returnTarget, setReturnTarget] = useState<'requester' | 'procurement' | null>(null)
+  const [employeeFulfillment, setEmployeeFulfillment] = useState<PREmployeeFulfillment | null>(null)
+  const [confirmingReceipt, setConfirmingReceipt] = useState(false)
   const [suppliers, setSuppliers] = useState<Supplier[]>([])
   const [busy, setBusy] = useState(false)
   const [activeTab, setActiveTab] = useState('details')
+  const isRequester = user?.role === 'requester'
+  const isProcurementRole = ['admin', 'procurement_mgr', 'it_buyer', 'finance_auditor'].includes(
+    user?.role ?? '',
+  )
   const [downstream, setDownstream] = useState<{
     purchase_orders: {
       id: string
@@ -122,23 +137,36 @@ export function PRDetailPage() {
       setPr(null)
       setLoadError(extractError(e).detail || t('error.load_failed'))
     }
-    try {
-      const d = await api.getPRDownstream(id)
-      setDownstream({
-        purchase_orders: d.purchase_orders,
-        contracts: d.contracts,
-      })
-      setDownstreamLoaded(true)
-    } catch {
+    if (!isRequester) {
+      try {
+        const d = await api.getPRDownstream(id)
+        setDownstream({
+          purchase_orders: d.purchase_orders,
+          contracts: d.contracts,
+        })
+        setDownstreamLoaded(true)
+      } catch {
+        setDownstream({ purchase_orders: [], contracts: [] })
+        setDownstreamLoaded(false)
+      }
+    } else {
       setDownstream({ purchase_orders: [], contracts: [] })
-      setDownstreamLoaded(false)
+      setDownstreamLoaded(true)
+    }
+    try {
+      const f = await api.getPREmployeeFulfillment(id)
+      setEmployeeFulfillment(f)
+    } catch {
+      setEmployeeFulfillment(null)
     }
   }
 
   useEffect(() => {
     load()
-    void api.suppliers().then(setSuppliers)
-  }, [id])
+    if (isProcurementRole) {
+      void api.suppliers().then(setSuppliers).catch(() => {})
+    }
+  }, [id, isProcurementRole, isRequester])
 
   // Who may edit this PR's collaborators. Mirrors can_manage_collaborators() in
   // backend/app/services/purchase.py: when the two disagreed, a visible "add
@@ -230,42 +258,59 @@ export function PRDetailPage() {
 
   if (!pr) return <div>{t('message.loading')}</div>
 
-  const isOwnerOrElevated = user?.id === pr.requester_id || user?.role === 'admin' || user?.role === 'procurement_mgr' || user?.role === 'it_buyer'
+  const isOwner = user?.id === pr.requester_id
+  const isOwnerOrElevated = isOwner || user?.role === 'admin' || user?.role === 'procurement_mgr' || user?.role === 'it_buyer'
   const canSubmit = (pr.status === 'draft' || pr.status === 'returned') && isOwnerOrElevated
   const canEdit = (pr.status === 'draft' || pr.status === 'returned') && isOwnerOrElevated
   const canDelete =
-    ['draft', 'returned', 'rejected', 'cancelled'].includes(pr.status) && isOwnerOrElevated
+    ['draft', 'returned', 'rejected', 'cancelled'].includes(pr.status) && (isOwner || user?.role === 'admin')
+  const canWithdraw =
+    ['pending_it_review', 'pending_procurement_review', 'submitted'].includes(pr.status) &&
+    (isOwner || user?.role === 'admin')
   const canCancel =
-    pr.status === 'approved' &&
-    isOwnerOrElevated &&
-    downstreamLoaded &&
-    downstream.purchase_orders.length === 0
+    (
+      ['pending_it_review', 'pending_procurement_review', 'submitted'].includes(pr.status) ||
+      (pr.status === 'approved' && downstreamLoaded && downstream.purchase_orders.length === 0)
+    ) && isOwnerOrElevated
   const canDecide = pr.status === 'submitted' && canDecideNow
   const isBuyer = user?.role === 'it_buyer' || user?.role === 'procurement_mgr' || user?.role === 'admin'
   const canSupplementQuote = pr.status === 'approved' && isBuyer
-  const hasIncompleteItems = (pr.items || []).some((item: any) => !item.unit_price || Number(item.unit_price) === 0 || !item.supplier_id)
+  const hasIncompleteItems = (pr.items || []).some((item: any) => !item.fulfilled_internally && (!item.unit_price || Number(item.unit_price) === 0 || !item.supplier_id))
   const canConvert =
     (pr.status === 'approved' || pr.status === 'partially_converted') &&
     isBuyer &&
     !hasIncompleteItems
+  const supportsReturnToProcurement =
+    pr.intake_track === 'employee' || Boolean(pr.procurement_reviewed_at)
 
   const runDecision = (action: 'approve' | 'reject' | 'return') => {
     setDecisionComment('')
+    setReturnTarget(action === 'return' && !supportsReturnToProcurement ? 'requester' : null)
     setDecisionModal(action)
   }
 
   const submitDecision = async () => {
     if (!decisionModal) return
+    if (decisionModal === 'return' && supportsReturnToProcurement && !returnTarget) {
+      void message.warning(t('approvals.select_return_target'))
+      return
+    }
     if ((decisionModal === 'reject' || decisionModal === 'return') && !decisionComment.trim()) {
       void message.warning(t('approvals.comment_placeholder'))
       return
     }
     setBusy(true)
     try {
-      await api.decidePR(pr.id, decisionModal, decisionComment.trim() || undefined)
+      await api.decidePR(
+        pr.id,
+        decisionModal,
+        decisionComment.trim() || undefined,
+        returnTarget ?? 'requester',
+      )
       void message.success(t(`message.${decisionModal}_success` as 'message.approve_success'))
       setDecisionModal(null)
       setDecisionComment('')
+      setReturnTarget(null)
       load()
     } catch (e) {
       const err = extractError(e)
@@ -273,6 +318,49 @@ export function PRDetailPage() {
     } finally {
       setBusy(false)
     }
+  }
+
+  const runWithdraw = () => {
+    Modal.confirm({
+      title: t('pr.confirm_withdraw_title'),
+      content: t('pr.confirm_withdraw_body'),
+      okText: t('button.withdraw'),
+      cancelText: t('button.cancel'),
+      onOk: async () => {
+        setBusy(true)
+        try {
+          await api.withdrawPR(pr.id)
+          void message.success(t('pr.withdraw_success'))
+          load()
+        } catch (e) {
+          void message.error(extractError(e).detail || t('error.unexpected'))
+        } finally {
+          setBusy(false)
+        }
+      },
+    })
+  }
+
+  const runConfirmReceipt = () => {
+    Modal.confirm({
+      title: t('journey.confirm_receipt_title'),
+      content: t('journey.confirm_receipt_body'),
+      okText: t('journey.confirm_receipt_btn'),
+      cancelText: t('button.cancel'),
+      onOk: async () => {
+        setConfirmingReceipt(true)
+        try {
+          const updated = await api.confirmPRReceipt(pr.id, {})
+          setEmployeeFulfillment(updated)
+          void message.success(t('journey.receipt_confirmed_success'))
+          load()
+        } catch (e) {
+          void message.error(extractError(e).detail || t('error.unexpected'))
+        } finally {
+          setConfirmingReceipt(false)
+        }
+      },
+    })
   }
 
   const runSubmit = () => {
@@ -740,17 +828,29 @@ export function PRDetailPage() {
           gap: token.marginSM,
         }}
       >
-        <Space align="center" style={{ flexShrink: 0 }}>
-          <Typography.Title level={3} style={{ margin: 0, whiteSpace: 'nowrap' }}>
-            <MonoId>{pr.pr_number}</MonoId>
-          </Typography.Title>
-          <span className={statusStateClass[pr.status] ?? 'tag-state tag-state--neutral'}>{t(`status.${pr.status}` as 'status.draft')}</span>
+        <Space align="center" wrap style={{ flexShrink: 0 }}>
+          <div>
+            <Typography.Title level={3} style={{ margin: 0 }}>
+              {pr.title}
+            </Typography.Title>
+            <Space size={8} style={{ marginTop: 2 }}>
+              <MonoId>{pr.pr_number}</MonoId>
+              <span className={statusStateClass[pr.status] ?? 'tag-state tag-state--neutral'}>
+                {t(`status.${pr.status}` as 'status.draft')}
+              </span>
+            </Space>
+          </div>
         </Space>
         <Space wrap className="page-header-actions" style={{ justifyContent: 'flex-end' }}>
           <Button onClick={() => navigate('/purchase-requisitions')}>{t('button.back')}</Button>
           <Button icon={<CopyOutlined />} onClick={() => navigate(`/purchase-requisitions/new/${pr.id}`)}>
             {t('pr.copy_button')}
           </Button>
+          {canWithdraw && (
+            <Button onClick={runWithdraw} loading={busy}>
+              {t('button.withdraw')}
+            </Button>
+          )}
           {canEdit && (
             <Button onClick={() => navigate(`/purchase-requisitions/${pr.id}/edit`)}>
               {t('button.edit') || '编辑'}
@@ -784,7 +884,7 @@ export function PRDetailPage() {
               {t('button.convert_to_po')}
             </Button>
           )}
-          {pr.items && pr.items.length > 0 && (
+          {isBuyer && pr.items && pr.items.length > 0 && (
             <Button
               icon={<DownloadOutlined />}
               onClick={async () => {
@@ -832,6 +932,19 @@ export function PRDetailPage() {
         </Space>
       </div>
 
+      <PRJourneyBar
+        pr={pr}
+        fulfillment={employeeFulfillment}
+        isRequester={isRequester}
+        onConfirmReceipt={runConfirmReceipt}
+        confirmingReceipt={confirmingReceipt}
+        onEditReturned={
+          canEdit ? () => navigate(`/purchase-requisitions/${pr.id}/edit`) : undefined
+        }
+      />
+
+      <PRTriagePanel pr={pr} onUpdated={(updated) => setPr(updated)} />
+
       <Tabs items={tabItems} activeKey={activeTab} onChange={setActiveTab} />
 
       {(canDecide || canSubmit || canSupplementQuote) && (
@@ -846,6 +959,7 @@ export function PRDetailPage() {
             {canDecide && (
               <>
                 <Button danger onClick={() => runDecision('reject')} loading={busy}>{t('button.reject')}</Button>
+                <Button onClick={() => runDecision('return')} loading={busy}>{t('button.return')}</Button>
                 <Button type="primary" onClick={() => runDecision('approve')} loading={busy}>{t('button.approve')}</Button>
               </>
             )}
@@ -896,18 +1010,36 @@ export function PRDetailPage() {
         onCancel={() => {
           setDecisionModal(null)
           setDecisionComment('')
+          setReturnTarget(null)
         }}
         onOk={submitDecision}
         confirmLoading={busy}
         okButtonProps={{ danger: decisionModal === 'reject' }}
         destroyOnHidden
       >
-        <Input.TextArea
-          rows={3}
-          value={decisionComment}
-          onChange={(e) => setDecisionComment(e.target.value)}
-          placeholder={t('approvals.comment_placeholder')}
-        />
+        <Space direction="vertical" size={12} style={{ width: '100%' }}>
+          {decisionModal === 'return' && supportsReturnToProcurement && (
+            <div>
+              <Typography.Text strong style={{ display: 'block', marginBottom: 6, fontSize: 13 }}>
+                {t('approvals.return_target_label')}
+              </Typography.Text>
+              <Radio.Group
+                value={returnTarget}
+                onChange={(e) => setReturnTarget(e.target.value)}
+                style={{ display: 'flex', flexDirection: 'column', gap: 6 }}
+              >
+                <Radio value="requester">{t('approvals.return_to_requester')}</Radio>
+                <Radio value="procurement">{t('approvals.return_to_procurement')}</Radio>
+              </Radio.Group>
+            </div>
+          )}
+          <Input.TextArea
+            rows={3}
+            value={decisionComment}
+            onChange={(e) => setDecisionComment(e.target.value)}
+            placeholder={t('approvals.comment_placeholder')}
+          />
+        </Space>
       </Modal>
     </Space>
   )

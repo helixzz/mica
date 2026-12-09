@@ -11,7 +11,8 @@ from sqlalchemy import Date, Integer, Numeric, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from app.core.security import CurrentUser
+from app.core.roles import ANALYTICS_VIEW_ROLES
+from app.core.security import CurrentUser, require_roles
 from app.db import get_db
 from app.models import (
     ApprovalTask,
@@ -34,7 +35,10 @@ from app.models import (
 )
 from app.services.system_params import system_params
 
-router = APIRouter(tags=["dashboard"])
+router = APIRouter(
+    tags=["dashboard"],
+    dependencies=[Depends(require_roles(*ANALYTICS_VIEW_ROLES))],
+)
 
 TrendDirection = Literal["up", "down", "flat"]
 

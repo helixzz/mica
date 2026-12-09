@@ -9,7 +9,6 @@ from sqlalchemy import Text, desc, func, literal_column, or_, select
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.authz import check_permission
 from app.core.cerbos_client import filter_dict_via_cerbos
 from app.models import (
     Contract,
@@ -112,23 +111,24 @@ async def _filter_meta(actor: User, resource: str, meta: SearchMeta) -> SearchMe
 
 
 async def _search_prs(db: AsyncSession, actor: User, query: str, limit: int) -> list[SearchHit]:
-    if not check_permission(actor, "purchase_requisition", "list"):
-        return []
+    from app.core.scoping import visible_pr_filter
+
     score, snippet, condition = _search_terms("purchase_requisitions", query)
+    stmt = select(PurchaseRequisition, score.label("score"), snippet.label("snippet")).where(
+        condition
+    )
+    scope_flt = await visible_pr_filter(db, actor)
+    if scope_flt is not None:
+        stmt = stmt.where(scope_flt)
     rows = (
         await db.execute(
-            select(PurchaseRequisition, score.label("score"), snippet.label("snippet"))
-            .where(condition)
-            .order_by(desc("score"), PurchaseRequisition.created_at.desc())
-            .limit(max(limit * 4, 20))
+            stmt.order_by(desc("score"), PurchaseRequisition.created_at.desc()).limit(limit)
         )
     ).all()
 
     typed_rows = cast(list[tuple[PurchaseRequisition, float | None, str | None]], rows)
     hits: list[SearchHit] = []
     for pr, rank_score, headline in typed_rows:
-        if not _can_view_pr(actor, pr):
-            continue
         hits.append(
             {
                 "entity_type": "pr",
@@ -149,22 +149,21 @@ async def _search_prs(db: AsyncSession, actor: User, query: str, limit: int) -> 
                 ),
             }
         )
-        if len(hits) >= limit:
-            break
     return hits
 
 
 async def _search_pos(db: AsyncSession, actor: User, query: str, limit: int) -> list[SearchHit]:
-    if not check_permission(actor, "purchase_order", "list"):
+    from app.core.scoping import visible_po_id_subquery
+
+    if actor.role == UserRole.REQUESTER.value:
         return []
     score, snippet, condition = _search_terms("purchase_orders", query)
+    stmt = select(PurchaseOrder, score.label("score"), snippet.label("snippet")).where(condition)
+    po_sub = await visible_po_id_subquery(db, actor)
+    if po_sub is not None:
+        stmt = stmt.where(PurchaseOrder.id.in_(po_sub))
     rows = (
-        await db.execute(
-            select(PurchaseOrder, score.label("score"), snippet.label("snippet"))
-            .where(condition)
-            .order_by(desc("score"), PurchaseOrder.created_at.desc())
-            .limit(limit)
-        )
+        await db.execute(stmt.order_by(desc("score"), PurchaseOrder.created_at.desc()).limit(limit))
     ).all()
     typed_rows = cast(list[tuple[PurchaseOrder, float | None, str | None]], rows)
     return [
@@ -190,15 +189,20 @@ async def _search_pos(db: AsyncSession, actor: User, query: str, limit: int) -> 
     ]
 
 
-async def _search_contracts(db: AsyncSession, query: str, limit: int) -> list[SearchHit]:
+async def _search_contracts(
+    db: AsyncSession, actor: User, query: str, limit: int
+) -> list[SearchHit]:
+    from app.core.scoping import visible_contract_id_subquery
+
+    if actor.role == UserRole.REQUESTER.value:
+        return []
     score, snippet, condition = _search_terms("contracts", query)
+    stmt = select(Contract, score.label("score"), snippet.label("snippet")).where(condition)
+    contract_sub = await visible_contract_id_subquery(db, actor)
+    if contract_sub is not None:
+        stmt = stmt.where(Contract.id.in_(contract_sub))
     rows = (
-        await db.execute(
-            select(Contract, score.label("score"), snippet.label("snippet"))
-            .where(condition)
-            .order_by(desc("score"), Contract.created_at.desc())
-            .limit(limit)
-        )
+        await db.execute(stmt.order_by(desc("score"), Contract.created_at.desc()).limit(limit))
     ).all()
     typed_rows = cast(list[tuple[Contract, float | None, str | None]], rows)
     return [
@@ -220,22 +224,32 @@ async def _search_contracts(db: AsyncSession, query: str, limit: int) -> list[Se
     ]
 
 
-async def _search_contract_documents(db: AsyncSession, query: str, limit: int) -> list[SearchHit]:
+async def _search_contract_documents(
+    db: AsyncSession, actor: User, query: str, limit: int
+) -> list[SearchHit]:
+    from app.core.scoping import visible_contract_id_subquery
+
+    if actor.role == UserRole.REQUESTER.value:
+        return []
     score, snippet, condition = _search_terms("contract_documents", query)
+    stmt = (
+        select(
+            ContractDocument,
+            Contract,
+            Document,
+            score.label("score"),
+            snippet.label("snippet"),
+        )
+        .join(Contract, Contract.id == ContractDocument.contract_id)
+        .join(Document, Document.id == ContractDocument.document_id)
+        .where(condition)
+    )
+    contract_sub = await visible_contract_id_subquery(db, actor)
+    if contract_sub is not None:
+        stmt = stmt.where(Contract.id.in_(contract_sub))
     rows = (
         await db.execute(
-            select(
-                ContractDocument,
-                Contract,
-                Document,
-                score.label("score"),
-                snippet.label("snippet"),
-            )
-            .join(Contract, Contract.id == ContractDocument.contract_id)
-            .join(Document, Document.id == ContractDocument.document_id)
-            .where(condition)
-            .order_by(desc("score"), ContractDocument.created_at.desc())
-            .limit(limit)
+            stmt.order_by(desc("score"), ContractDocument.created_at.desc()).limit(limit)
         )
     ).all()
     typed_rows = cast(
@@ -263,7 +277,9 @@ async def _search_contract_documents(db: AsyncSession, query: str, limit: int) -
 async def _search_invoices(
     db: AsyncSession, actor: User, query: str, limit: int
 ) -> list[SearchHit]:
-    if not check_permission(actor, "invoice", "list"):
+    from app.core.roles import FULL_ACCESS_ROLES
+
+    if actor.role not in FULL_ACCESS_ROLES:
         return []
     score, snippet, condition = _search_terms("invoices", query)
     rows = (
@@ -304,7 +320,13 @@ async def _search_invoices(
     return hits
 
 
-async def _search_suppliers(db: AsyncSession, query: str, limit: int) -> list[SearchHit]:
+async def _search_suppliers(
+    db: AsyncSession, actor: User, query: str, limit: int
+) -> list[SearchHit]:
+    from app.core.roles import SUPPLIER_VIEW_ROLES
+
+    if actor.role not in SUPPLIER_VIEW_ROLES:
+        return []
     score, snippet, condition = _search_terms("suppliers", query)
     rows = (
         await db.execute(
@@ -334,17 +356,18 @@ async def _search_suppliers(db: AsyncSession, query: str, limit: int) -> list[Se
     ]
 
 
-async def _search_items(db: AsyncSession, query: str, limit: int) -> list[SearchHit]:
+async def _search_items(db: AsyncSession, actor: User, query: str, limit: int) -> list[SearchHit]:
+    from app.models import CatalogVisibility
+
     score, snippet, condition = _search_terms("items", query)
-    rows = (
-        await db.execute(
-            select(Item, score.label("score"), snippet.label("snippet"))
-            .where(Item.is_deleted.is_(False), Item.is_enabled.is_(True))
-            .where(condition)
-            .order_by(desc("score"), Item.name)
-            .limit(limit)
-        )
-    ).all()
+    stmt = (
+        select(Item, score.label("score"), snippet.label("snippet"))
+        .where(Item.is_deleted.is_(False), Item.is_enabled.is_(True))
+        .where(condition)
+    )
+    if actor.role == UserRole.REQUESTER.value:
+        stmt = stmt.where(Item.catalog_visibility == CatalogVisibility.PUBLIC.value)
+    rows = (await db.execute(stmt.order_by(desc("score"), Item.name).limit(limit))).all()
     typed_rows = cast(list[tuple[Item, float | None, str | None]], rows)
     return [
         {
@@ -392,15 +415,17 @@ async def unified_search(
         elif entity_type == "po":
             hits = await _search_pos(session, actor, normalized_query, limit_per_type)
         elif entity_type == "contract":
-            hits = await _search_contracts(session, normalized_query, limit_per_type)
+            hits = await _search_contracts(session, actor, normalized_query, limit_per_type)
         elif entity_type == "contract_doc":
-            hits = await _search_contract_documents(session, normalized_query, limit_per_type)
+            hits = await _search_contract_documents(
+                session, actor, normalized_query, limit_per_type
+            )
         elif entity_type == "invoice":
             hits = await _search_invoices(session, actor, normalized_query, limit_per_type)
         elif entity_type == "supplier":
-            hits = await _search_suppliers(session, normalized_query, limit_per_type)
+            hits = await _search_suppliers(session, actor, normalized_query, limit_per_type)
         else:
-            hits = await _search_items(session, normalized_query, limit_per_type)
+            hits = await _search_items(session, actor, normalized_query, limit_per_type)
         by_type[entity_type] = hits
 
     unsorted_hits: list[SearchHit] = [hit for hits in by_type.values() for hit in hits]

@@ -4,9 +4,10 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.roles import APPROVER_ROLES, FULL_ACCESS_ROLES
 from app.core.security import CurrentUser, require_roles
 from app.db import get_db
-from app.models import ApprovalTask
+from app.models import ApprovalBizType, ApprovalTask, UserRole, user_cost_centers
 from app.schemas import (
     ApprovalInstanceOut,
     ApprovalPreviewIn,
@@ -15,6 +16,7 @@ from app.schemas import (
     PRDecisionIn,
 )
 from app.services import approval as svc
+from app.services import purchase as purchase_svc
 
 router = APIRouter()
 
@@ -29,7 +31,9 @@ async def my_pending(user: CurrentUser, db: Annotated[AsyncSession, Depends(get_
     pr_ids = {
         t.instance.biz_id
         for t in tasks
-        if t.instance and t.instance.biz_type == "PR" and t.instance.biz_id is not None
+        if t.instance
+        and t.instance.biz_type in ("PR", ApprovalBizType.PURCHASE_REQUISITION.value)
+        and t.instance.biz_id is not None
     }
     pr_currency_map: dict[UUID, str] = {}
     if pr_ids:
@@ -82,7 +86,9 @@ async def my_approval_history(
     pr_ids = {
         t.instance.biz_id
         for t in tasks
-        if t.instance and t.instance.biz_type == "PR" and t.instance.biz_id is not None
+        if t.instance
+        and t.instance.biz_type in ("PR", ApprovalBizType.PURCHASE_REQUISITION.value)
+        and t.instance.biz_id is not None
     }
     pr_currency_map: dict[UUID, str] = {}
     if pr_ids:
@@ -119,7 +125,12 @@ async def get_by_biz(
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
-    inst = await svc.get_instance_for_biz(db, biz_type, UUID(biz_id))
+    target_uuid = UUID(biz_id)
+    if biz_type in ("PR", ApprovalBizType.PURCHASE_REQUISITION.value):
+        await purchase_svc.get_pr(db, user, target_uuid)
+    elif user.role not in FULL_ACCESS_ROLES:
+        raise HTTPException(403, "insufficient_role")
+    inst = await svc.get_instance_for_biz(db, biz_type, target_uuid)
     if inst is None:
         return None
     return ApprovalInstanceOut.model_validate(inst)
@@ -135,13 +146,20 @@ async def act_on_task(
     db: Annotated[AsyncSession, Depends(get_db)],
     _role: Annotated[
         None,
-        Depends(require_roles("admin", "dept_manager", "procurement_mgr", "finance_auditor")),
+        Depends(require_roles(*APPROVER_ROLES)),
     ],
 ):
     task = await db.get(ApprovalTask, task_id)
     if task is None:
         raise HTTPException(404, "approval.task_not_found")
-    instance = await svc.act_on_task(db, user, task.instance_id, payload.action, payload.comment)
+    instance = await svc.act_on_task(
+        db,
+        user,
+        task.instance_id,
+        payload.action,
+        payload.comment,
+        return_target=payload.return_target,
+    )
     await db.commit()
     await db.refresh(instance)
     return ApprovalInstanceOut.model_validate(instance)
@@ -153,13 +171,37 @@ async def preview_approval(
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> ApprovalPreviewOut:
+    from sqlalchemy import select
+
+    requester_id = payload.requester_id
+    department_id = payload.department_id
+    cost_center_id = payload.cost_center_id
+
+    if user.role == UserRole.REQUESTER.value:
+        requester_id = user.id
+        department_id = user.department_id
+        if cost_center_id is not None:
+            allowed_cc = set(
+                (
+                    await db.execute(
+                        select(user_cost_centers.c.cost_center_id).where(
+                            user_cost_centers.c.user_id == user.id
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            if cost_center_id not in allowed_cc:
+                raise HTTPException(403, "cost_center.not_allowed")
+
     preview = await svc.preview_for_pr(
         db,
         submitter=user,
         biz_type=payload.biz_type,
         amount=payload.amount,
-        requester_id=payload.requester_id,
-        department_id=payload.department_id,
-        cost_center_id=payload.cost_center_id,
+        requester_id=requester_id,
+        department_id=department_id,
+        cost_center_id=cost_center_id,
     )
     return ApprovalPreviewOut.model_validate(preview)
