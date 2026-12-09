@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.86.0] — 2026-12-10
+
+### 安全与权限加固（周期服务最小权限 + 职责分离 SoD · 迁移 `0074`）
+
+- **合同备份确认人 / 协作者（`0074_recurring_collaborators_rbac`）**：`contracts` 表新增 `collaborator_ids`（JSONB + GIN 索引），支持在建档或编辑周期服务合同时显式指定同组备份确认人。
+- **最小权限严格收口**：
+  - `it_specialist` 的周期合同可见与确认范围从「同部门全量」收紧为 **严格仅限 `owner_id == 本人` 或 `collaborator_ids` 包含本人**，防止同部门无关成员查看高密级机房/云合同单价与原件；
+  - 确认权与角色解耦：被显式指定为周期合同 `owner_id` 或协作者的 `dept_manager` 与业务线 `requester` 均可查看并确认**仅限本人名下**的周期合同与月度账单（前端顶部自动按需呈现「周期账单」入口），未挂合同的普通员工保持 100% fail-closed 403；
+  - `dept_manager` 对非本人负责的本部门周期合同保持只读与例外审批，不可越权替责任人点服务确认；采购代确认在账单状态中明确标注「由 XXX 代确认」。
+- **职责分离（SoD）防自审与飞书付款行级隔离**：
+  - `recurring_bill` 异常审批强制以实际确认人为 `submitter`，路由与审批执行双层禁止确认人自审并支持自动升级；
+  - 飞书付款审批列表与详情端点对非全量角色按可见合同/PO 行级过滤，`POST /{id}/sync` 收回采购写角色。
+
 ## [v1.85.2] — 2026-12-09
 
 ### 体验优化

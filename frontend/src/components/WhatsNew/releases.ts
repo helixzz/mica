@@ -24,6 +24,22 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.86.0',
+    date: '2026-12-10',
+    items: [
+      {
+        kind: 'new',
+        zh: '周期服务合同权限全面收紧并新增「备份确认人 / 协作者」：IT 专员及业务线责任人仅能查看和确认本人负责或受邀协作的周期合同与账单（不再按部门全量放开），普通未挂合同员工保持默认不可见。',
+        en: 'Hardened recurring contract permissions with backup collaborators: IT specialists and designated business owners see and confirm only contracts they own or collaborate on, while unassigned employees remain strictly denied.',
+      },
+      {
+        kind: 'improvement',
+        zh: '强化周期账单异常审批职责分离（SoD）：禁止账单确认人自审本人提交的超预算/环比异常申请（冲突时自动升级至其他审批人），并同步收紧飞书付款审批记录的跨部门读取与同步权限。',
+        en: 'Enforced separation of duties on recurring bill exception approvals (preventing self-approval with automatic escalation) and added row-level scoping to Feishu payment approval reads.',
+      },
+    ],
+  },
+  {
     version: '1.85.2',
     date: '2026-12-09',
     items: [
