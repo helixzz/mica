@@ -2232,6 +2232,7 @@
     "auto_confirm_modal_p2": "请确认财务与业务团队认可该合同按约定金额直入待付池（后续仍需走发票与飞书财务审批，若某月有扣款或电费偏差可在付款前随时撤销或调整）。",
     "auto_confirm_modal_ok": "理解机制并开启",
     "col_service": "服务与供应商",
+    "col_period_amount": "单期金额",
     "col_period": "账期 / 到期日",
     "col_amount": "金额",
     "col_docs": "单据",
