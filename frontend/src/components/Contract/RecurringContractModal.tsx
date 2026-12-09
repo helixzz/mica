@@ -306,6 +306,7 @@ export function RecurringContractModal({
                 <Select
                   options={[
                     { value: 'monthly', label: t('recurring.cycle_monthly') },
+                    { value: 'bimonthly', label: t('recurring.cycle_bimonthly') },
                     { value: 'quarterly', label: t('recurring.cycle_quarterly') },
                     { value: 'annual', label: t('recurring.cycle_annual') },
                   ]}

@@ -107,6 +107,7 @@ class BillingMode(StrEnum):
 
 class BillingCycle(StrEnum):
     MONTHLY = "monthly"
+    BIMONTHLY = "bimonthly"
     QUARTERLY = "quarterly"
     ANNUAL = "annual"
 

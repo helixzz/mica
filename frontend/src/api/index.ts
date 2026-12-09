@@ -415,7 +415,7 @@ export interface Contract {
   contract_type?: 'po_linked' | 'recurring_service'
   service_category?: 'idc' | 'network' | 'cloud' | 'saas' | 'other_service' | null
   billing_mode?: 'fixed' | 'usage_based' | null
-  billing_cycle?: 'monthly' | 'quarterly' | 'annual' | null
+  billing_cycle?: 'monthly' | 'bimonthly' | 'quarterly' | 'annual' | null
   billing_day?: number | null
   estimated_period_amount?: string | null
   monthly_budget_cap?: string | null
@@ -2075,7 +2075,7 @@ export const api = {
     company_id?: string | null
     service_category?: 'idc' | 'network' | 'cloud' | 'saas' | 'other_service' | null
     billing_mode?: 'fixed' | 'usage_based' | null
-    billing_cycle?: 'monthly' | 'quarterly' | 'annual' | null
+    billing_cycle?: 'monthly' | 'bimonthly' | 'quarterly' | 'annual' | null
     billing_day?: number | null
     estimated_period_amount?: number | string | null
     monthly_budget_cap?: number | string | null

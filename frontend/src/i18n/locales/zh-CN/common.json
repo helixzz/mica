@@ -2206,6 +2206,7 @@
     "mode_usage": "按量浮动",
     "billing_cycle": "结算周期",
     "cycle_monthly": "按月",
+    "cycle_bimonthly": "按双月",
     "cycle_quarterly": "按季",
     "cycle_annual": "按年",
     "billing_day": "结算日",

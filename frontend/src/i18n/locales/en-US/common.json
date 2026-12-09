@@ -2206,6 +2206,7 @@
     "mode_usage": "Usage-Based",
     "billing_cycle": "Billing Cycle",
     "cycle_monthly": "Monthly",
+    "cycle_bimonthly": "Bi-monthly",
     "cycle_quarterly": "Quarterly",
     "cycle_annual": "Annual",
     "billing_day": "Billing Day",

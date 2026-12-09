@@ -438,3 +438,36 @@ async def test_dashboard_budget_summary_no_longer_double_counts_and_includes_rec
     # Must equal exactly 10000.0 (not 0 and not 20000!)
     assert row.actual_spend == 10000.0
     assert row.utilization_pct == 10.0
+
+
+async def test_bimonthly_billing_cycle_generates_two_month_intervals(seeded_db_session):
+    db = seeded_db_session
+    alice = await _user(db, "alice")
+    bob = await _user(db, "bob")
+    supplier = (await db.execute(select(Supplier).limit(1))).scalar_one()
+    cc = (await db.execute(select(CostCenter).limit(1))).scalar_one()
+
+    contract = await rec_svc.create_recurring_contract(
+        db,
+        alice,
+        ContractCreateIn(
+            contract_type="recurring_service",
+            title="双月线路专线服务",
+            supplier_id=supplier.id,
+            company_id=bob.company_id,
+            department_id=bob.department_id,
+            cost_center_id=cc.id,
+            owner_id=bob.id,
+            service_category=ServiceCategory.NETWORK.value,
+            billing_mode=BillingMode.FIXED.value,
+            billing_cycle=BillingCycle.BIMONTHLY.value,
+            billing_day=15,
+            currency="CNY",
+            estimated_period_amount=Decimal("3200"),
+            total_amount=Decimal("9600"),
+            effective_date=date(2026, 7, 1),
+            expiry_date=date(2026, 12, 31),
+            auto_generate_schedules=True,
+        ),
+    )
+    assert [s.billing_period for s in contract.schedules] == ["2026-07", "2026-09", "2026-11"]
