@@ -16,3 +16,32 @@ resourcePolicy:
                 "read:created_at", "read:updated_at", "read:items"]
       effect: EFFECT_ALLOW
       roles: ["finance_auditor"]
+
+    - actions: ["read:id", "read:pr_number", "read:title", "read:business_reason",
+                "read:status", "read:requester_id", "read:company_id",
+                "read:department_id", "read:cost_center_id", "read:expense_type_id",
+                "read:procurement_category_id", "read:request_category",
+                "read:intake_track", "read:currency", "read:total_amount",
+                "read:required_date", "read:expected_delivery_date",
+                "read:delivery_address", "read:delivery_contact_name",
+                "read:delivery_contact_phone", "read:submitted_at",
+                "read:decided_at", "read:decided_by_id", "read:decision_comment",
+                "read:it_reviewed_by_id", "read:it_reviewed_at",
+                "read:it_review_comment", "read:internal_fulfillment_note",
+                "read:created_at", "read:updated_at", "read:items"]
+      effect: EFFECT_ALLOW
+      roles: ["it_specialist"]
+
+    - actions: ["read:id", "read:pr_number", "read:title", "read:business_reason",
+                "read:status", "read:requester_id", "read:company_id",
+                "read:department_id", "read:cost_center_id", "read:request_category",
+                "read:intake_track", "read:currency", "read:total_amount",
+                "read:requester_estimated_total", "read:required_date",
+                "read:expected_delivery_date", "read:delivery_address",
+                "read:delivery_contact_name", "read:delivery_contact_phone",
+                "read:submitted_at", "read:decided_at", "read:decision_comment",
+                "read:it_review_comment", "read:procurement_review_comment",
+                "read:internal_fulfillment_note", "read:created_at",
+                "read:updated_at", "read:items"]
+      effect: EFFECT_ALLOW
+      roles: ["requester"]

@@ -44,7 +44,8 @@ def check_permission(user: User, resource: str, action: str, attrs: dict | None 
         return True
     policy = _policies().get(resource)
     if not policy:
-        return True
+        # Fail-closed when no policy file exists for this resource (ADR 0006)
+        return False
     attrs = attrs or {}
     for rule in policy.get("rules", []):
         actions = rule.get("actions", [])

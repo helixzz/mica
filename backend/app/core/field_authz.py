@@ -14,6 +14,69 @@ FIELD_PERMISSIONS: dict[str, dict[str, set[str]]] = {
         "it_buyer": {"*"},
         "dept_manager": {"*"},
         "procurement_mgr": {"*"},
+        "it_specialist": {
+            "id",
+            "pr_number",
+            "title",
+            "business_reason",
+            "status",
+            "requester_id",
+            "company_id",
+            "department_id",
+            "cost_center_id",
+            "expense_type_id",
+            "procurement_category_id",
+            "request_category",
+            "intake_track",
+            "currency",
+            "total_amount",
+            "required_date",
+            "expected_delivery_date",
+            "delivery_address",
+            "delivery_contact_name",
+            "delivery_contact_phone",
+            "submitted_at",
+            "decided_at",
+            "decided_by_id",
+            "decision_comment",
+            "it_reviewed_by_id",
+            "it_reviewed_at",
+            "it_review_comment",
+            "internal_fulfillment_note",
+            "created_at",
+            "updated_at",
+            "items",
+        },
+        "requester": {
+            "id",
+            "pr_number",
+            "title",
+            "business_reason",
+            "status",
+            "requester_id",
+            "company_id",
+            "department_id",
+            "cost_center_id",
+            "request_category",
+            "intake_track",
+            "currency",
+            "total_amount",
+            "requester_estimated_total",
+            "required_date",
+            "expected_delivery_date",
+            "delivery_address",
+            "delivery_contact_name",
+            "delivery_contact_phone",
+            "submitted_at",
+            "decided_at",
+            "decision_comment",
+            "it_review_comment",
+            "procurement_review_comment",
+            "internal_fulfillment_note",
+            "created_at",
+            "updated_at",
+            "items",
+        },
         "finance_auditor": {
             "id",
             "pr_number",
@@ -60,6 +123,19 @@ FIELD_PERMISSIONS: dict[str, dict[str, set[str]]] = {
             "po_number",
             "pr_id",
             "supplier_id",
+            "company_id",
+            "status",
+            "currency",
+            "total_amount",
+            "qty_received",
+            "created_at",
+            "updated_at",
+            "items",
+        },
+        "it_specialist": {
+            "id",
+            "po_number",
+            "pr_id",
             "company_id",
             "status",
             "currency",
@@ -335,8 +411,15 @@ FIELD_PERMISSIONS: dict[str, dict[str, set[str]]] = {
 
 
 def filter_dict_by_role(data: dict, resource: str, role: str) -> dict:
-    perms = FIELD_PERMISSIONS.get(resource, {}).get(role)
-    if perms is None or "*" in perms:
+    if role == "admin":
+        return data
+    resource_map = FIELD_PERMISSIONS.get(resource)
+    if resource_map is None:
+        return {}
+    perms = resource_map.get(role)
+    if perms is None:
+        return {}
+    if "*" in perms:
         return data
     return {k: v for k, v in data.items() if k in perms}
 
@@ -354,8 +437,12 @@ class FieldManifest(BaseModel):
 
 
 def build_field_manifest(resource: str, role: str, all_fields: list[str]) -> FieldManifest:
-    perms = FIELD_PERMISSIONS.get(resource, {}).get(role, set())
-    if "*" in perms or not perms:
+    if role == "admin":
+        return FieldManifest(resource=resource, role=role, fields=dict.fromkeys(all_fields, True))
+    perms = FIELD_PERMISSIONS.get(resource, {}).get(role)
+    if perms is None:
+        vis = dict.fromkeys(all_fields, False)
+    elif "*" in perms:
         vis = dict.fromkeys(all_fields, True)
     else:
         vis = {f: (f in perms) for f in all_fields}

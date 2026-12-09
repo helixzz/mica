@@ -5,10 +5,13 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, ConfigDict
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.roles import BUDGET_VIEW_ROLES
 from app.core.security import CurrentUser, require_roles
 from app.db import get_db
+from app.models import UserRole, user_cost_centers
 from app.services import classification as svc
 
 router = APIRouter()
@@ -87,14 +90,39 @@ class LookupValueIn(BaseModel):
 
 @router.get("/cost-centers", response_model=list[CostCenterOut], tags=["classification"])
 async def list_cost_centers(
-    _user: CurrentUser,
+    user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
     enabled_only: bool = True,
     include_deleted: bool = False,
 ):
-    return await svc.list_cost_centers(
+    rows = await svc.list_cost_centers(
         db, enabled_only=enabled_only, include_deleted=include_deleted
     )
+    if user.role == UserRole.REQUESTER.value:
+        allowed_ids = set(
+            (
+                await db.execute(
+                    select(user_cost_centers.c.cost_center_id).where(
+                        user_cost_centers.c.user_id == user.id
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        rows = [cc for cc in rows if cc.id in allowed_ids]
+
+    can_see_budget = user.role in BUDGET_VIEW_ROLES
+    out: list[CostCenterOut] = []
+    for cc in rows:
+        item = CostCenterOut.model_validate(cc)
+        if not can_see_budget:
+            item.budget_amount = None
+            item.annual_budget = None
+            item.budget_start_date = None
+            item.budget_end_date = None
+        out.append(item)
+    return out
 
 
 @router.post(

@@ -66,9 +66,15 @@ async def _check_resource_access(
     except (ValueError, TypeError) as exc:
         raise HTTPException(404, "activity.resource_not_found") from exc
 
+    from app.core.scoping import has_full_access, is_rfq_hidden
+    from app.models import UserRole
+
     if resource_type == "purchase_requisition":
         await purchase_svc.get_pr(db, user, resource_uuid)
         return
+
+    if user.role == UserRole.REQUESTER.value:
+        raise HTTPException(403, "activity.access_denied")
 
     if resource_type == "purchase_order":
         await purchase_svc.get_po(db, resource_uuid, actor=user)
@@ -89,9 +95,13 @@ async def _check_resource_access(
             raise HTTPException(404, "activity.resource_not_found")
         if contract.po_id:
             await purchase_svc.get_po(db, contract.po_id, actor=user)
+        elif not has_full_access(user):
+            raise HTTPException(403, "activity.access_denied")
         return
 
     if resource_type == "rfq":
+        if is_rfq_hidden(user):
+            raise HTTPException(403, "activity.access_denied")
         rfq = await db.get(RFQ, resource_uuid)
         if rfq is None:
             raise HTTPException(404, "activity.resource_not_found")
@@ -124,6 +134,8 @@ async def _check_resource_access(
         ).scalar_one_or_none()
         if line_po_ids is not None:
             await purchase_svc.get_po(db, line_po_ids, actor=user)
+        elif not has_full_access(user):
+            raise HTTPException(403, "activity.access_denied")
         return
 
     if resource_type == "payment_record":
@@ -134,6 +146,8 @@ async def _check_resource_access(
             raise HTTPException(404, "activity.resource_not_found")
         if p.po_id:
             await purchase_svc.get_po(db, p.po_id, actor=user)
+        elif not has_full_access(user):
+            raise HTTPException(403, "activity.access_denied")
         return
 
     if resource_type == "pr_fulfillment_link":
@@ -178,10 +192,27 @@ async def list_resource_activity_logs(
     )
     rows = (await db.execute(stmt)).scalars().all()
 
+    from app.models import UserRole
+
+    requester_hidden_events = {
+        "sku.supplier_quotes_recorded_from_pr",
+        "pr.supplier_quotes_saved",
+        "pr.converted_to_po",
+        "pr.po_linked",
+    }
     out: list[ActivityLogOut] = []
     for row in rows:
         if any(row.event_type.startswith(p) for p in _BLOCKED_EVENT_PREFIXES):
             continue
+        if user.role == UserRole.REQUESTER.value and row.event_type in requester_hidden_events:
+            continue
+        meta = row.metadata_json
+        if user.role == UserRole.REQUESTER.value and isinstance(meta, dict):
+            meta = {
+                k: v
+                for k, v in meta.items()
+                if k not in ("supplier_id", "supplier_name", "po_id", "po_number", "quotes")
+            }
         out.append(
             ActivityLogOut(
                 id=row.id,
@@ -191,7 +222,7 @@ async def list_resource_activity_logs(
                 resource_type=row.resource_type,
                 resource_id=row.resource_id,
                 comment=row.comment,
-                metadata=row.metadata_json,
+                metadata=meta,
             )
         )
     return out

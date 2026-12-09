@@ -39,6 +39,8 @@ JSONValue = Any
 class UserRole(StrEnum):
     ADMIN = "admin"
     REQUESTER = "requester"
+    IT_SPECIALIST = "it_specialist"
+    # DB enum value retained for backwards compatibility (ADR 0006); UI renders as Buyer / 采购专员.
     IT_BUYER = "it_buyer"
     DEPT_MANAGER = "dept_manager"
     FINANCE_AUDITOR = "finance_auditor"
@@ -47,13 +49,41 @@ class UserRole(StrEnum):
 
 class PRStatus(StrEnum):
     DRAFT = "draft"
+    PENDING_IT_REVIEW = "pending_it_review"
+    PENDING_PROCUREMENT_REVIEW = "pending_procurement_review"
     SUBMITTED = "submitted"
     APPROVED = "approved"
     REJECTED = "rejected"
     RETURNED = "returned"
     CANCELLED = "cancelled"
+    FULFILLED_INTERNALLY = "fulfilled_internally"
     PARTIALLY_CONVERTED = "partially_converted"
     CONVERTED = "converted"
+
+
+class PRRequestCategory(StrEnum):
+    IT_HARDWARE = "it_hardware"
+    SOFTWARE = "software"
+    GENERAL = "general"
+
+
+class PRIntakeTrack(StrEnum):
+    STANDARD = "standard"
+    EMPLOYEE = "employee"
+
+
+class CatalogVisibility(StrEnum):
+    PUBLIC = "public"
+    INTERNAL = "internal"
+
+
+class AddressSharedScope(StrEnum):
+    PUBLIC = "public"
+    RESTRICTED = "restricted"
+
+
+class ApprovalBizType(StrEnum):
+    PURCHASE_REQUISITION = "purchase_requisition"
 
 
 class POStatus(StrEnum):
@@ -288,7 +318,8 @@ class User(Base, TimestampMixin):
         CheckConstraint(
             (
                 "role IN "
-                "('admin','requester','it_buyer','dept_manager','finance_auditor','procurement_mgr')"
+                "('admin','requester','it_specialist','it_buyer',"
+                "'dept_manager','finance_auditor','procurement_mgr')"
             ),
             name="valid_role",
         ),
@@ -414,8 +445,19 @@ class Item(Base, TimestampMixin):
     requires_serial: Mapped[bool] = mapped_column(default=False, nullable=False)
     is_enabled: Mapped[bool] = mapped_column(default=True, nullable=False)
     is_deleted: Mapped[bool] = mapped_column(default=False, nullable=False)
+    catalog_visibility: Mapped[str] = mapped_column(
+        String(16), default=CatalogVisibility.INTERNAL.value, nullable=False
+    )
+    catalog_guide_price: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
+    skip_it_review: Mapped[bool] = mapped_column(default=False, nullable=False)
+    default_expense_type_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("lookup_values.id", ondelete="SET NULL"),
+    )
+    allow_auto_procurement_pass: Mapped[bool] = mapped_column(default=False, nullable=False)
 
     procurement_category: Mapped[ProcurementCategory | None] = relationship()
+    default_expense_type: Mapped[LookupValue | None] = relationship()
 
 
 class DeliveryAddress(Base, TimestampMixin):
@@ -443,6 +485,9 @@ class DeliveryAddress(Base, TimestampMixin):
     usage_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     is_active: Mapped[bool] = mapped_column(default=True, nullable=False)
+    shared_scope: Mapped[str] = mapped_column(
+        String(16), default=AddressSharedScope.RESTRICTED.value, nullable=False
+    )
 
     owner: Mapped[User | None] = relationship(foreign_keys=[owner_id])
     company: Mapped[Company | None] = relationship()
@@ -508,11 +553,40 @@ class PurchaseRequisition(Base, TimestampMixin):
         PGUUID(as_uuid=True),
         ForeignKey("users.id", ondelete="SET NULL"),
     )
+    request_category: Mapped[str] = mapped_column(
+        String(32), default=PRRequestCategory.GENERAL.value, nullable=False
+    )
+    intake_track: Mapped[str] = mapped_column(
+        String(16), default=PRIntakeTrack.STANDARD.value, nullable=False
+    )
+    requester_estimated_total: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
+    returned_from_stage: Mapped[str | None] = mapped_column(String(32))
+    it_review_items_fingerprint: Mapped[str | None] = mapped_column(String(64))
+    triage_assignee_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    triage_entered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    it_reviewed_by_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    it_reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    it_review_comment: Mapped[str | None] = mapped_column(Text)
+    procurement_reviewed_by_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    procurement_reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    procurement_review_comment: Mapped[str | None] = mapped_column(Text)
+    internal_fulfillment_note: Mapped[str | None] = mapped_column(Text)
 
     requester: Mapped[User] = relationship(foreign_keys=[requester_id])
     decided_by: Mapped[User | None] = relationship(foreign_keys=[decided_by_id])
     preferred_first_approver: Mapped[User | None] = relationship(
         foreign_keys=[preferred_first_approver_id]
+    )
+    triage_assignee: Mapped[User | None] = relationship(foreign_keys=[triage_assignee_id])
+    it_reviewed_by: Mapped[User | None] = relationship(foreign_keys=[it_reviewed_by_id])
+    procurement_reviewed_by: Mapped[User | None] = relationship(
+        foreign_keys=[procurement_reviewed_by_id]
     )
     company: Mapped[Company] = relationship()
     department: Mapped[Department | None] = relationship()
@@ -552,6 +626,8 @@ class PRItem(Base, TimestampMixin):
         Numeric(18, 4), default=Decimal("0"), nullable=True
     )
     amount: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal("0"), nullable=False)
+    fulfilled_internally: Mapped[bool] = mapped_column(default=False, nullable=False)
+    internal_fulfillment_note: Mapped[str | None] = mapped_column(Text)
 
     pr: Mapped[PurchaseRequisition] = relationship(back_populates="items")
     item: Mapped[Item | None] = relationship()
@@ -1468,6 +1544,7 @@ class SystemParameter(Base, TimestampMixin):
 
 class NotificationCategory(StrEnum):
     APPROVAL = "approval"
+    TRIAGE = "triage"
     PO_CREATED = "po_created"
     PAYMENT_PENDING = "payment_pending"
     CONTRACT_EXPIRING = "contract_expiring"

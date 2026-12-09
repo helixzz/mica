@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.roles import PROCUREMENT_EXEC_ROLES, SKU_PRICE_VIEW_ROLES
 from app.core.security import CurrentUser, require_roles
 from app.db import get_db
 from app.i18n import t
@@ -100,6 +101,7 @@ async def record_price(
 async def list_prices(
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
+    _role: Annotated[None, Depends(require_roles(*SKU_PRICE_VIEW_ROLES))],
     item_id: UUID | None = None,
 ):
     rows = await sku_svc.list_price_records(db, item_id)
@@ -111,6 +113,7 @@ async def get_benchmark(
     item_id: UUID,
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
+    _role: Annotated[None, Depends(require_roles(*SKU_PRICE_VIEW_ROLES))],
     window_days: int | None = None,
 ):
     bm = await sku_svc.get_benchmark(db, item_id, window_days)
@@ -124,6 +127,7 @@ async def get_trend(
     item_id: UUID,
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
+    _role: Annotated[None, Depends(require_roles(*SKU_PRICE_VIEW_ROLES))],
     days: int | None = None,
 ):
     return await sku_svc.price_trend(db, item_id, days)
@@ -133,6 +137,7 @@ async def get_trend(
 async def list_anomalies(
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
+    _role: Annotated[None, Depends(require_roles(*SKU_PRICE_VIEW_ROLES))],
     status: str | None = None,
 ):
     from sqlalchemy import select
@@ -162,7 +167,7 @@ async def ack_anomaly(
     payload: AnomalyAckIn,
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
-    _role: Annotated[None, Depends(require_roles("admin", "it_buyer", "procurement_mgr"))],
+    _role: Annotated[None, Depends(require_roles(*PROCUREMENT_EXEC_ROLES))],
 ):
     row = await sku_svc.acknowledge_anomaly(db, user, anomaly_id, payload.notes)
     return AnomalyOut.model_validate(row)
@@ -173,6 +178,7 @@ async def get_insights(
     item_id: UUID,
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
+    _role: Annotated[None, Depends(require_roles(*SKU_PRICE_VIEW_ROLES))],
     window_days: int = 365,
 ):
     from app.services.sku_insights import get_insights
@@ -184,6 +190,7 @@ async def get_insights(
 async def get_reference_prices(
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
+    _role: Annotated[None, Depends(require_roles(*SKU_PRICE_VIEW_ROLES))],
     item_ids: str = "",
 ):
     from sqlalchemy import func, select
@@ -255,6 +262,7 @@ async def get_reference_price(
     item_id: UUID,
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
+    _role: Annotated[None, Depends(require_roles(*SKU_PRICE_VIEW_ROLES))],
 ):
     from sqlalchemy import select
 
@@ -275,6 +283,7 @@ async def sku_price_forecast(
     item_id: UUID,
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
+    _role: Annotated[None, Depends(require_roles(*SKU_PRICE_VIEW_ROLES))],
 ) -> dict:
     from sqlalchemy import select
 

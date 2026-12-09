@@ -400,6 +400,28 @@ def build_scheduler(session_factory: async_sessionmaker[AsyncSession]) -> AsyncI
             misfire_grace_time=600,
         )
 
+    async def _run_triage_sla_reminders():
+        from app.services.pr_triage import scan_overdue_triage_prs
+
+        async with session_factory() as db:
+            try:
+                stats = await scan_overdue_triage_prs(db)
+                logger.info(
+                    "triage_sla_reminders: scanned=%d notified=%d",
+                    stats.get("scanned", 0),
+                    stats.get("notified", 0),
+                )
+            except Exception:
+                logger.exception("triage_sla_reminders failed")
+
+    scheduler.add_job(
+        _run_triage_sla_reminders,
+        IntervalTrigger(hours=2),
+        id="triage_sla_reminders",
+        name="PR IT/Procurement triage SLA reminders",
+        misfire_grace_time=300,
+    )
+
     scheduler.add_job(
         _run_weekly_insights_digest,
         CronTrigger(day_of_week="mon", hour=9, minute=0),

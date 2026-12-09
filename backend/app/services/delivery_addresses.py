@@ -22,7 +22,8 @@ from fastapi import HTTPException
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import DeliveryAddress, User, UserRole
+from app.core.roles import RESTRICTED_ADDRESS_VIEW_ROLES
+from app.models import AddressSharedScope, DeliveryAddress, User, UserRole
 
 if TYPE_CHECKING:
     from app.schemas import DeliveryAddressIn, DeliveryAddressUpdateIn
@@ -41,13 +42,27 @@ def can_maintain_shared(user: User) -> bool:
 
 
 def _visible_to(user: User):
-    """Shared entries of my company, plus every entry I own."""
+    """Visible address book entries for *user*.
+
+    - Own private entries are always visible.
+    - Requesters (ordinary employees) only see company-wide entries marked
+      ``shared_scope == 'public'`` that strictly belong to their own company.
+    - Staff roles in ``RESTRICTED_ADDRESS_VIEW_ROLES`` see all shared entries
+      of their company (both ``public`` and ``restricted`` data-center/warehouse).
+    """
     own = DeliveryAddress.owner_id == user.id
     shared = DeliveryAddress.owner_id.is_(None)
+    if user.role not in RESTRICTED_ADDRESS_VIEW_ROLES:
+        if user.company_id is None:
+            return own
+        shared = and_(
+            shared,
+            DeliveryAddress.shared_scope == AddressSharedScope.PUBLIC.value,
+            DeliveryAddress.company_id == user.company_id,
+        )
+        return or_(own, shared)
+
     if user.company_id is not None:
-        # A shared entry is stamped with its creator's company. The explicit
-        # NULL arm keeps rows inserted outside the API (seeds, manual fixes)
-        # visible rather than silently hidden.
         shared = and_(
             shared,
             or_(
@@ -132,6 +147,9 @@ async def create_address(
         detail=payload.detail.strip(),
         owner_id=None if payload.is_shared else user.id,
         company_id=user.company_id,
+        shared_scope=(
+            payload.shared_scope if payload.is_shared else AddressSharedScope.RESTRICTED.value
+        ),
     )
     db.add(address)
     await db.commit()
@@ -160,6 +178,10 @@ async def update_address(
         address.detail = payload.detail.strip()
     if payload.is_active is not None:
         address.is_active = payload.is_active
+    if payload.shared_scope is not None:
+        if address.owner_id is not None or not can_maintain_shared(user):
+            raise HTTPException(403, "address.shared_requires_role")
+        address.shared_scope = payload.shared_scope
 
     await db.commit()
     return await _reload(db, address.id)

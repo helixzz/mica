@@ -31,7 +31,8 @@
     "invalid_scope": "Invalid scope; only read and write are supported",
     "scope_escalation": "A read-only token cannot create or rotate a higher-privilege token",
     "invalid_expiry": "Invalid lifetime; check the maximum allowed number of days",
-    "too_many": "Token limit reached; revoke tokens you no longer use first"
+    "too_many": "Token limit reached; revoke tokens you no longer use first",
+    "requester_disabled": "Ordinary employees cannot create API tokens by default"
   },
   "saml": {
     "not_enabled": "saml not enabled",
@@ -78,8 +79,23 @@
     "proxy_not_allowed": "You don't have permission to submit PRs on behalf of others",
     "requester_not_found": "Specified requester not found or inactive",
     "cannot_delete_active": "Cannot delete a requisition that is under approval or converted to a PO",
-    "cannot_cancel_non_approved": "Only approved requisitions without purchase orders can be cancelled",
-    "cannot_cancel_with_pos": "This requisition already has a purchase order; handle reversal at the PO level first"
+    "cannot_cancel_non_approved": "This requisition cannot be cancelled in its current status",
+    "cannot_cancel_with_pos": "This requisition already has a purchase order; handle reversal at the PO level first",
+    "not_in_triage": "This requisition is not in a triage stage",
+    "not_pending_it_review": "This requisition is not pending IT review",
+    "not_pending_procurement_review": "This requisition is not pending procurement review",
+    "item_not_found": "Requisition line item not found",
+    "missing_cost_center": "Cost center is required before pushing to approval",
+    "missing_expense_type": "Expense type (CapEx/OpEx) is required before pushing to approval",
+    "missing_procurement_category": "Procurement category is required before pushing to approval",
+    "no_external_items": "This requisition has no external purchase items",
+    "items_missing_unit_price": "Unit price must be set for all external items before pushing to approval",
+    "calibration_comment_required": "Calibrated price increased significantly above employee estimate; a calibration note is required",
+    "cannot_withdraw_status": "This requisition cannot be withdrawn in its current status",
+    "cannot_withdraw_already_acted": "An approver has already acted on this requisition; it cannot be withdrawn",
+    "return_to_procurement_not_applicable": "Only employee-track or procurement-triaged requisitions can be returned to procurement",
+    "nothing_pending_receipt": "No items are currently pending receipt confirmation",
+    "no_receipt_lines": "Select at least one line to confirm receipt"
   },
   "po": {
     "not_found": "Po not found",
@@ -131,6 +147,16 @@
       "result_rejected": "Rejected",
       "result_returned": "Returned",
       "new_task_body": "PR #{pr_number} \"{title}\"\nAmount: {amount}\nStage: {stage}\nSubmitter: {submitter}"
+    },
+    "triage": {
+      "pending_it_review": "Pending IT review: {title}",
+      "pending_procurement_review": "Pending procurement triage: {title}",
+      "it_returned": "Returned by IT review: {title}",
+      "procurement_returned": "Returned by procurement triage: {title}",
+      "fulfilled_internally": "Fulfilled internally by IT: {title}",
+      "price_calibrated": "Price calibrated and sent for approval: {title}",
+      "returned_to_procurement": "Returned by approver to procurement: {title}",
+      "sla_overdue": "Triage SLA overdue reminder: {title}"
     },
     "contract": {
       "expiring": "Contract expiring soon: {name}"
@@ -632,7 +658,8 @@
     "not_found": "Anomaly not found"
   },
   "cost_center": {
-    "not_found": "Cost Center not found"
+    "not_found": "Cost Center not found",
+    "not_allowed": "You are not authorized to use this cost center"
   },
   "document": {
     "not_found": "Document not found"
@@ -649,7 +676,8 @@
     "has_pr_items": "Item has purchase requisition line items, cannot delete",
     "has_price_records": "Item has price records, cannot delete",
     "has_price_benchmarks": "Item has price benchmarks, cannot delete",
-    "has_price_anomalies": "Item has price anomaly records, cannot delete"
+    "has_price_anomalies": "Item has price anomaly records, cannot delete",
+    "not_in_public_catalog": "Selected item is not in the public catalog; please describe it as a free-text item"
   },
   "lookup_value": {
     "not_found": "Lookup Value not found"

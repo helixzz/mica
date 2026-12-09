@@ -15,12 +15,14 @@ from sqlalchemy.orm import selectinload
 from app.core.money import fmt_amount
 from app.i18n import t
 from app.models import (
+    ApprovalBizType,
     ApprovalInstance,
     ApprovalRule,
     ApprovalTask,
     ApproverDelegation,
     Department,
     NotificationCategory,
+    PRIntakeTrack,
     PRStatus,
     PurchaseRequisition,
     User,
@@ -114,15 +116,18 @@ async def _resolve_user_for_role(
     approver_role: str,
     chain_lookup_enabled: bool = True,
 ) -> list[User]:
-    if approver_role == UserRole.DEPT_MANAGER.value and target_department_id is not None:
-        users = await _resolve_dept_managers_with_fallback(
-            db,
-            company_id,
-            target_department_id,
-            chain_lookup_enabled,
-        )
-        if users:
-            return users
+    if approver_role == UserRole.DEPT_MANAGER.value:
+        if target_department_id is not None:
+            users = await _resolve_dept_managers_with_fallback(
+                db,
+                company_id,
+                target_department_id,
+                chain_lookup_enabled,
+            )
+            if users:
+                return users
+        # Never broadcast to every dept_manager across the company when department_id is None;
+        # fall through to same-company admin fallback instead.
     else:
         stmt = select(User).where(
             User.company_id == company_id,
@@ -134,6 +139,21 @@ async def _resolve_user_for_role(
             return users
 
     if approver_role != UserRole.ADMIN.value:
+        same_company_admins = list(
+            (
+                await db.execute(
+                    select(User).where(
+                        User.company_id == company_id,
+                        User.role == UserRole.ADMIN.value,
+                        User.is_active.is_(True),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if same_company_admins:
+            return same_company_admins
         admin_stmt = select(User).where(
             User.role == UserRole.ADMIN.value,
             User.is_active.is_(True),
@@ -445,14 +465,25 @@ async def _resolve_routing_context(
     submitter: User,
     requester_id: UUID | None,
     department_id: UUID | None,
+    company_id: UUID | None = None,
 ) -> tuple[UUID, UUID | None]:
+    resolved_company_id = company_id
+    if resolved_company_id is None:
+        if requester_id is not None and requester_id != submitter.id:
+            requester = await db.get(User, requester_id)
+            if requester is not None:
+                resolved_company_id = requester.company_id
+                if department_id is None:
+                    return resolved_company_id, requester.department_id
+        if resolved_company_id is None:
+            resolved_company_id = submitter.company_id
     if department_id is not None:
-        return submitter.company_id, department_id
+        return resolved_company_id, department_id
     if requester_id is not None and requester_id != submitter.id:
         requester = await db.get(User, requester_id)
         if requester is not None:
-            return requester.company_id, requester.department_id
-    return submitter.company_id, submitter.department_id
+            return resolved_company_id, requester.department_id
+    return resolved_company_id, submitter.department_id
 
 
 async def _read_chain_lookup_flag(db: AsyncSession) -> bool:
@@ -475,11 +506,13 @@ async def create_instance_for_pr(
     department_id: UUID | None = None,
     cost_center_id: UUID | None = None,
     preferred_first_approver_id: UUID | None = None,
+    company_id: UUID | None = None,
 ) -> ApprovalInstance:
     resolved_amount = _as_decimal(amount)
-    company_id, target_department_id = await _resolve_routing_context(
-        db, submitter, requester_id, department_id
+    resolved_company_id, target_department_id = await _resolve_routing_context(
+        db, submitter, requester_id, department_id, company_id=company_id
     )
+    company_id = resolved_company_id
     rule = await _match_rule(db, biz_type, resolved_amount, target_department_id, cost_center_id)
     chain_lookup_enabled = await _read_chain_lookup_flag(db)
 
@@ -514,7 +547,7 @@ async def create_instance_for_pr(
         current_stage=first_stage_order,
         total_stages=len(stages),
         submitter_id=submitter.id,
-        company_id=submitter.company_id,
+        company_id=company_id,
         amount=resolved_amount,
         submitted_at=_utcnow(),
     )
@@ -585,6 +618,7 @@ async def validate_preferred_approver_or_raise(
     requester_id: UUID | None = None,
     department_id: UUID | None = None,
     cost_center_id: UUID | None = None,
+    company_id: UUID | None = None,
 ) -> None:
     if not await _read_allow_preferred_flag(db):
         raise HTTPException(
@@ -595,9 +629,10 @@ async def validate_preferred_approver_or_raise(
             },
         )
     resolved_amount = _as_decimal(amount)
-    company_id, target_department_id = await _resolve_routing_context(
-        db, submitter, requester_id, department_id
+    resolved_company_id, target_department_id = await _resolve_routing_context(
+        db, submitter, requester_id, department_id, company_id=company_id
     )
+    company_id = resolved_company_id
     rule = await _match_rule(db, biz_type, resolved_amount, target_department_id, cost_center_id)
     chain_lookup_enabled = await _read_chain_lookup_flag(db)
 
@@ -648,11 +683,13 @@ async def preview_for_pr(
     requester_id: UUID | None = None,
     department_id: UUID | None = None,
     cost_center_id: UUID | None = None,
+    company_id: UUID | None = None,
 ) -> dict[str, object]:
     resolved_amount = _as_decimal(amount)
-    company_id, target_department_id = await _resolve_routing_context(
-        db, submitter, requester_id, department_id
+    resolved_company_id, target_department_id = await _resolve_routing_context(
+        db, submitter, requester_id, department_id, company_id=company_id
     )
+    company_id = resolved_company_id
     rule = await _match_rule(db, biz_type, resolved_amount, target_department_id, cost_center_id)
     chain_lookup_enabled = await _read_chain_lookup_flag(db)
 
@@ -827,12 +864,44 @@ async def act_on_task(
     instance_id: UUID,
     action: str,
     comment: str | None,
+    *,
+    return_target: str = "requester",
 ) -> ApprovalInstance:
     if action not in {"approve", "reject", "return"}:
         raise HTTPException(422, "invalid_action")
+    if return_target not in {"requester", "procurement"}:
+        raise HTTPException(422, "invalid_return_target")
     task = await find_task_for_user(db, instance_id, user)
     if task is None:
         raise HTTPException(403, "no_pending_task_for_you")
+
+    instance = await _load_instance_with_tasks(db, instance_id)
+
+    pr: PurchaseRequisition | None = None
+    if instance.biz_type == ApprovalBizType.PURCHASE_REQUISITION.value:
+        pr = (
+            (
+                await db.execute(
+                    select(PurchaseRequisition)
+                    .where(PurchaseRequisition.id == instance.biz_id)
+                    .options(selectinload(PurchaseRequisition.items))
+                )
+            )
+            .scalars()
+            .first()
+        )
+        if (
+            action == "return"
+            and return_target == "procurement"
+            and (
+                pr is None
+                or (
+                    pr.intake_track != PRIntakeTrack.EMPLOYEE.value
+                    and pr.procurement_reviewed_by_id is None
+                )
+            )
+        ):
+            raise HTTPException(422, "pr.return_to_procurement_not_applicable")
 
     now = _utcnow()
     task.action = action
@@ -841,8 +910,6 @@ async def act_on_task(
     )
     task.comment = comment
     task.acted_at = now
-
-    instance = await _load_instance_with_tasks(db, instance_id)
 
     if action == "approve":
         for sibling in instance.tasks:
@@ -884,61 +951,128 @@ async def act_on_task(
     if instance.status in {"approved", "rejected", "returned"}:
         try:
             if await notification_enabled(db, "approval"):
-                pr_stmt = (
-                    select(PurchaseRequisition)
-                    .where(PurchaseRequisition.id == instance.biz_id)
-                    .options(selectinload(PurchaseRequisition.items))
-                )
-                pr_result = await db.execute(pr_stmt)
-                pr = pr_result.scalars().first()
-                _ = await create_notification(
-                    db,
-                    user_id=instance.submitter_id,
-                    category=NotificationCategory.APPROVAL,
-                    title=lambda submitter: t(
-                        "notification.approval.approved"
-                        if instance.status == "approved"
-                        else "notification.approval.rejected"
-                        if instance.status == "rejected"
-                        else "notification.approval.returned",
-                        _user_locale(submitter),
-                        title=instance.title,
-                    ),
-                    body=lambda submitter: _build_pr_notification_body(
-                        pr=pr,
-                        comment=comment,
-                        decision_label_key=f"notification.approval.result_{instance.status}",
-                        locale=_user_locale(submitter),
-                    ),
-                    link_url=f"/purchase-requisitions/{instance.biz_id}",
-                    biz_type=instance.biz_type,
-                    biz_id=instance.biz_id,
-                    meta={
-                        "kind": "decision",
-                        "approval_instance_id": str(instance.id),
-                        "action": action,
-                        "result": instance.status,
-                        "pr_no": str(instance.biz_number or ""),
-                        "pr_title": str(instance.title or ""),
-                        "decider": getattr(user, "display_name", "") or "",
-                        "comment": comment or "",
-                        "amount": str(instance.amount) if instance.amount is not None else None,
-                        "currency": getattr(pr, "currency", None) or "CNY",
-                        "current_stage": instance.current_stage,
-                        "total_stages": instance.total_stages,
-                    },
-                )
+                if instance.status == "returned" and return_target == "procurement":
+                    # Directed return to procurement: notify procurement reviewers instead of
+                    # confusing the employee with an "action required" return notice.
+                    recipient_ids: set[UUID] = set()
+                    if pr is not None and pr.procurement_reviewed_by_id is not None:
+                        recipient_ids.add(pr.procurement_reviewed_by_id)
+                    proc_users = (
+                        (
+                            await db.execute(
+                                select(User.id).where(
+                                    User.role.in_(
+                                        (UserRole.IT_BUYER.value, UserRole.PROCUREMENT_MGR.value)
+                                    ),
+                                    User.is_active.is_(True),
+                                )
+                            )
+                        )
+                        .scalars()
+                        .all()
+                    )
+                    recipient_ids.update(proc_users)
+                    for uid in recipient_ids:
+                        _ = await create_notification(
+                            db,
+                            user_id=uid,
+                            category=NotificationCategory.TRIAGE,
+                            title=lambda recip: t(
+                                "notification.triage.returned_to_procurement",
+                                _user_locale(recip),
+                                title=instance.title,
+                            ),
+                            body=lambda recip: _build_pr_notification_body(
+                                pr=pr,
+                                comment=comment,
+                                decision_label_key="notification.approval.result_returned",
+                                locale=_user_locale(recip),
+                            ),
+                            link_url=f"/purchase-requisitions/{instance.biz_id}",
+                            biz_type=instance.biz_type,
+                            biz_id=instance.biz_id,
+                            meta={
+                                "kind": "triage_return",
+                                "return_target": "procurement",
+                                "approval_instance_id": str(instance.id),
+                                "pr_no": str(instance.biz_number or ""),
+                                "pr_title": str(instance.title or ""),
+                                "decider": getattr(user, "display_name", "") or "",
+                                "comment": comment or "",
+                            },
+                        )
+                else:
+                    _ = await create_notification(
+                        db,
+                        user_id=instance.submitter_id,
+                        category=NotificationCategory.APPROVAL,
+                        title=lambda submitter: t(
+                            "notification.approval.approved"
+                            if instance.status == "approved"
+                            else "notification.approval.rejected"
+                            if instance.status == "rejected"
+                            else "notification.approval.returned",
+                            _user_locale(submitter),
+                            title=instance.title,
+                        ),
+                        body=lambda submitter: _build_pr_notification_body(
+                            pr=pr,
+                            comment=comment,
+                            decision_label_key=f"notification.approval.result_{instance.status}",
+                            locale=_user_locale(submitter),
+                        ),
+                        link_url=f"/purchase-requisitions/{instance.biz_id}",
+                        biz_type=instance.biz_type,
+                        biz_id=instance.biz_id,
+                        meta={
+                            "kind": "decision",
+                            "approval_instance_id": str(instance.id),
+                            "action": action,
+                            "result": instance.status,
+                            "pr_no": str(instance.biz_number or ""),
+                            "pr_title": str(instance.title or ""),
+                            "decider": getattr(user, "display_name", "") or "",
+                            "comment": comment or "",
+                            "amount": str(instance.amount) if instance.amount is not None else None,
+                            "currency": getattr(pr, "currency", None) or "CNY",
+                            "current_stage": instance.current_stage,
+                            "total_stages": instance.total_stages,
+                        },
+                    )
         except Exception:
             logger.warning("failed to create approval decision notification", exc_info=True)
 
-    # Carry the decision into the business object. This used to live only in the PR
-    # decision endpoint, so approving from the approval centre flipped the instance to
-    # approved while the PR stayed "submitted" — and a submitted PR cannot be converted
-    # to a purchase order. Doing it here covers every entry point.
+    # Carry the decision into the business object.
     if instance.status in {"approved", "rejected", "returned"}:
-        await _sync_business_status(db, instance, user, comment=comment)
+        await _sync_business_status(
+            db, instance, user, comment=comment, return_target=return_target
+        )
 
     return instance
+
+
+async def cancel_pending_instances_for_biz(
+    db: AsyncSession, biz_type: str, biz_id: UUID, reason: str = "withdrawn"
+) -> None:
+    """Cancel any pending approval instances & skip remaining tasks for *biz_id*."""
+    stmt = (
+        select(ApprovalInstance)
+        .where(
+            ApprovalInstance.biz_type == biz_type,
+            ApprovalInstance.biz_id == biz_id,
+            ApprovalInstance.status == INSTANCE_STATUS_PENDING,
+        )
+        .options(selectinload(ApprovalInstance.tasks))
+    )
+    instances = list((await db.execute(stmt)).scalars().all())
+    now = _utcnow()
+    for inst in instances:
+        inst.status = "cancelled"
+        inst.completed_at = now
+        for tsk in inst.tasks:
+            if tsk.status in (TASK_STATUS_PENDING, TASK_STATUS_WAITING):
+                tsk.status = TASK_STATUS_SKIPPED
+                tsk.comment = reason
 
 
 async def _sync_business_status(
@@ -947,9 +1081,10 @@ async def _sync_business_status(
     actor: User,
     *,
     comment: str | None,
+    return_target: str = "requester",
 ) -> None:
     """Reflect an instance decision on the requisition it belongs to."""
-    if instance.biz_type != "purchase_requisition":
+    if instance.biz_type != ApprovalBizType.PURCHASE_REQUISITION.value:
         return
 
     pr = (
@@ -963,16 +1098,23 @@ async def _sync_business_status(
     if pr.status != PRStatus.SUBMITTED.value:
         return
 
-    target = {
-        "approved": PRStatus.APPROVED.value,
-        "rejected": PRStatus.REJECTED.value,
-        "returned": PRStatus.RETURNED.value,
-    }.get(instance.status)
-    if target is None:
+    now = datetime.now(UTC)
+    if instance.status == "approved":
+        pr.status = PRStatus.APPROVED.value
+    elif instance.status == "rejected":
+        pr.status = PRStatus.REJECTED.value
+    elif instance.status == "returned":
+        pr.returned_from_stage = "approval"
+        if return_target == "procurement":
+            pr.status = PRStatus.PENDING_PROCUREMENT_REVIEW.value
+            pr.triage_entered_at = now
+            pr.triage_assignee_id = pr.procurement_reviewed_by_id
+        else:
+            pr.status = PRStatus.RETURNED.value
+    else:
         return
 
-    pr.status = target
-    pr.decided_at = datetime.now(UTC)
+    pr.decided_at = now
     pr.decided_by_id = actor.id
     pr.decision_comment = comment
 

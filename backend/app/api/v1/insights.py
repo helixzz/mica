@@ -14,7 +14,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.litellm_helpers import resolve_litellm_model
-from app.core.security import CurrentUser
+from app.core.roles import ANALYTICS_VIEW_ROLES
+from app.core.security import CurrentUser, require_roles
 from app.db import get_db
 from app.models import (
     AIModel,
@@ -41,7 +42,11 @@ from app.models import (
     UserRole,
 )
 
-router = APIRouter(prefix="/insights", tags=["insights"])
+router = APIRouter(
+    prefix="/insights",
+    tags=["insights"],
+    dependencies=[Depends(require_roles(*ANALYTICS_VIEW_ROLES))],
+)
 
 
 ROLE_DEFAULTS: dict[str, list[dict]] = {
@@ -1012,7 +1017,18 @@ async def quarterly_summary(
     db: Annotated[AsyncSession, Depends(get_db)],
     quarter: Annotated[str, Query(pattern=r"^\d{4}-Q[1-4]$")],
 ) -> dict:
-    cache_key = f"quarterly_summary:{quarter}"
+    cache_scope = (
+        "all"
+        if user.role
+        in (
+            UserRole.ADMIN.value,
+            UserRole.PROCUREMENT_MGR.value,
+            UserRole.IT_BUYER.value,
+            UserRole.FINANCE_AUDITOR.value,
+        )
+        else f"{user.role}:{user.department_id or user.id}"
+    )
+    cache_key = f"quarterly_summary:{quarter}:{cache_scope}"
     now = datetime.now(UTC)
     cached = (
         await db.execute(

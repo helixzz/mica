@@ -8,6 +8,12 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.roles import (
+    APPROVER_ROLES,
+    IT_TRIAGE_ROLES,
+    PROCUREMENT_EXEC_ROLES,
+    PROCUREMENT_TRIAGE_ROLES,
+)
 from app.core.security import CurrentUser, require_roles
 from app.db import get_db
 from app.models import User, UserRole
@@ -20,12 +26,16 @@ from app.schemas import (
     POListOut,
     POOut,
     PRCancelIn,
+    PRConfirmReceiptIn,
     PRConversionPreviewGroup,
     PRCreateIn,
     PRDecisionIn,
+    PREmployeeFulfillmentOut,
+    PRITReviewIn,
     PRListOut,
     PROut,
     PRPartialConvertIn,
+    PRProcurementReviewIn,
     PRQuoteCandidate,
     PRSaveQuotesIn,
     PRSaveQuotesOut,
@@ -34,6 +44,7 @@ from app.schemas import (
     SupplementaryPOItemIn,
 )
 from app.services import export_excel, export_pdf
+from app.services import pr_triage as triage_svc
 from app.services import purchase as svc
 from app.services.system_params import system_params
 
@@ -104,7 +115,7 @@ async def create_pr(
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     pr = await svc.create_pr(db, user, payload)
-    return PROut.model_validate(pr)
+    return triage_svc.redact_pr_out_for_role(PROut.model_validate(pr), user.role)
 
 
 @router.get("/purchase-requisitions/{pr_id}", response_model=PROut, tags=["purchase"])
@@ -114,7 +125,7 @@ async def get_pr(
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     pr = await svc.get_pr(db, user, pr_id)
-    return PROut.model_validate(pr)
+    return triage_svc.redact_pr_out_for_role(PROut.model_validate(pr), user.role)
 
 
 @router.get("/purchase-requisitions/{pr_id}/downstream", tags=["purchase"])
@@ -123,7 +134,36 @@ async def get_pr_downstream(
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
+    if user.role == UserRole.REQUESTER.value:
+        raise HTTPException(403, "insufficient_role")
     return await svc.get_pr_downstream(db, user, pr_id)
+
+
+@router.get(
+    "/purchase-requisitions/{pr_id}/employee-fulfillment",
+    response_model=PREmployeeFulfillmentOut,
+    tags=["purchase"],
+)
+async def get_pr_employee_fulfillment(
+    pr_id: UUID,
+    user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    return await triage_svc.get_employee_fulfillment(db, user, pr_id)
+
+
+@router.post(
+    "/purchase-requisitions/{pr_id}/confirm-receipt",
+    response_model=PREmployeeFulfillmentOut,
+    tags=["purchase"],
+)
+async def confirm_pr_receipt(
+    pr_id: UUID,
+    payload: PRConfirmReceiptIn,
+    user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    return await triage_svc.confirm_pr_receipt(db, user, pr_id, payload)
 
 
 @router.patch("/purchase-requisitions/{pr_id}", response_model=PROut, tags=["purchase"])
@@ -134,7 +174,7 @@ async def update_pr(
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     pr = await svc.update_pr(db, user, pr_id, payload)
-    return PROut.model_validate(pr)
+    return triage_svc.redact_pr_out_for_role(PROut.model_validate(pr), user.role)
 
 
 @router.post("/purchase-requisitions/{pr_id}/submit", response_model=PROut, tags=["purchase"])
@@ -144,7 +184,71 @@ async def submit_pr(
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     pr = await svc.submit_pr(db, user, pr_id)
+    return triage_svc.redact_pr_out_for_role(PROut.model_validate(pr), user.role)
+
+
+@router.post("/purchase-requisitions/{pr_id}/withdraw", response_model=PROut, tags=["purchase"])
+async def withdraw_pr(
+    pr_id: UUID,
+    user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    pr = await triage_svc.withdraw_pr(db, user, pr_id)
+    return triage_svc.redact_pr_out_for_role(PROut.model_validate(pr), user.role)
+
+
+@router.post("/purchase-requisitions/{pr_id}/triage/claim", response_model=PROut, tags=["purchase"])
+async def claim_triage_pr(
+    pr_id: UUID,
+    user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    pr = await triage_svc.claim_triage_pr(db, user, pr_id)
     return PROut.model_validate(pr)
+
+
+@router.post(
+    "/purchase-requisitions/{pr_id}/triage/it-review", response_model=PROut, tags=["purchase"]
+)
+async def it_review_pr(
+    pr_id: UUID,
+    payload: PRITReviewIn,
+    user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    _role: Annotated[None, Depends(require_roles(*IT_TRIAGE_ROLES))],
+):
+    pr = await triage_svc.review_pr_by_it(db, user, pr_id, payload)
+    return PROut.model_validate(pr)
+
+
+@router.post(
+    "/purchase-requisitions/{pr_id}/triage/procurement-review",
+    response_model=PROut,
+    tags=["purchase"],
+)
+async def procurement_review_pr(
+    pr_id: UUID,
+    payload: PRProcurementReviewIn,
+    user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    _role: Annotated[None, Depends(require_roles(*PROCUREMENT_TRIAGE_ROLES))],
+):
+    pr = await triage_svc.review_pr_by_procurement(db, user, pr_id, payload)
+    return PROut.model_validate(pr)
+
+
+@router.get(
+    "/purchase-requisitions/{pr_id}/triage/coding-suggestions",
+    tags=["purchase"],
+)
+async def pr_coding_suggestions(
+    pr_id: UUID,
+    user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    _role: Annotated[None, Depends(require_roles(*PROCUREMENT_TRIAGE_ROLES))],
+):
+    await svc.get_pr(db, user, pr_id)
+    return await triage_svc.get_coding_suggestions(db, pr_id)
 
 
 @router.delete("/purchase-requisitions/{pr_id}", status_code=204, tags=["purchase"])
@@ -162,7 +266,7 @@ async def decide_pr(
     payload: PRDecisionIn,
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
-    _role: Annotated[None, Depends(require_roles("admin", "dept_manager", "procurement_mgr"))],
+    _role: Annotated[None, Depends(require_roles(*APPROVER_ROLES))],
 ):
     pr = await svc.decide_pr(db, user, pr_id, payload)
     return PROut.model_validate(pr)
@@ -176,7 +280,7 @@ async def cancel_pr(
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     pr = await svc.cancel_pr(db, user, pr_id, payload.reason)
-    return PROut.model_validate(pr)
+    return triage_svc.redact_pr_out_for_role(PROut.model_validate(pr), user.role)
 
 
 @router.get(
@@ -188,6 +292,7 @@ async def preview_pr_conversion(
     pr_id: UUID,
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
+    _role: Annotated[None, Depends(require_roles(*PROCUREMENT_EXEC_ROLES))],
 ):
     return await svc.preview_pr_conversion(db, user, pr_id)
 
@@ -254,6 +359,7 @@ async def list_pr_quote_candidates(
     pr_id: UUID,
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
+    _role: Annotated[None, Depends(require_roles(*PROCUREMENT_EXEC_ROLES))],
 ):
     return await svc.list_pr_quote_candidates(db, user, pr_id)
 
@@ -289,6 +395,8 @@ async def list_pos(
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
+    if user.role == UserRole.REQUESTER.value:
+        raise HTTPException(403, "insufficient_role")
     items = await svc.list_pos(db, user)
     return [POListOut.model_validate(i) for i in items]
 
@@ -361,6 +469,8 @@ async def get_po(
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
+    if user.role == UserRole.REQUESTER.value:
+        raise HTTPException(403, "insufficient_role")
     po = await svc.get_po(db, po_id, actor=user)
     return POOut.model_validate(po)
 
@@ -442,6 +552,7 @@ async def export_pr_rfq_sheet(
     pr_id: UUID,
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
+    _role: Annotated[None, Depends(require_roles(*PROCUREMENT_EXEC_ROLES))],
 ):
     await svc.get_pr(db, user, pr_id)
     xlsx_bytes, filename = await export_excel.render_rfq_sheet_xlsx(db, str(pr_id))

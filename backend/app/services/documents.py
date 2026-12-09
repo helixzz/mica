@@ -99,6 +99,7 @@ async def upload_document(
             select(Document).where(
                 Document.content_hash == content_hash,
                 Document.storage_backend == "local",
+                Document.uploaded_by_id == uploaded_by.id,
                 Document.deleted_at.is_(None),
             )
         )
@@ -201,6 +202,10 @@ async def get_document(db: AsyncSession, document_id: UUID) -> Document | None:
 # Roles that routinely handle other people's documents (invoices, contracts,
 # quotations). Everyone else may only touch what they uploaded.
 _DOCUMENT_READER_ROLES = ("admin", "it_buyer", "procurement_mgr", "finance_auditor")
+# IT specialists and department managers may read employee-uploaded requisition
+# attachments during triage and approval, but never commercial contracts/invoices.
+_PR_ATTACHMENT_REVIEWER_ROLES = ("it_specialist", "dept_manager")
+_PR_ATTACHMENT_CATEGORIES = ("pr_attachment", "requisition", "general")
 
 
 def ensure_document_access(doc: Document, user: User) -> None:
@@ -215,6 +220,8 @@ def ensure_document_access(doc: Document, user: User) -> None:
     if doc.uploaded_by_id == user.id:
         return
     if user.role in _DOCUMENT_READER_ROLES:
+        return
+    if user.role in _PR_ATTACHMENT_REVIEWER_ROLES and doc.doc_category in _PR_ATTACHMENT_CATEGORIES:
         return
     raise HTTPException(403, "document.forbidden")
 

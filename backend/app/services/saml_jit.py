@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.i18n import t
-from app.models import AuditLog, User
+from app.models import AuditLog, User, UserRole
 from app.services.saml_config import SamlConfig, resolve_default_company, resolve_department
 
 logger = logging.getLogger(__name__)
@@ -166,14 +166,20 @@ async def _resolve_role_and_department(
     if config.group_mapping_enabled:
         matched = next((rule for rule in config.group_mapping if rule.group in groups), None)
         if matched is not None:
-            role = matched.role
+            from app.services.system_params import system_params
+
+            preserve_manual = await system_params.get_bool_or(
+                session, "auth.saml.preserve_manual_roles", True
+            )
+            if created or not preserve_manual or user.role == UserRole.REQUESTER.value:
+                role = matched.role
             department = await resolve_department(
                 session,
                 company_id=user.company_id,
                 department_code=matched.department_code,
                 locale=locale,
             )
-            department_id = department.id if department else None
+            department_id = department.id if department else department_id
             return role, department_id
 
     if created:

@@ -52,7 +52,9 @@ def _as_decimal(v: Decimal | int | float | str) -> Decimal:
     return v if isinstance(v, Decimal) else Decimal(str(v))
 
 
-def _compute_line_amount(qty: Decimal, unit_price: Decimal) -> Decimal:
+def _compute_line_amount(qty: Decimal, unit_price: Decimal | None) -> Decimal:
+    if unit_price is None:
+        return Decimal("0.0000")
     return (_as_decimal(qty) * _as_decimal(unit_price)).quantize(Decimal("0.0001"))
 
 
@@ -136,6 +138,9 @@ async def _audit(
 
 
 async def create_pr(db: AsyncSession, actor: User, payload: PRCreateIn) -> PurchaseRequisition:
+    from app.models import PRIntakeTrack
+    from app.services import pr_triage as triage_svc
+
     pr_number = await _next_pr_number(db)
 
     proxy_roles = {
@@ -152,17 +157,40 @@ async def create_pr(db: AsyncSession, actor: User, payload: PRCreateIn) -> Purch
             raise HTTPException(404, "pr.requester_not_found")
         requester = target
 
+    overrides = await triage_svc.sanitize_requester_pr_payload(db, actor, payload, is_create=True)
+    intake_track = (
+        PRIntakeTrack.EMPLOYEE.value
+        if actor.role == UserRole.REQUESTER.value
+        else PRIntakeTrack.STANDARD.value
+    )
+
     pr = PurchaseRequisition(
         pr_number=pr_number,
         title=payload.title,
         business_reason=payload.business_reason,
+        request_category=payload.request_category,
+        intake_track=intake_track,
         status=PRStatus.DRAFT.value,
         requester_id=requester.id,
-        company_id=payload.company_id or requester.company_id,
-        department_id=payload.department_id or requester.department_id,
-        cost_center_id=payload.cost_center_id,
-        expense_type_id=payload.expense_type_id,
-        procurement_category_id=payload.procurement_category_id,
+        company_id=overrides.get("company_id") or payload.company_id or requester.company_id,
+        department_id=(
+            overrides["department_id"]
+            if "department_id" in overrides
+            else (payload.department_id or requester.department_id)
+        ),
+        cost_center_id=(
+            overrides["cost_center_id"] if "cost_center_id" in overrides else payload.cost_center_id
+        ),
+        expense_type_id=(
+            overrides["expense_type_id"]
+            if "expense_type_id" in overrides
+            else payload.expense_type_id
+        ),
+        procurement_category_id=(
+            overrides["procurement_category_id"]
+            if "procurement_category_id" in overrides
+            else payload.procurement_category_id
+        ),
         currency=payload.currency,
         required_date=payload.required_date,
         delivery_address=payload.delivery_address,
@@ -170,7 +198,11 @@ async def create_pr(db: AsyncSession, actor: User, payload: PRCreateIn) -> Purch
         delivery_contact_phone=payload.delivery_contact_phone,
         delivery_address_id=payload.delivery_address_id,
         expected_delivery_date=payload.expected_delivery_date,
-        preferred_first_approver_id=payload.preferred_first_approver_id,
+        preferred_first_approver_id=(
+            overrides["preferred_first_approver_id"]
+            if "preferred_first_approver_id" in overrides
+            else payload.preferred_first_approver_id
+        ),
     )
     db.add(pr)
     await db.flush()
@@ -189,7 +221,9 @@ async def create_pr(db: AsyncSession, actor: User, payload: PRCreateIn) -> Purch
                 supplier_id=item_in.supplier_id,
                 qty=_as_decimal(item_in.qty),
                 uom=item_in.uom,
-                unit_price=_as_decimal(item_in.unit_price),
+                unit_price=_as_decimal(item_in.unit_price)
+                if item_in.unit_price is not None
+                else None,
                 amount=amount,
             )
         )
@@ -310,6 +344,10 @@ async def update_pr(
     else:
         raise HTTPException(409, "pr.cannot_edit_submitted")
 
+    from app.services import pr_triage as triage_svc
+
+    overrides = await triage_svc.sanitize_requester_pr_payload(db, actor, payload, is_create=False)
+
     # Snapshot the fields the change card reports as a from→to difference.
     _before: dict[str, object] = {
         "title": pr.title,
@@ -321,16 +359,24 @@ async def update_pr(
         pr.title = payload.title
     if payload.business_reason is not None:
         pr.business_reason = payload.business_reason
-    if payload.department_id is not None:
-        pr.department_id = payload.department_id
-    if payload.company_id is not None:
-        pr.company_id = payload.company_id
-    if payload.cost_center_id is not None:
-        pr.cost_center_id = payload.cost_center_id
-    if payload.expense_type_id is not None:
-        pr.expense_type_id = payload.expense_type_id
-    if payload.procurement_category_id is not None:
-        pr.procurement_category_id = payload.procurement_category_id
+    if payload.request_category is not None:
+        pr.request_category = payload.request_category
+    if actor.role != UserRole.REQUESTER.value:
+        if payload.department_id is not None:
+            pr.department_id = payload.department_id
+        if payload.company_id is not None:
+            pr.company_id = payload.company_id
+        if payload.cost_center_id is not None:
+            pr.cost_center_id = payload.cost_center_id
+        if payload.expense_type_id is not None:
+            pr.expense_type_id = payload.expense_type_id
+        if payload.procurement_category_id is not None:
+            pr.procurement_category_id = payload.procurement_category_id
+        if payload.preferred_first_approver_id is not None:
+            pr.preferred_first_approver_id = payload.preferred_first_approver_id
+    else:
+        if "cost_center_id" in overrides:
+            pr.cost_center_id = overrides["cost_center_id"]  # type: ignore[assignment]
     if payload.currency is not None:
         pr.currency = payload.currency
     if payload.required_date is not None:
@@ -352,8 +398,6 @@ async def update_pr(
         pr.delivery_address_id = payload.delivery_address_id
     if payload.expected_delivery_date is not None:
         pr.expected_delivery_date = payload.expected_delivery_date
-    if payload.preferred_first_approver_id is not None:
-        pr.preferred_first_approver_id = payload.preferred_first_approver_id
 
     if payload.items is not None:
         for old in list(pr.items):
@@ -373,7 +417,9 @@ async def update_pr(
                     supplier_id=item_in.supplier_id,
                     qty=_as_decimal(item_in.qty),
                     uom=item_in.uom,
-                    unit_price=_as_decimal(item_in.unit_price),
+                    unit_price=(
+                        _as_decimal(item_in.unit_price) if item_in.unit_price is not None else None
+                    ),
                     amount=amount,
                 )
             )
@@ -510,56 +556,17 @@ async def update_pr(
 
 
 async def submit_pr(db: AsyncSession, actor: User, pr_id: UUID) -> PurchaseRequisition:
-    pr = await _load_pr(db, pr_id)
-    if pr is None:
-        raise HTTPException(404, "pr.not_found")
-    if pr.requester_id != actor.id and actor.role != UserRole.ADMIN.value:
-        raise HTTPException(403, "insufficient_role")
-    if pr.status not in (PRStatus.DRAFT.value, PRStatus.RETURNED.value):
-        raise HTTPException(409, "pr.cannot_submit_non_draft")
-    if not pr.items:
-        raise HTTPException(422, "pr.no_items")
+    from app.services import pr_triage as triage_svc
 
-    pr.status = PRStatus.SUBMITTED.value
-    pr.submitted_at = datetime.now(UTC)
-
-    if pr.preferred_first_approver_id is not None:
-        await approval_svc.validate_preferred_approver_or_raise(
-            db,
-            submitter=actor,
-            biz_type="purchase_requisition",
-            amount=pr.total_amount,
-            preferred_first_approver_id=pr.preferred_first_approver_id,
-            requester_id=pr.requester_id,
-            department_id=pr.department_id,
-            cost_center_id=pr.cost_center_id,
-        )
-
-    _ = await approval_svc.create_instance_for_pr(
-        db,
-        submitter=actor,
-        biz_type="purchase_requisition",
-        biz_id=pr.id,
-        biz_number=pr.pr_number,
-        title=pr.title,
-        amount=pr.total_amount,
-        requester_id=pr.requester_id,
-        department_id=pr.department_id,
-        cost_center_id=pr.cost_center_id,
-        preferred_first_approver_id=pr.preferred_first_approver_id,
-    )
-    await _audit(db, actor, "pr.submitted", "purchase_requisition", str(pr.id))
-    await db.commit()
-    result = await _load_pr(db, pr.id)
-    if result is None:
-        raise HTTPException(404, "pr.not_found")
-    return result
+    return await triage_svc.submit_pr_with_routing(db, actor, pr_id)
 
 
 async def decide_pr(
     db: AsyncSession, actor: User, pr_id: UUID, payload: PRDecisionIn
 ) -> PurchaseRequisition:
-    pr = await _load_pr(db, pr_id)
+    from app.services import pr_triage as triage_svc
+
+    pr = await triage_svc._load_pr_locked(db, pr_id)
     if pr is None:
         raise HTTPException(404, "pr.not_found")
     if pr.status != PRStatus.SUBMITTED.value:
@@ -569,24 +576,17 @@ async def decide_pr(
     if instance is None:
         raise HTTPException(404, "pr.approval_not_found")
     instance = await approval_svc.act_on_task(
-        db, actor, instance.id, payload.action, payload.comment
+        db,
+        actor,
+        instance.id,
+        payload.action,
+        payload.comment,
+        return_target=payload.return_target,
     )
 
-    if instance.status == "approved":
-        pr.status = PRStatus.APPROVED.value
-        pr.decided_at = datetime.now(UTC)
-        pr.decided_by_id = actor.id
-        pr.decision_comment = payload.comment
-    elif instance.status == "rejected":
-        pr.status = PRStatus.REJECTED.value
-        pr.decided_at = datetime.now(UTC)
-        pr.decided_by_id = actor.id
-        pr.decision_comment = payload.comment
-    elif instance.status == "returned":
-        pr.status = PRStatus.RETURNED.value
-        pr.decided_at = datetime.now(UTC)
-        pr.decided_by_id = actor.id
-        pr.decision_comment = payload.comment
+    audit_meta: dict[str, JSONValue] | None = (
+        {"return_target": payload.return_target} if payload.action == "return" else None
+    )
     await _audit(
         db,
         actor,
@@ -594,6 +594,7 @@ async def decide_pr(
         "purchase_requisition",
         str(pr.id),
         comment=payload.comment,
+        metadata=audit_meta,
     )
     await db.commit()
     result = await _load_pr(db, pr.id)
@@ -608,11 +609,24 @@ async def cancel_pr(
     pr_id: UUID,
     reason: str | None = None,
 ) -> PurchaseRequisition:
+    from app.models import ApprovalBizType
+    from app.services import pr_triage as triage_svc
+
     pr = await get_pr(db, actor, pr_id)
+    pr = await triage_svc._load_pr_locked(db, pr.id)
+    if pr is None:
+        raise HTTPException(404, "pr.not_found")
     is_owner = pr.requester_id == actor.id
     if not is_owner and actor.role not in _PR_CANCEL_MANAGEMENT_ROLES:
         raise HTTPException(403, "insufficient_role")
-    if pr.status != PRStatus.APPROVED.value:
+
+    cancellable = {
+        PRStatus.PENDING_IT_REVIEW.value,
+        PRStatus.PENDING_PROCUREMENT_REVIEW.value,
+        PRStatus.SUBMITTED.value,
+        PRStatus.APPROVED.value,
+    }
+    if pr.status not in cancellable:
         raise HTTPException(409, "pr.cannot_cancel_non_approved")
 
     po_count = (
@@ -621,7 +635,14 @@ async def cancel_pr(
     if po_count:
         raise HTTPException(409, "pr.cannot_cancel_with_pos")
 
+    if pr.status == PRStatus.SUBMITTED.value:
+        await approval_svc.cancel_pending_instances_for_biz(
+            db, ApprovalBizType.PURCHASE_REQUISITION.value, pr.id, reason="cancelled"
+        )
+
     pr.status = PRStatus.CANCELLED.value
+    pr.triage_assignee_id = None
+    pr.triage_entered_at = None
     pr.decided_at = datetime.now(UTC)
     pr.decided_by_id = actor.id
     pr.decision_comment = reason
@@ -1930,10 +1951,16 @@ async def _load_pr(db: AsyncSession, pr_id: UUID) -> PurchaseRequisition | None:
         .where(PurchaseRequisition.id == pr_id)
         .options(
             selectinload(PurchaseRequisition.items).selectinload(PRItem.fulfillment_links),
+            selectinload(PurchaseRequisition.items).selectinload(PRItem.item),
             selectinload(PurchaseRequisition.requester),
             selectinload(PurchaseRequisition.company),
             selectinload(PurchaseRequisition.department),
             selectinload(PurchaseRequisition.cost_center),
+            selectinload(PurchaseRequisition.expense_type),
+            selectinload(PurchaseRequisition.procurement_category),
+            selectinload(PurchaseRequisition.triage_assignee),
+            selectinload(PurchaseRequisition.it_reviewed_by),
+            selectinload(PurchaseRequisition.procurement_reviewed_by),
             selectinload(PurchaseRequisition.collaborators),
         )
     )
@@ -2139,6 +2166,8 @@ _SUPPLIER_QUOTE_SOURCE_TYPE = price_sources.SUPPLIER_QUOTE
 
 async def delete_pr(db: AsyncSession, actor: User, pr_id: UUID) -> None:
     pr = await get_pr(db, actor, pr_id)
+    if pr.requester_id != actor.id and actor.role != UserRole.ADMIN.value:
+        raise HTTPException(403, "insufficient_role")
     deletable_statuses = {
         PRStatus.DRAFT.value,
         PRStatus.RETURNED.value,
@@ -2147,6 +2176,14 @@ async def delete_pr(db: AsyncSession, actor: User, pr_id: UUID) -> None:
     }
     if pr.status not in deletable_statuses:
         raise HTTPException(409, "pr.cannot_delete_active")
+    await _audit(
+        db,
+        actor,
+        "pr.deleted",
+        "purchase_requisition",
+        str(pr.id),
+        metadata={"pr_number": pr.pr_number, "title": pr.title},
+    )
     await db.delete(pr)
     await db.commit()
 

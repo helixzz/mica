@@ -239,6 +239,11 @@ class ItemCreate(BaseModel):
     uom: str = Field(default="EA", min_length=1, max_length=16)
     specification: str | None = None
     requires_serial: bool = False
+    catalog_visibility: Literal["public", "internal"] = "internal"
+    catalog_guide_price: Decimal | None = Field(default=None, ge=0)
+    skip_it_review: bool = False
+    default_expense_type_id: UUID | None = None
+    allow_auto_procurement_pass: bool = False
 
     @field_validator("code")
     @classmethod
@@ -255,6 +260,11 @@ class ItemUpdate(BaseModel):
     specification: str | None = None
     requires_serial: bool | None = None
     is_enabled: bool | None = None
+    catalog_visibility: Literal["public", "internal"] | None = None
+    catalog_guide_price: Decimal | None = Field(default=None, ge=0)
+    skip_it_review: bool | None = None
+    default_expense_type_id: UUID | None = None
+    allow_auto_procurement_pass: bool | None = None
 
     @field_validator("code")
     @classmethod
@@ -276,6 +286,11 @@ class ItemOut(BaseModel):
     requires_serial: bool = False
     is_enabled: bool
     is_deleted: bool
+    catalog_visibility: str = "internal"
+    catalog_guide_price: Decimal | None = None
+    skip_it_review: bool = False
+    default_expense_type_id: UUID | None = None
+    allow_auto_procurement_pass: bool = False
     created_at: datetime
     updated_at: datetime
 
@@ -286,6 +301,7 @@ class DeliveryAddressIn(BaseModel):
     contact_phone: str = Field(..., min_length=1, max_length=32)
     detail: str = Field(..., min_length=1)
     is_shared: bool = False
+    shared_scope: Literal["public", "restricted"] = "restricted"
 
 
 class DeliveryAddressUpdateIn(BaseModel):
@@ -294,6 +310,7 @@ class DeliveryAddressUpdateIn(BaseModel):
     contact_phone: str | None = Field(default=None, min_length=1, max_length=32)
     detail: str | None = Field(default=None, min_length=1)
     is_active: bool | None = None
+    shared_scope: Literal["public", "restricted"] | None = None
 
 
 class DeliveryAddressOut(BaseModel):
@@ -306,6 +323,7 @@ class DeliveryAddressOut(BaseModel):
     owner_id: UUID | None = None
     company_id: UUID | None = None
     is_shared: bool = False
+    shared_scope: str = "restricted"
     usage_count: int = 0
     last_used_at: datetime | None = None
     is_active: bool = True
@@ -321,13 +339,15 @@ class PRItemIn(BaseModel):
     supplier_id: UUID | None = None
     qty: Decimal = Field(..., gt=0)
     uom: str = "EA"
-    unit_price: Decimal = Field(..., ge=0)
+    unit_price: Decimal | None = Field(default=None, ge=0)
 
 
 class PRItemOut(PRItemIn):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
     amount: Decimal
+    fulfilled_internally: bool = False
+    internal_fulfillment_note: str | None = None
     fulfilled_qty: Decimal | None = None
     is_fully_fulfilled: bool | None = None
     fulfillment_breakdown: dict[str, Decimal] | None = None
@@ -336,6 +356,7 @@ class PRItemOut(PRItemIn):
 class PRCreateIn(BaseModel):
     title: str = Field(..., min_length=1, max_length=255)
     business_reason: str | None = None
+    request_category: Literal["it_hardware", "software", "general"] = "general"
     department_id: UUID | None = None
     company_id: UUID | None = None
     cost_center_id: UUID | None = None
@@ -356,6 +377,7 @@ class PRCreateIn(BaseModel):
 class PRUpdateIn(BaseModel):
     title: str | None = None
     business_reason: str | None = None
+    request_category: Literal["it_hardware", "software", "general"] | None = None
     department_id: UUID | None = None
     company_id: UUID | None = None
     cost_center_id: UUID | None = None
@@ -375,10 +397,89 @@ class PRUpdateIn(BaseModel):
 class PRDecisionIn(BaseModel):
     action: Literal["approve", "reject", "return"]
     comment: str | None = None
+    return_target: Literal["requester", "procurement"] = "requester"
 
 
 class PRCancelIn(BaseModel):
     reason: str | None = Field(default=None, max_length=2000)
+
+
+class PRITReviewItemUpdate(BaseModel):
+    line_id: UUID
+    item_id: UUID | None = None
+    item_name: str | None = Field(default=None, min_length=1, max_length=255)
+    specification: str | None = None
+    qty: Decimal | None = Field(default=None, gt=0)
+    uom: str | None = Field(default=None, min_length=1, max_length=16)
+    fulfilled_internally: bool | None = None
+    internal_fulfillment_note: str | None = None
+
+
+class PRITReviewIn(BaseModel):
+    action: Literal["approve_external", "fulfill_internally", "return"]
+    comment: str | None = Field(default=None, max_length=2000)
+    internal_fulfillment_note: str | None = Field(default=None, max_length=2000)
+    item_updates: list[PRITReviewItemUpdate] = Field(default_factory=list)
+
+
+class PRProcurementItemUpdate(BaseModel):
+    line_id: UUID
+    item_id: UUID | None = None
+    item_name: str | None = Field(default=None, min_length=1, max_length=255)
+    specification: str | None = None
+    qty: Decimal | None = Field(default=None, gt=0)
+    uom: str | None = Field(default=None, min_length=1, max_length=16)
+    unit_price: Decimal | None = Field(default=None, ge=0)
+
+
+class PRProcurementReviewIn(BaseModel):
+    action: Literal["push_approval", "return"]
+    comment: str | None = Field(default=None, max_length=2000)
+    cost_center_id: UUID | None = None
+    expense_type_id: UUID | None = None
+    procurement_category_id: UUID | None = None
+    currency: str | None = None
+    item_updates: list[PRProcurementItemUpdate] = Field(default_factory=list)
+
+
+class PREmployeeReceiptItemOut(BaseModel):
+    pr_item_id: UUID
+    line_no: int
+    item_name: str
+    specification: str | None = None
+    uom: str
+    qty_ordered: Decimal
+    qty_shipped: Decimal
+    qty_received: Decimal
+    qty_pending_receipt: Decimal
+    fulfilled_internally: bool = False
+    internal_fulfillment_note: str | None = None
+
+
+class PREmployeeFulfillmentOut(BaseModel):
+    pr_id: UUID
+    stage: Literal[
+        "not_started",
+        "sourcing",
+        "ordered",
+        "in_transit",
+        "partially_received",
+        "received",
+        "fulfilled_internally",
+    ]
+    can_confirm_receipt: bool = False
+    pending_receipt_count: int = 0
+    items: list[PREmployeeReceiptItemOut] = Field(default_factory=list)
+
+
+class PRConfirmReceiptLineIn(BaseModel):
+    pr_item_id: UUID
+    qty_received: Decimal = Field(..., gt=0)
+
+
+class PRConfirmReceiptIn(BaseModel):
+    lines: list[PRConfirmReceiptLineIn] = Field(default_factory=list)
+    notes: str | None = Field(default=None, max_length=2000)
 
 
 class PROut(BaseModel):
@@ -397,7 +498,25 @@ class PROut(BaseModel):
     cost_center_id: UUID | None = None
     cost_center_name: str = ""
     expense_type_id: UUID | None = None
+    expense_type_name: str = ""
     procurement_category_id: UUID | None = None
+    procurement_category_name: str = ""
+    request_category: str = "general"
+    intake_track: str = "standard"
+    requester_estimated_total: Decimal | None = None
+    returned_from_stage: str | None = None
+    triage_assignee_id: UUID | None = None
+    triage_assignee_name: str = ""
+    triage_entered_at: datetime | None = None
+    it_reviewed_by_id: UUID | None = None
+    it_reviewed_by_name: str = ""
+    it_reviewed_at: datetime | None = None
+    it_review_comment: str | None = None
+    procurement_reviewed_by_id: UUID | None = None
+    procurement_reviewed_by_name: str = ""
+    procurement_reviewed_at: datetime | None = None
+    procurement_review_comment: str | None = None
+    internal_fulfillment_note: str | None = None
     currency: str
     total_amount: Decimal
     required_date: date | None
@@ -439,6 +558,36 @@ class PROut(BaseModel):
                         if hasattr(data, "cost_center") and data.cost_center
                         else ""
                     )
+                elif field_name == "expense_type_name":
+                    result["expense_type_name"] = (
+                        data.expense_type.label_zh
+                        if hasattr(data, "expense_type") and data.expense_type
+                        else ""
+                    )
+                elif field_name == "procurement_category_name":
+                    result["procurement_category_name"] = (
+                        data.procurement_category.label_zh
+                        if hasattr(data, "procurement_category") and data.procurement_category
+                        else ""
+                    )
+                elif field_name == "triage_assignee_name":
+                    result["triage_assignee_name"] = (
+                        data.triage_assignee.display_name
+                        if hasattr(data, "triage_assignee") and data.triage_assignee
+                        else ""
+                    )
+                elif field_name == "it_reviewed_by_name":
+                    result["it_reviewed_by_name"] = (
+                        data.it_reviewed_by.display_name
+                        if hasattr(data, "it_reviewed_by") and data.it_reviewed_by
+                        else ""
+                    )
+                elif field_name == "procurement_reviewed_by_name":
+                    result["procurement_reviewed_by_name"] = (
+                        data.procurement_reviewed_by.display_name
+                        if hasattr(data, "procurement_reviewed_by") and data.procurement_reviewed_by
+                        else ""
+                    )
                 elif field_name == "collaborators":
                     result["collaborators"] = [
                         {"id": str(u.id), "display_name": u.display_name}
@@ -471,6 +620,12 @@ class PROut(BaseModel):
                             "uom": it.uom,
                             "unit_price": it.unit_price,
                             "amount": it.amount,
+                            "fulfilled_internally": bool(
+                                getattr(it, "fulfilled_internally", False)
+                            ),
+                            "internal_fulfillment_note": getattr(
+                                it, "internal_fulfillment_note", None
+                            ),
                             "fulfilled_qty": fulfilling_qty,
                             "is_fully_fulfilled": fulfilling_qty >= Decimal(str(it.qty)),
                             "fulfillment_breakdown": breakdown,
@@ -490,6 +645,10 @@ class PRListOut(BaseModel):
     title: str
     status: str
     requester_id: UUID
+    request_category: str = "general"
+    intake_track: str = "standard"
+    triage_assignee_id: UUID | None = None
+    triage_entered_at: datetime | None = None
     currency: str
     total_amount: Decimal
     expected_delivery_date: date | None = None
