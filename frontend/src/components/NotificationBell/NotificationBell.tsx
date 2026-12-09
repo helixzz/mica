@@ -27,6 +27,8 @@ export const getCategoryIconAndColor = (category: string, token: any) => {
   switch (category) {
     case 'approval':
       return { icon: <AuditOutlined />, color: token.colorPrimary };
+    case 'triage':
+      return { icon: <AuditOutlined />, color: token.colorInfo };
     case 'po_created':
       return { icon: <FileTextOutlined />, color: token.colorInfo };
     case 'payment_pending':

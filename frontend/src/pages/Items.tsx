@@ -233,6 +233,19 @@ export default function ItemsPage() {
           <Form.Item name="uom" label={t('item.uom_label')} tooltip={t('item.uom_help')} initialValue="EA"><Select options={[{ value: 'EA', label: 'EA' }, { value: 'SET', label: 'SET' }, { value: 'PCS', label: 'PCS' }, { value: 'LICENSE', label: 'LICENSE' }, { value: 'HOUR', label: 'HOUR' }]} /></Form.Item>
           <Form.Item name="specification" label={t('item.spec_label')} tooltip={t('item.spec_help')}><Input.TextArea rows={3} /></Form.Item>
           <Form.Item name="requires_serial" label={t('item.serial_required')} valuePropName="checked"><Switch /></Form.Item>
+          <Form.Item name="catalog_visibility" label={t('item.catalog_visibility')} initialValue="internal">
+            <Select
+              options={[
+                { value: 'internal', label: t('item.visibility_internal') },
+                { value: 'public', label: t('item.visibility_public') },
+              ]}
+            />
+          </Form.Item>
+          <Form.Item name="catalog_guide_price" label={t('item.catalog_guide_price')}>
+            <Input type="number" min={0} placeholder="¥" />
+          </Form.Item>
+          <Form.Item name="skip_it_review" label={t('item.skip_it_review')} valuePropName="checked"><Switch /></Form.Item>
+          <Form.Item name="allow_auto_procurement_pass" label={t('item.allow_auto_pass')} valuePropName="checked"><Switch /></Form.Item>
           {editingItem && <Form.Item name="is_enabled" label={t('item.active_label')} valuePropName="checked"><Switch /></Form.Item>}
         </Form>
       </Drawer>

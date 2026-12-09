@@ -23,6 +23,8 @@ const STATUS_TO_STATE: Record<string, SemanticState> = {
   arrived: 'info',
   finance_review: 'info',
   // Progress (Otter Brown)
+  pending_it_review: 'progress',
+  pending_procurement_review: 'progress',
   in_approval: 'progress',
   in_review: 'progress',
   in_transit: 'progress',
@@ -41,6 +43,7 @@ const STATUS_TO_STATE: Record<string, SemanticState> = {
   mismatched: 'warning',
   expiring: 'warning',
   // Success / Terminal Positive
+  fulfilled_internally: 'success',
   active: 'success',
   approved: 'success',
   awarded: 'success',

@@ -8,6 +8,7 @@ import {
   Empty,
   Input,
   Modal,
+  Radio,
   Skeleton,
   Space,
   Table,
@@ -23,7 +24,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { api, type ApprovalTask, type PurchaseRequisition } from '@/api'
 import { ResourcePreviewLink } from '@/components/ResourcePreview'
 import { StatusTag } from '@/components/ui/StatusTag'
-import { fmtAmountNode, fmtDateNode, fmtQtyNode } from '@/utils/format'
+import { fmtAmount, fmtAmountNode, fmtDateNode, fmtQtyNode } from '@/utils/format'
 
 type ApprovalAction = 'approve' | 'reject' | 'return'
 
@@ -41,6 +42,8 @@ export function ApprovalsPage() {
   const [historyLoading, setHistoryLoading] = useState(false)
   const [activeTab, setActiveTab] = useState<'pending' | 'history'>('pending')
   const [comment, setComment] = useState('')
+  const [returnTarget, setReturnTarget] = useState<'requester' | 'procurement' | null>(null)
+  const [returnPicking, setReturnPicking] = useState(false)
   const [acting, setActing] = useState(false)
   const [batchBusy, setBatchBusy] = useState(false)
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([])
@@ -110,6 +113,8 @@ export function ApprovalsPage() {
 
   const closeTask = () => {
     setComment('')
+    setReturnTarget(null)
+    setReturnPicking(false)
     setSearchParams((prev) => {
       prev.delete('task')
       return prev
@@ -118,14 +123,25 @@ export function ApprovalsPage() {
 
   const openTaskById = (taskId: string) => {
     setComment('')
+    setReturnTarget(null)
+    setReturnPicking(false)
     setSearchParams((prev) => {
       prev.set('task', taskId)
       return prev
     })
   }
 
+  const supportsDirectedReturn = Boolean(
+    prDetail && (prDetail.intake_track === 'employee' || prDetail.procurement_reviewed_at),
+  )
+
   const submit = async (action: ApprovalAction, advanceNext = false) => {
     if (!activeTask) return
+    if (action === 'return' && supportsDirectedReturn && !returnTarget) {
+      setReturnPicking(true)
+      void message.warning(t('approvals.select_return_target'))
+      return
+    }
     if ((action === 'reject' || action === 'return') && !comment.trim()) {
       void message.warning(t('approvals.reason_required', '退回或拒绝请先填写审批意见'))
       return
@@ -136,7 +152,11 @@ export function ApprovalsPage() {
         : null
     setActing(true)
     try {
-      await api.actOnApprovalTask(activeTask.id, { action, comment: comment || null })
+      await api.actOnApprovalTask(activeTask.id, {
+        action,
+        comment: comment || null,
+        ...(action === 'return' ? { return_target: returnTarget ?? 'requester' } : {}),
+      })
       message.success(t('approvals.action_done'))
       if (nextTask) {
         openTaskById(nextTask.id)
@@ -429,6 +449,34 @@ export function ApprovalsPage() {
               <Descriptions.Item label={t('approvals.stage')}>
                 {activeTask.stage_name}
               </Descriptions.Item>
+              {prDetail && (prDetail.cost_center_name || prDetail.expense_type_name) && (
+                <Descriptions.Item label={t('approvals.accounting_context')} span={2}>
+                  {[prDetail.cost_center_name, prDetail.expense_type_name, prDetail.procurement_category_name]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </Descriptions.Item>
+              )}
+              {prDetail?.it_review_comment && (
+                <Descriptions.Item label={t('journey.it_review')} span={2}>
+                  {prDetail.it_review_comment}
+                </Descriptions.Item>
+              )}
+              {prDetail &&
+                prDetail.requester_estimated_total &&
+                Number(prDetail.requester_estimated_total) > 0 &&
+                Math.abs(Number(prDetail.total_amount) - Number(prDetail.requester_estimated_total)) >= 1 && (
+                  <Descriptions.Item label={t('approvals.price_calibration')} span={2}>
+                    <Typography.Text type="warning" strong>
+                      {fmtAmount(prDetail.requester_estimated_total, prDetail.currency)} →{' '}
+                      {fmtAmount(prDetail.total_amount, prDetail.currency)}
+                    </Typography.Text>
+                    {prDetail.procurement_review_comment ? (
+                      <Typography.Text type="secondary" style={{ marginLeft: 8 }}>
+                        {prDetail.procurement_review_comment}
+                      </Typography.Text>
+                    ) : null}
+                  </Descriptions.Item>
+                )}
               {prDetail?.business_reason && (
                 <Descriptions.Item label={t('field.business_reason')} span={2}>
                   <Typography.Paragraph style={{ margin: 0, whiteSpace: 'pre-wrap' }}>
@@ -496,6 +544,27 @@ export function ApprovalsPage() {
                 hours: waitingHours(activeTask.assigned_at).toFixed(1),
               })}
             </Typography.Text>
+            {supportsDirectedReturn && (returnPicking || returnTarget !== null) && (
+              <div
+                style={{
+                  padding: '8px 12px',
+                  border: '1px solid var(--color-border-secondary)',
+                  borderRadius: 6,
+                }}
+              >
+                <Typography.Text strong style={{ display: 'block', marginBottom: 6, fontSize: 13 }}>
+                  {t('approvals.return_target_label')}
+                </Typography.Text>
+                <Radio.Group
+                  value={returnTarget}
+                  onChange={(e) => setReturnTarget(e.target.value)}
+                  style={{ display: 'flex', flexDirection: 'column', gap: 6 }}
+                >
+                  <Radio value="requester">{t('approvals.return_to_requester')}</Radio>
+                  <Radio value="procurement">{t('approvals.return_to_procurement')}</Radio>
+                </Radio.Group>
+              </div>
+            )}
             <Input.TextArea
               rows={3}
               value={comment}

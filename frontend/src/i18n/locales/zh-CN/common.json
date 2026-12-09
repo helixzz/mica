@@ -152,7 +152,8 @@
     "copy": "复制",
     "enable_selected": "启用所选",
     "disable_selected": "禁用所选",
-    "upload": "上传"
+    "upload": "上传",
+    "withdraw": "撤回"
   },
   "address": {
     "select_placeholder": "从地址簿选择",
@@ -171,7 +172,10 @@
     "label_placeholder": "例如：张江机房 A 区",
     "shared": "公司共享地址",
     "shared_help": "开启后全公司可选；仅管理员与采购经理可维护共享地址",
-    "shared_badge": "共享"
+    "shared_badge": "共享",
+    "shared_scope": "共享范围",
+    "scope_public": "全员可见办公地址",
+    "scope_restricted": "受限场地（机房 / 库房）"
   },
   "field": {
     "invoice_amount": "发票金额",
@@ -303,15 +307,19 @@
     "complete": "已完成",
     "unmatched": "未匹配",
     "due": "到期",
-    "partially_paid": "部分付款"
+    "partially_paid": "部分付款",
+    "pending_it_review": "待 IT 预审",
+    "pending_procurement_review": "待采购初审",
+    "fulfilled_internally": "已内部满足"
   },
   "role": {
     "admin": "管理员",
-    "requester": "需求方",
-    "it_buyer": "IT 采购员",
+    "requester": "普通员工",
+    "it_buyer": "采购专员",
     "dept_manager": "部门负责人",
     "finance_auditor": "财务审核",
-    "procurement_mgr": "采购经理"
+    "procurement_mgr": "采购经理",
+    "it_specialist": "IT 专员"
   },
   "auth": {
     "or_continue_with": "或使用以下方式继续",
@@ -354,7 +362,8 @@
     "created": "已创建",
     "deleted": "已删除",
     "invoice_date_not_recognised": "AI 未识别出发票日期，当前填写的是今天，请核对后再提交",
-    "invoice_date_from_ai": "发票日期取自 AI 识别结果"
+    "invoice_date_from_ai": "发票日期取自 AI 识别结果",
+    "action_success": "操作已完成"
   },
   "placeholder": {
     "enter_username": "请输入用户名",
@@ -958,7 +967,10 @@
     "collaborator_not_found": "未找到匹配的用户",
     "collaborator_candidates_failed": "无法加载可添加的用户列表，请稍后重试",
     "collaborator_added": "已添加协作者",
-    "no_collaborators": "暂无协作者"
+    "no_collaborators": "暂无协作者",
+    "confirm_withdraw_title": "撤回此申请至草稿？",
+    "confirm_withdraw_body": "撤回后可继续修改内容并重新提交。",
+    "withdraw_success": "已撤回至草稿"
   },
   "apiTokens": {
     "title": "API 令牌",
@@ -1406,7 +1418,13 @@
     "code_tooltip": "编码会根据名称自动生成，可手动调整。仅允许大写字母、数字、连字符与下划线。",
     "code_format_error": "编码仅允许大写字母、数字、连字符 - 与下划线 _",
     "sku_picker_label": "选择 SKU",
-    "item_name_tooltip_after_pick": "选中 SKU 后会自动填入名称，但你仍可调整为 PO 上要写的实际描述。"
+    "item_name_tooltip_after_pick": "选中 SKU 后会自动填入名称，但你仍可调整为 PO 上要写的实际描述。",
+    "catalog_visibility": "目录可见性",
+    "visibility_internal": "仅内部（IT/采购）",
+    "visibility_public": "全员公开目录",
+    "catalog_guide_price": "员工目录参考价",
+    "skip_it_review": "免 IT 技术预审",
+    "allow_auto_pass": "允许标准品低值直通"
   },
   "contract": {
     "company_label": "我司采购主体",
@@ -2066,6 +2084,97 @@
     "open_in_mica": "在 Mica 中查看完整申请",
     "deep_link_missing": "该审批任务已处理，或当前账号无权处理",
     "action_done": "审批已提交",
-    "action_failed": "操作失败，请重试"
+    "action_failed": "操作失败，请重试",
+    "return_target_label": "请选择退回目标",
+    "return_to_requester": "退回给申请人（修改需求 / 数量 / 理由）",
+    "return_to_procurement": "退回给采购（调整财务编码 / 核价）",
+    "select_return_target": "请先选择退回目标（申请人或采购）",
+    "accounting_context": "财务归属",
+    "price_calibration": "核价变动"
+  },
+  "employee_pr": {
+    "my_requests": "我的申请",
+    "new_btn": "发起申请",
+    "new_title": "发起采购申请",
+    "edit_title": "修改采购申请",
+    "category_label": "需求类别",
+    "cat_it_hardware": "IT 设备",
+    "cat_software": "软件",
+    "cat_general": "其他杂项",
+    "separate_general_hint": "如需同时申请非 IT 杂项，建议单独发起一单以加快处理",
+    "item_placeholder": "输入品名或搜索标准目录（第 {{index}} 项）",
+    "spec_placeholder": "规格型号、配置要求或参考商品链接（选填）",
+    "est_price_optional": "预估单价（选填）",
+    "guide_price_short": "参考 {{price}}",
+    "reason_placeholder": "简要说明使用人、使用场景或替换原因",
+    "deliver_to": "送到",
+    "delivery_unset": "未填写收货地址",
+    "change_delivery": "修改",
+    "collapse_delivery": "收起",
+    "est_total": "预估总额",
+    "tbd_price": "待采购核价",
+    "auto_title_multi": "{{first}} 等 {{count}} 项",
+    "at_least_one_item": "请至少填写一项需要采购的物品",
+    "route_fast_track": "标准品直通 · 提交后自动补全编码并直接送审",
+    "route_with_it": "提交后：IT 预审 → 采购核价 → 部门审批",
+    "route_without_it": "提交后：采购核价 → 部门审批",
+    "filter_in_progress": "处理中",
+    "filter_action_needed": "需我处理",
+    "filter_done": "已完成"
+  },
+  "journey": {
+    "submitted": "提交需求",
+    "draft_editing": "草稿编辑中",
+    "waiting_resubmit": "待修改重提",
+    "it_review": "IT 预审",
+    "waiting_it": "待 IT 预审",
+    "procurement_review": "采购核价",
+    "waiting_procurement": "待采购受理",
+    "waiting_person": "待 {{name}}",
+    "approval": "审批",
+    "in_approval": "审批中",
+    "fulfillment": "采购与交付",
+    "fulfillment_sourcing": "采购处理中",
+    "fulfillment_ordered": "已下单",
+    "fulfillment_in_transit": "运输中",
+    "fulfillment_partial": "部分已签收",
+    "fulfillment_received": "已签收",
+    "fulfilled_internally": "IT 内部调拨满足",
+    "pending_receipt_count": "{{count}} 项待签收",
+    "returned_banner": "已被退回",
+    "edit_and_resubmit": "去修改重提",
+    "internal_pickup": "领取说明",
+    "internal_fulfilled_default": "IT 团队已通过内部库存/现有授权满足本次需求",
+    "receipt_prompt": "您有 {{count}} 项物品可确认收货",
+    "confirm_receipt_btn": "确认已收到",
+    "confirm_receipt_title": "确认已收到货物？",
+    "confirm_receipt_body": "确认后将自动记录本次到货并同步给采购与财务团队。",
+    "receipt_confirmed_success": "已确认收货，谢谢配合！",
+    "price_calibrated_note": "采购核价调整：{{from}} → {{to}}"
+  },
+  "triage": {
+    "it_panel_title": "IT 预审工作区",
+    "proc_panel_title": "采购初审与编码补全",
+    "assigned_to": "当前处理：{{name}}",
+    "claim_btn": "认领处理",
+    "claimed_success": "已认领该申请",
+    "apply_dept_suggestions": "填入部门常用编码",
+    "suggestions_applied": "已带入该部门近 30 天常用编码",
+    "internal_stock_col": "内部库存",
+    "from_stock": "库房现货满足",
+    "it_comment_placeholder": "填写 IT 选型/库存审核意见（选填）",
+    "pickup_note_placeholder": "若库房有现货，填写领取地点/联系人",
+    "it_pass_external": "通过 · 需外采",
+    "it_fulfill_internally": "全部由内部库存满足",
+    "return_to_requester": "退回申请人补充",
+    "approver_returned_note": "审批人退回采购修正：{{comment}}",
+    "link_sku": "关联正式 SKU（选填）",
+    "calibrated_unit_price": "校准单价",
+    "employee_est": "员工原估",
+    "calibrated_total": "核价总额",
+    "price_jump_comment_hint": "涨幅超过阈值，推送前请填写核价说明",
+    "price_jump_comment_required": "请填写核价上浮说明（必填）",
+    "proc_comment_placeholder": "核价/编码备注（选填）",
+    "push_to_approval": "补全并推送审批"
   }
 }
