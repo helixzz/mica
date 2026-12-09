@@ -518,6 +518,7 @@ _ALLOWED_CONTRACT_EDIT_FIELDS: frozenset[str] = frozenset(
         "expense_type_id",
         "procurement_category_id",
         "owner_id",
+        "collaborator_ids",
         "renewal_reminder_days",
     }
 )
@@ -584,6 +585,8 @@ async def update_contract(
         value = updates[field]
         if field == "total_amount" and value is not None:
             value = _as_decimal(value)
+        elif field == "collaborator_ids":
+            value = [str(u) for u in dict.fromkeys(value)] if value else None
         previous = getattr(contract, field)
         if previous != value:
             setattr(contract, field, value)

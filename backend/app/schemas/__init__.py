@@ -946,6 +946,7 @@ class ContractCreateIn(BaseModel):
     expense_type_id: UUID | None = None
     procurement_category_id: UUID | None = None
     owner_id: UUID | None = None
+    collaborator_ids: list[UUID] | None = None
     parent_contract_id: UUID | None = None
     renewal_reminder_days: int = Field(default=60, ge=0, le=365)
     auto_generate_schedules: bool = True
@@ -976,6 +977,7 @@ class ContractUpdateIn(BaseModel):
     expense_type_id: UUID | None = None
     procurement_category_id: UUID | None = None
     owner_id: UUID | None = None
+    collaborator_ids: list[UUID] | None = None
     renewal_reminder_days: int | None = Field(default=None, ge=0, le=365)
 
 
@@ -1016,6 +1018,7 @@ class ContractOut(BaseModel):
     procurement_category_id: UUID | None = None
     owner_id: UUID | None = None
     owner_name: str | None = None
+    collaborator_ids: list[str] | None = None
     parent_contract_id: UUID | None = None
     renewal_reminder_days: int = 60
     title: str
@@ -1085,6 +1088,7 @@ class MonthlyBillOut(BaseModel):
     cost_center_name: str | None = None
     owner_id: UUID | None = None
     owner_name: str | None = None
+    collaborator_ids: list[str] = Field(default_factory=list)
     currency: str
     installment_no: int
     billing_period: str | None = None

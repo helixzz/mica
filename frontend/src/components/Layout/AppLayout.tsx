@@ -113,8 +113,28 @@ export function AppLayout() {
   }, [])
   const isRequester = user?.role === 'requester'
   const isItSpecialist = user?.role === 'it_specialist'
+  const [requesterRecurringAccess, setRequesterRecurringAccess] = useState(false)
   const hideSider = isRequester
   const homePath = isRequester || isItSpecialist ? '/purchase-requisitions' : '/dashboard'
+
+  useEffect(() => {
+    if (!isRequester || !user) {
+      setRequesterRecurringAccess(false)
+      return
+    }
+    let alive = true
+    void import('@/api')
+      .then(({ api }) => api.getMyRecurringAccess())
+      .then((res) => {
+        if (alive) setRequesterRecurringAccess(Boolean(res.has_recurring_access))
+      })
+      .catch(() => {
+        if (alive) setRequesterRecurringAccess(false)
+      })
+    return () => {
+      alive = false
+    }
+  }, [isRequester, user])
 
   const onLogout = () => {
     logout()
@@ -233,6 +253,23 @@ export function AppLayout() {
             )
           )}
           <Logo collapsed={!hideSider && !isMobile && collapsed} />
+          {isRequester && requesterRecurringAccess && (
+            <Space size={4} style={{ marginInlineStart: 16 }}>
+              <Link to="/purchase-requisitions">
+                <Button
+                  type={currentKey === '/purchase-requisitions' ? 'link' : 'text'}
+                  size="small"
+                >
+                  {t('nav.purchase_requisitions')}
+                </Button>
+              </Link>
+              <Link to="/contracts?tab=bills">
+                <Button type={currentKey === '/contracts' ? 'link' : 'text'} size="small">
+                  {t('recurring.nav_bills')}
+                </Button>
+              </Link>
+            </Space>
+          )}
         </div>
 
         {!isMobile && !isRequester && (

@@ -145,7 +145,11 @@ async def list_contracts(
     po_id: UUID | None = None,
     contract_type: str | None = None,
 ):
-    if user.role == UserRole.REQUESTER.value:
+    from app.core.scoping import has_assigned_recurring_contract
+
+    if user.role == UserRole.REQUESTER.value and not await has_assigned_recurring_contract(
+        db, user
+    ):
         raise HTTPException(403, "insufficient_role")
     return [
         _contract_to_out(c)
@@ -159,7 +163,11 @@ async def get_contract(
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
-    if user.role == UserRole.REQUESTER.value:
+    from app.core.scoping import has_assigned_recurring_contract
+
+    if user.role == UserRole.REQUESTER.value and not await has_assigned_recurring_contract(
+        db, user
+    ):
         raise HTTPException(403, "insufficient_role")
     c = await flow.get_contract(db, contract_id, actor=user)
     linked = await flow.list_linked_pos(db, contract_id)
@@ -210,7 +218,11 @@ async def list_linked_pos(
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
-    if user.role == UserRole.REQUESTER.value:
+    from app.core.scoping import has_assigned_recurring_contract
+
+    if user.role == UserRole.REQUESTER.value and not await has_assigned_recurring_contract(
+        db, user
+    ):
         raise HTTPException(403, "insufficient_role")
     await flow.get_contract(db, contract_id, actor=user)
     pos = await flow.list_linked_pos(db, contract_id)
@@ -225,6 +237,16 @@ async def list_linked_pos(
         }
         for p in pos
     ]
+
+
+@router.get("/recurring-bills/my-access", tags=["flow"])
+async def get_my_recurring_access(
+    user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    from app.services import recurring_spend as rec_svc
+
+    return await rec_svc.get_recurring_access(db, user)
 
 
 @router.post("/contracts/{contract_id}/generate-bills", tags=["flow"])

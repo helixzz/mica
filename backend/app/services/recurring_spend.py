@@ -302,6 +302,11 @@ async def create_recurring_contract(
         expense_type_id=payload.expense_type_id,
         procurement_category_id=payload.procurement_category_id,
         owner_id=owner.id,
+        collaborator_ids=(
+            [str(uid) for uid in dict.fromkeys(payload.collaborator_ids)]
+            if payload.collaborator_ids
+            else None
+        ),
         parent_contract_id=payload.parent_contract_id,
         renewal_reminder_days=payload.renewal_reminder_days,
         title=payload.title,
@@ -602,6 +607,9 @@ async def renew_recurring_contract(
         expense_type_id=old.expense_type_id,
         procurement_category_id=old.procurement_category_id,
         owner_id=old.owner_id,
+        collaborator_ids=(
+            [UUID(str(uid)) for uid in old.collaborator_ids] if old.collaborator_ids else None
+        ),
         parent_contract_id=old.id,
         renewal_reminder_days=old.renewal_reminder_days,
         currency=old.currency,
@@ -865,13 +873,14 @@ async def _has_active_payment_or_feishu(db: AsyncSession, schedule_id: UUID) -> 
 
 
 async def _assert_can_confirm_service(user: User, contract: Contract) -> None:
+    """Confirm right is decoupled from department/role: ONLY procurement exec fallback,
+    the contract's designated owner, or an explicitly listed backup collaborator."""
     if user.role in PROCUREMENT_EXEC_ROLES:
         return
-    if user.role == UserRole.IT_SPECIALIST.value:
-        if contract.owner_id == user.id or (
-            user.department_id is not None and contract.department_id == user.department_id
-        ):
-            return
+    if contract.owner_id == user.id:
+        return
+    if str(user.id) in (contract.collaborator_ids or []):
+        return
     raise HTTPException(403, "insufficient_role")
 
 
@@ -966,17 +975,18 @@ async def confirm_service_bill(
 
     new_instance_id: UUID | None = None
     if needs_approval:
-        submitter = contract.owner or actor
+        # Always bind submitter to the ACTUAL confirmer (actor) so SoD self-approval guard
+        # prevents whoever confirmed the over-budget bill from approving it themselves.
         label_period = schedule.billing_period or f"#{schedule.installment_no}"
         inst = await approval_svc.create_instance_for_pr(
             db,
-            submitter=submitter,
+            submitter=actor,
             biz_type=ApprovalBizType.RECURRING_BILL.value,
             biz_id=schedule.id,
             biz_number=schedule.bill_number or contract.contract_number,
             title=f"{contract.title} ({label_period})",
             amount=amount,
-            requester_id=submitter.id,
+            requester_id=actor.id,
             department_id=contract.department_id,
             cost_center_id=contract.cost_center_id,
             company_id=contract.company_id,
@@ -1074,6 +1084,36 @@ async def batch_confirm_fixed_bills(
 # --------------------------------------------------------------------------- #
 
 
+async def get_recurring_access(db: AsyncSession, actor: User) -> dict[str, object]:
+    """Lightweight capability probe for navigation (never exposes contract details)."""
+    from app.core.scoping import has_assigned_recurring_contract
+
+    if actor.role in FULL_ACCESS_ROLES or actor.role in (
+        UserRole.DEPT_MANAGER.value,
+        UserRole.IT_SPECIALIST.value,
+    ):
+        has_access = True
+    else:
+        has_access = await has_assigned_recurring_contract(db, actor)
+
+    if not has_access:
+        return {"has_recurring_access": False, "pending_count": 0}
+
+    current_period = datetime.now(UTC).date().strftime("%Y-%m")
+    bills = await list_monthly_bills(db, actor, billing_period=current_period)
+    pending = sum(
+        1
+        for b in bills
+        if b.status != ScheduleItemStatus.PAID.value
+        and (
+            b.service_confirmed_at is None
+            or b.exception_status
+            in (BillExceptionStatus.RETURNED.value, BillExceptionStatus.REJECTED.value)
+        )
+    )
+    return {"has_recurring_access": True, "pending_count": pending}
+
+
 async def list_monthly_bills(
     db: AsyncSession,
     actor: User,
@@ -1081,7 +1121,11 @@ async def list_monthly_bills(
     billing_period: str | None = None,
     contract_id: UUID | None = None,
 ) -> list[MonthlyBillOut]:
-    if actor.role == UserRole.REQUESTER.value:
+    from app.core.scoping import has_assigned_recurring_contract
+
+    if actor.role == UserRole.REQUESTER.value and not await has_assigned_recurring_contract(
+        db, actor
+    ):
         raise HTTPException(403, "insufficient_role")
 
     stmt = (
@@ -1163,6 +1207,7 @@ async def list_monthly_bills(
                 cost_center_name=contract.cost_center.label_zh if contract.cost_center else None,
                 owner_id=contract.owner_id,
                 owner_name=contract.owner.display_name if contract.owner else None,
+                collaborator_ids=list(contract.collaborator_ids or []),
                 currency=contract.currency,
                 installment_no=sched.installment_no,
                 billing_period=sched.billing_period,

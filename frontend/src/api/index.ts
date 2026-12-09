@@ -432,6 +432,7 @@ export interface Contract {
   procurement_category_id?: string | null
   owner_id?: string | null
   owner_name?: string | null
+  collaborator_ids?: string[] | null
   parent_contract_id?: string | null
   renewal_reminder_days?: number
   title: string
@@ -469,6 +470,7 @@ export interface MonthlyBill {
   cost_center_name: string | null
   owner_id: string | null
   owner_name: string | null
+  collaborator_ids?: string[]
   currency: string
   installment_no: number
   billing_period: string | null
@@ -2089,6 +2091,7 @@ export const api = {
     expense_type_id?: string | null
     procurement_category_id?: string | null
     owner_id?: string | null
+    collaborator_ids?: string[] | null
     renewal_reminder_days?: number
     auto_generate_schedules?: boolean
   }): Promise<Contract> {
@@ -2137,6 +2140,16 @@ export const api = {
     } = {},
   ): Promise<Contract> {
     const { data } = await client.post<Contract>(`/contracts/${contractId}/renew`, payload)
+    return data
+  },
+  async getMyRecurringAccess(): Promise<{
+    has_recurring_access: boolean
+    pending_count: number
+  }> {
+    const { data } = await client.get<{
+      has_recurring_access: boolean
+      pending_count: number
+    }>('/recurring-bills/my-access')
     return data
   },
   async listRecurringBills(params?: {

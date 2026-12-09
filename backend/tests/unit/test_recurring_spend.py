@@ -471,3 +471,156 @@ async def test_bimonthly_billing_cycle_generates_two_month_intervals(seeded_db_s
         ),
     )
     assert [s.billing_period for s in contract.schedules] == ["2026-07", "2026-09", "2026-11"]
+
+
+async def test_strict_recurring_rbac_collaborators_and_sod_no_self_approval(seeded_db_session):
+    db = seeded_db_session
+    alice = await _user(db, "alice")  # it_buyer
+    bob = await _user(db, "bob")  # dept_manager
+    dave = await _user(db, "dave")  # procurement_mgr
+    supplier = (await db.execute(select(Supplier).limit(1))).scalar_one()
+    cc = (await db.execute(select(CostCenter).limit(1))).scalar_one()
+
+    # Same-department IT specialists: owner, backup collaborator, and unrelated colleague
+    it_owner = await _make_user(
+        db,
+        role=UserRole.IT_SPECIALIST.value,
+        company_id=bob.company_id,
+        department_id=bob.department_id,
+        prefix="itown",
+    )
+    it_collab = await _make_user(
+        db,
+        role=UserRole.IT_SPECIALIST.value,
+        company_id=bob.company_id,
+        department_id=bob.department_id,
+        prefix="itcol",
+    )
+    it_peer = await _make_user(
+        db,
+        role=UserRole.IT_SPECIALIST.value,
+        company_id=bob.company_id,
+        department_id=bob.department_id,
+        prefix="itpeer",
+    )
+    biz_requester_owner = await _make_user(
+        db,
+        role=UserRole.REQUESTER.value,
+        company_id=bob.company_id,
+        department_id=bob.department_id,
+        prefix="reqown",
+    )
+    plain_requester = await _make_user(
+        db,
+        role=UserRole.REQUESTER.value,
+        company_id=bob.company_id,
+        department_id=bob.department_id,
+        prefix="reqplain",
+    )
+
+    c_it = await rec_svc.create_recurring_contract(
+        db,
+        alice,
+        ContractCreateIn(
+            contract_type="recurring_service",
+            title="核心机房托管（严格权限测试）",
+            supplier_id=supplier.id,
+            company_id=bob.company_id,
+            department_id=bob.department_id,
+            cost_center_id=cc.id,
+            owner_id=it_owner.id,
+            collaborator_ids=[it_collab.id],
+            service_category=ServiceCategory.IDC.value,
+            billing_mode=BillingMode.FIXED.value,
+            billing_cycle=BillingCycle.MONTHLY.value,
+            billing_day=10,
+            currency="CNY",
+            estimated_period_amount=Decimal("50000"),
+            monthly_budget_cap=Decimal("60000"),
+            total_amount=Decimal("100000"),
+            effective_date=date(2026, 12, 1),
+            expiry_date=date(2027, 1, 31),
+            auto_generate_schedules=True,
+        ),
+    )
+
+    # 1. Same-dept IT peer who is NOT owner or collaborator MUST NOT see or confirm!
+    with pytest.raises(HTTPException) as exc_peer_view:
+        await flow_svc.get_contract(db, c_it.id, actor=it_peer)
+    assert exc_peer_view.value.status_code == 403
+    with pytest.raises(HTTPException) as exc_peer_confirm:
+        await rec_svc.confirm_service_bill(
+            db, it_peer, c_it.schedules[0].id, ConfirmServiceBillIn()
+        )
+    assert exc_peer_confirm.value.status_code == 403
+
+    # 2. Same-dept dept_manager (bob) CAN view, but CANNOT confirm someone else's bill!
+    viewed_by_bob = await flow_svc.get_contract(db, c_it.id, actor=bob)
+    assert viewed_by_bob.id == c_it.id
+    with pytest.raises(HTTPException) as exc_bob_confirm:
+        await rec_svc.confirm_service_bill(db, bob, c_it.schedules[0].id, ConfirmServiceBillIn())
+    assert exc_bob_confirm.value.status_code == 403
+
+    # 3. Backup collaborator CAN view and confirm!
+    viewed_by_collab = await flow_svc.get_contract(db, c_it.id, actor=it_collab)
+    assert viewed_by_collab.id == c_it.id
+    confirmed_s0 = await rec_svc.confirm_service_bill(
+        db, it_collab, c_it.schedules[0].id, ConfirmServiceBillIn()
+    )
+    assert confirmed_s0.service_confirmed_by_id == it_collab.id
+
+    # 4. Business-line requester designated as owner CAN see & confirm ONLY their own contract;
+    #    plain requester with no assigned contracts remains fail-closed 403!
+    c_req = await rec_svc.create_recurring_contract(
+        db,
+        alice,
+        ContractCreateIn(
+            contract_type="recurring_service",
+            title="行情数据订阅（业务责任人）",
+            supplier_id=supplier.id,
+            company_id=bob.company_id,
+            department_id=bob.department_id,
+            cost_center_id=cc.id,
+            owner_id=biz_requester_owner.id,
+            service_category=ServiceCategory.SAAS.value,
+            billing_mode=BillingMode.FIXED.value,
+            billing_cycle=BillingCycle.MONTHLY.value,
+            billing_day=10,
+            currency="CNY",
+            estimated_period_amount=Decimal("10000"),
+            total_amount=Decimal("10000"),
+            effective_date=date(2026, 12, 1),
+            expiry_date=date(2026, 12, 31),
+            auto_generate_schedules=True,
+        ),
+    )
+    req_bills = await rec_svc.list_monthly_bills(db, biz_requester_owner)
+    assert {b.contract_id for b in req_bills} == {c_req.id}
+    with pytest.raises(HTTPException) as exc_req_other:
+        await flow_svc.get_contract(db, c_it.id, actor=biz_requester_owner)
+    assert exc_req_other.value.status_code == 403
+    req_confirmed = await rec_svc.confirm_service_bill(
+        db, biz_requester_owner, c_req.schedules[0].id, ConfirmServiceBillIn()
+    )
+    assert req_confirmed.service_confirmed_by_id == biz_requester_owner.id
+
+    with pytest.raises(HTTPException) as exc_plain:
+        await rec_svc.list_monthly_bills(db, plain_requester)
+    assert exc_plain.value.status_code == 403
+    access_plain = await rec_svc.get_recurring_access(db, plain_requester)
+    assert access_plain["has_recurring_access"] is False
+    access_owner = await rec_svc.get_recurring_access(db, biz_requester_owner)
+    assert access_owner["has_recurring_access"] is True
+
+    # 5. SoD anti-self-approval: when procurement_mgr (dave) confirms an over-cap bill,
+    #    exception approval MUST NOT be assigned to dave himself (must escalate to admin/other)!
+    s1 = await rec_svc.confirm_service_bill(
+        db,
+        dave,
+        c_it.schedules[1].id,
+        ConfirmServiceBillIn(confirmed_amount=Decimal("200000"), note="超额应急扩容"),
+    )
+    assert s1.exception_status == BillExceptionStatus.PENDING_APPROVAL.value
+    inst = await approval_svc.get_instance_for_biz(db, ApprovalBizType.RECURRING_BILL.value, s1.id)
+    assert inst is not None
+    assert all(task.assignee_id != dave.id for task in inst.tasks)
