@@ -24,6 +24,17 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.86.1',
+    date: '2026-12-11',
+    items: [
+      {
+        kind: 'fix',
+        zh: '修复审批规则指定「特定审批人（approver_user_id）」在跨主体提交采购单时被标准化流程丢弃、进而触发 no_approver_found 500 报错的问题。',
+        en: 'Fixed specific stage approvers (approver_user_id) being stripped during stage normalization and added cross-company admin fallback to prevent no_approver_found errors.',
+      },
+    ],
+  },
+  {
     version: '1.86.0',
     date: '2026-12-10',
     items: [

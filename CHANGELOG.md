@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.86.1] — 2026-12-11
+
+### 修复
+- **审批路由与跨主体兜底（`no_approver_found`）**：修复 [approval.py](backend/app/services/approval.py) 中 `_normalize_stage` 在规整审批节点时遗漏保留 `approver_user_id` 的缺陷——此前规则配置了「指定审批人 + `approver_role='admin'`」且跨子公司（无本地管理员账号）提单时，不仅丢失指定审批人，还会因跳过全局管理员兜底而报 `500 no_approver_found`；现已完整保留 `approver_user_id` 并补齐跨主体管理员兜底。
+
 ## [v1.86.0] — 2026-12-10
 
 ### 安全与权限加固（周期服务最小权限 + 职责分离 SoD · 迁移 `0074`）
