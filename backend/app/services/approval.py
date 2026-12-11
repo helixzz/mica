@@ -68,11 +68,15 @@ def _normalize_stage(stage: Mapping[str, object]) -> dict[str, str | int]:
         approver_role,
         approver_role,
     )
-    return {
+    out: dict[str, str | int] = {
         "order": order,
         "approver_role": approver_role,
         "stage_name": stage_name,
     }
+    raw_uid = stage.get("approver_user_id")
+    if raw_uid is not None and str(raw_uid).strip():
+        out["approver_user_id"] = str(raw_uid).strip()
+    return out
 
 
 def _sort_stages(stages: Sequence[Mapping[str, object]]) -> list[dict[str, str | int]]:
@@ -138,29 +142,28 @@ async def _resolve_user_for_role(
         if users:
             return users
 
-    if approver_role != UserRole.ADMIN.value:
-        same_company_admins = list(
-            (
-                await db.execute(
-                    select(User).where(
-                        User.company_id == company_id,
-                        User.role == UserRole.ADMIN.value,
-                        User.is_active.is_(True),
-                    )
+    same_company_admins = list(
+        (
+            await db.execute(
+                select(User).where(
+                    User.company_id == company_id,
+                    User.role == UserRole.ADMIN.value,
+                    User.is_active.is_(True),
                 )
             )
-            .scalars()
-            .all()
         )
-        if same_company_admins:
-            return same_company_admins
-        admin_stmt = select(User).where(
-            User.role == UserRole.ADMIN.value,
-            User.is_active.is_(True),
-        )
-        admins = list((await db.execute(admin_stmt)).scalars().all())
-        if admins:
-            return admins
+        .scalars()
+        .all()
+    )
+    if same_company_admins:
+        return same_company_admins
+    admin_stmt = select(User).where(
+        User.role == UserRole.ADMIN.value,
+        User.is_active.is_(True),
+    )
+    admins = list((await db.execute(admin_stmt)).scalars().all())
+    if admins:
+        return admins
 
     raise HTTPException(500, "no_approver_found")
 

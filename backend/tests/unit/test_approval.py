@@ -799,3 +799,74 @@ async def test_rule_filter_falls_back_to_unrestricted_rule_when_specific_misses(
     assert matched is not None
     assert matched.id != it_only_rule.id
     assert (matched.department_ids is None) or (str(fin_dept.id) in matched.department_ids)
+
+
+async def test_rule_stage_preserves_approver_user_id_and_falls_back_for_cross_company_admin(
+    seeded_db_session,
+):
+    from app.core.security import hash_password
+    from app.models import ApprovalRule, Company, CostCenter
+
+    db = seeded_db_session
+    # Create a separate company with NO users of its own (e.g. a subsidiary like ENUMERAI)
+    sub_co = Company(code="SUBCO", name_zh="子公司测试")
+    db.add(sub_co)
+    await db.flush()
+
+    # Create a dedicated non-admin-named admin user in the parent company
+    parent_co = (await db.execute(select(Company).limit(1))).scalar_one()
+    specific_admin = User(
+        username=f"spec_admin_{uuid4().hex[:6]}",
+        email=f"spec_{uuid4().hex[:6]}@mica.local",
+        display_name="Specific Admin",
+        password_hash=hash_password("MicaDev2026!"),
+        role=UserRole.ADMIN.value,
+        company_id=parent_co.id,
+        is_active=True,
+    )
+    db.add(specific_admin)
+    cc = (await db.execute(select(CostCenter).limit(1))).scalar_one()
+    alice = await _alice(db)
+
+    rule = ApprovalRule(
+        name="Cross-company admin rule",
+        biz_type="purchase_requisition",
+        priority=1,
+        cost_center_ids=[str(cc.id)],
+        stages=[
+            {
+                "order": 1,
+                "stage_name": "成本中心负责人审批",
+                "approver_role": "admin",
+                "approver_user_id": str(specific_admin.id),
+            }
+        ],
+        is_active=True,
+    )
+    db.add(rule)
+    await db.flush()
+
+    inst = await svc.create_instance_for_pr(
+        db,
+        submitter=alice,
+        biz_type="purchase_requisition",
+        biz_id=uuid4(),
+        biz_number="PR-SPEC-0001",
+        title="Cross-company specific admin test",
+        amount=Decimal("1000"),
+        cost_center_id=cc.id,
+        company_id=sub_co.id,
+    )
+    tasks = (
+        (await db.execute(select(ApprovalTask).where(ApprovalTask.instance_id == inst.id)))
+        .scalars()
+        .all()
+    )
+    assert len(tasks) == 1
+    assert tasks[0].assignee_id == specific_admin.id
+
+    # Also verify fallback when approver_role='admin' and target company has zero admins
+    fallback_admins = await svc._resolve_user_for_role(
+        db, sub_co.id, None, UserRole.ADMIN.value, True
+    )
+    assert len(fallback_admins) >= 1
