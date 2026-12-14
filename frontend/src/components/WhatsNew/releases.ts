@@ -24,6 +24,17 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.87.1',
+    date: '2026-12-14',
+    items: [
+      {
+        kind: 'improvement',
+        zh: '采购申请详情页的进度条与基本信息栏现已实时展示当前审批节点与待审批人姓名（如「审批 · IT 办公室负责人审批」「待 Kenway Xiao · 7h」），方便申请人与同事快速了解进度与催办。',
+        en: 'PR detail info table and journey bar now display the live approval stage name and current pending approver(s) so requesters always know who holds the approval.',
+      },
+    ],
+  },
+  {
     version: '1.87.0',
     date: '2026-12-14',
     items: [

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.87.1] — 2026-12-14
+
+### 体验优化
+- **采购申请显示当前审批人与审批节点**：[pr_triage.py](backend/app/services/pr_triage.py) 新增 `attach_pr_current_approver`，在 `PROut` 返回 `current_approval_stage` 与 `current_approver_names`（预加载 `ApprovalTask.assignee`）；前端 [PRJourneyBar.tsx](frontend/src/components/PR/PRJourneyBar.tsx) 进度条与 [PRDetail.tsx](frontend/src/pages/PurchaseRequisitions/PRDetail.tsx) 详情信息表同步展示当前审批阶段与审批人姓名。
+
 ## [v1.87.0] — 2026-12-14
 
 ### 新增与优化
