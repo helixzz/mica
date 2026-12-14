@@ -84,4 +84,18 @@ describe('PRJourneyBar', () => {
     fireEvent.click(btn)
     expect(onConfirm).toHaveBeenCalledTimes(1)
   })
+
+  it('shows current approval stage and approver names when PR is submitted', () => {
+    renderWithProviders(
+      <PRJourneyBar
+        pr={makePR({
+          status: 'submitted',
+          current_approval_stage: 'IT 办公室负责人审批',
+          current_approver_names: ['Kenway Xiao'],
+        })}
+      />,
+    )
+    expect(screen.getByText(/IT 办公室负责人审批/)).toBeInTheDocument()
+    expect(screen.getByText(/journey\.waiting_person/)).toBeInTheDocument()
+  })
 })

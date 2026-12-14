@@ -535,6 +535,8 @@ class PROut(BaseModel):
     decided_at: datetime | None
     decided_by_id: UUID | None
     decision_comment: str | None
+    current_approver_names: list[str] = Field(default_factory=list)
+    current_approval_stage: str | None = None
     created_at: datetime
     updated_at: datetime
     items: list[PRItemOut]
@@ -1466,6 +1468,7 @@ class ApprovalTaskOut(BaseModel):
     stage_order: int
     stage_name: str
     assignee_id: UUID
+    assignee_name: str | None = None
     assignee_role: str | None
     status: str
     action: str | None
@@ -1480,6 +1483,33 @@ class ApprovalTaskOut(BaseModel):
     biz_amount: Decimal | None = None
     biz_currency: str | None = None
     submitter_name: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _fill_assignee_name(cls, value: Any) -> Any:
+        if isinstance(value, dict):
+            return value
+        from sqlalchemy import inspect as sa_inspect
+
+        try:
+            unloaded = sa_inspect(value).unloaded
+        except Exception:
+            unloaded = set()
+
+        assignee_name = (
+            getattr(getattr(value, "assignee", None), "display_name", None)
+            if "assignee" not in unloaded
+            else None
+        )
+        if assignee_name is None:
+            return value
+        data = {
+            field: getattr(value, field, None)
+            for field in cls.model_fields
+            if field != "assignee_name"
+        }
+        data["assignee_name"] = assignee_name
+        return data
 
 
 class ApprovalInstanceOut(BaseModel):

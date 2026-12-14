@@ -970,7 +970,8 @@
     "no_collaborators": "暂无协作者",
     "confirm_withdraw_title": "撤回此申请至草稿？",
     "confirm_withdraw_body": "撤回后可继续修改内容并重新提交。",
-    "withdraw_success": "已撤回至草稿"
+    "withdraw_success": "已撤回至草稿",
+    "current_approver_label": "当前审批人"
   },
   "apiTokens": {
     "title": "API 令牌",

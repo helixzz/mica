@@ -174,9 +174,13 @@ export function PRJourneyBar({
           : approvalDone
             ? 'done'
             : 'wait'
+    const approverNames = (pr.current_approver_names || []).filter(Boolean).join(' / ')
     list.push({
       key: 'approval',
-      label: t('journey.approval'),
+      label:
+        approvalState === 'active' && pr.current_approval_stage
+          ? `${t('journey.approval')} · ${pr.current_approval_stage}`
+          : t('journey.approval'),
       state: approvalState,
       meta:
         approvalState === 'done'
@@ -184,7 +188,12 @@ export function PRJourneyBar({
           : approvalState === 'error'
             ? t('status.rejected')
             : approvalState === 'active'
-              ? [t('journey.in_approval'), formatWaitDuration(pr.procurement_reviewed_at || pr.submitted_at)]
+              ? [
+                  approverNames
+                    ? t('journey.waiting_person', { name: approverNames })
+                    : t('journey.in_approval'),
+                  formatWaitDuration(pr.procurement_reviewed_at || pr.submitted_at),
+                ]
                   .filter(Boolean)
                   .join(' · ')
               : undefined,
