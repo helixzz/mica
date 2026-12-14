@@ -730,6 +730,13 @@ async def review_pr_by_procurement(
     now = datetime.now(UTC)
     diff: dict[str, object] = {}
 
+    if "company_id" in payload.model_fields_set and payload.company_id is not None:
+        if payload.company_id != pr.company_id:
+            diff["company_id"] = {
+                "old": str(pr.company_id) if pr.company_id else None,
+                "new": str(payload.company_id),
+            }
+            pr.company_id = payload.company_id
     if "cost_center_id" in payload.model_fields_set and payload.cost_center_id is not None:
         if payload.cost_center_id != pr.cost_center_id:
             diff["cost_center_id"] = {

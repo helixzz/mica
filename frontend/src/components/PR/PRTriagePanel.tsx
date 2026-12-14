@@ -56,10 +56,12 @@ export function PRTriagePanel({ pr, onUpdated }: PRTriagePanelProps) {
   >({})
 
   // Procurement coding & pricing edits
+  const [companies, setCompanies] = useState<{ id: string; name_zh: string }[]>([])
   const [costCenters, setCostCenters] = useState<{ id: string; label_zh: string }[]>([])
   const [expenseTypes, setExpenseTypes] = useState<{ id: string; label_zh: string }[]>([])
   const [categories, setCategories] = useState<ClassificationItem[]>([])
   const [catalogItems, setCatalogItems] = useState<Item[]>([])
+  const [companyId, setCompanyId] = useState<string | null>(pr.company_id)
   const [costCenterId, setCostCenterId] = useState<string | null>(pr.cost_center_id)
   const [expenseTypeId, setExpenseTypeId] = useState<string | null>(pr.expense_type_id)
   const [categoryId, setCategoryId] = useState<string | null>(pr.procurement_category_id)
@@ -86,6 +88,7 @@ export function PRTriagePanel({ pr, onUpdated }: PRTriagePanelProps) {
     setItLines(mapIt)
     setProcPrices(mapPrice)
     setProcItemIds(mapItem)
+    setCompanyId(pr.company_id)
     setCostCenterId(pr.cost_center_id)
     setExpenseTypeId(pr.expense_type_id)
     setCategoryId(pr.procurement_category_id)
@@ -93,6 +96,7 @@ export function PRTriagePanel({ pr, onUpdated }: PRTriagePanelProps) {
 
   useEffect(() => {
     if (!canProcReview) return
+    void api.companies().then(setCompanies).catch(() => {})
     void api.listCostCenters().then(setCostCenters).catch(() => {})
     void api.listLookupValues('expense_type').then(setExpenseTypes).catch(() => {})
     void api
@@ -168,6 +172,7 @@ export function PRTriagePanel({ pr, onUpdated }: PRTriagePanelProps) {
       const updated = await api.procurementReviewPR(pr.id, {
         action,
         comment: comment.trim() || null,
+        company_id: companyId,
         cost_center_id: costCenterId,
         expense_type_id: expenseTypeId,
         procurement_category_id: categoryId,
@@ -309,7 +314,17 @@ export function PRTriagePanel({ pr, onUpdated }: PRTriagePanelProps) {
             </Text>
           )}
           <Row gutter={12}>
-            <Col xs={24} md={8}>
+            <Col xs={24} md={6}>
+              <div style={{ fontSize: 12, marginBottom: 4 }}>{t('pr.company_label')} *</div>
+              <Select
+                style={{ width: '100%' }}
+                value={companyId ?? undefined}
+                onChange={(v) => setCompanyId(v ?? null)}
+                placeholder={t('pr.select_company')}
+                options={companies.map((c) => ({ value: c.id, label: c.name_zh }))}
+              />
+            </Col>
+            <Col xs={24} md={6}>
               <div style={{ fontSize: 12, marginBottom: 4 }}>{t('pr.cost_center_label')} *</div>
               <Select
                 style={{ width: '100%' }}
@@ -319,7 +334,7 @@ export function PRTriagePanel({ pr, onUpdated }: PRTriagePanelProps) {
                 options={costCenters.map((c) => ({ value: c.id, label: c.label_zh }))}
               />
             </Col>
-            <Col xs={24} md={8}>
+            <Col xs={24} md={6}>
               <div style={{ fontSize: 12, marginBottom: 4 }}>{t('pr.expense_type_label')} *</div>
               <Select
                 style={{ width: '100%' }}
@@ -329,7 +344,7 @@ export function PRTriagePanel({ pr, onUpdated }: PRTriagePanelProps) {
                 options={expenseTypes.map((e) => ({ value: e.id, label: e.label_zh }))}
               />
             </Col>
-            <Col xs={24} md={8}>
+            <Col xs={24} md={6}>
               <div style={{ fontSize: 12, marginBottom: 4 }}>{t('pr.category_label')} *</div>
               <Select
                 style={{ width: '100%' }}

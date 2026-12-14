@@ -1,4 +1,4 @@
-import { Button, Card, Modal, Result, Space, Tabs, message } from 'antd'
+import { Button, Checkbox, Input, Modal, Result, Space, Tabs, Typography, message } from 'antd'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams, useNavigate } from 'react-router-dom'
@@ -51,6 +51,10 @@ export function PODetailPage() {
   const [busy, setBusy] = useState(false)
   const [paymentPreFill, setPaymentPreFill] = useState<{ contractId?: string; scheduleItemId?: string; amount?: number } | null>(null)
   const [supplementaryOpen, setSupplementaryOpen] = useState(false)
+  const [closeOpen, setCloseOpen] = useState(false)
+  const [closeReason, setCloseReason] = useState('')
+  const [closeReapprove, setCloseReapprove] = useState(false)
+  const [closeBusy, setCloseBusy] = useState(false)
   const [prItemsForSupplementary, setPrItemsForSupplementary] = useState<{ id: string; line_no: number; item_name: string }[]>([])
 
   const canCreateContract = Boolean(
@@ -125,6 +129,9 @@ export function PODetailPage() {
   }
 
   const canDeletePO = Boolean(user && user.role === 'admin')
+  const canClosePO = Boolean(
+    user && ['admin', 'procurement_mgr', 'it_buyer'].includes(user.role),
+  )
 
   const canAddSupplementary = Boolean(
     user && ['admin', 'procurement_mgr', 'it_buyer'].includes(user.role),
@@ -147,6 +154,28 @@ export function PODetailPage() {
       setPrItemsForSupplementary([])
     }
     setSupplementaryOpen(true)
+  }
+
+  const submitClosePO = async () => {
+    if (!po) return
+    const reason = closeReason.trim()
+    if (!reason) {
+      void message.warning(t('po.close_reason_required'))
+      return
+    }
+    setCloseBusy(true)
+    try {
+      await api.closePO(po.id, { reason, require_reapproval: closeReapprove })
+      void message.success(t('po.close_success'))
+      setCloseOpen(false)
+      setCloseReason('')
+      setCloseReapprove(false)
+      await loadAll()
+    } catch (e) {
+      void message.error(extractError(e).detail || t('error.unexpected'))
+    } finally {
+      setCloseBusy(false)
+    }
   }
 
   const runDeletePO = () => {
@@ -193,6 +222,12 @@ export function PODetailPage() {
         po={po}
         contractsCount={contracts.length}
         canCreateContract={canCreateContract}
+        canClose={canClosePO}
+        onClosePO={() => {
+          setCloseReason('')
+          setCloseReapprove(false)
+          setCloseOpen(true)
+        }}
         canDelete={canDeletePO}
         onDelete={runDeletePO}
         onCreateContract={() => setContractOpen(true)}
@@ -282,6 +317,42 @@ export function PODetailPage() {
           void loadAll()
         }}
       />
+      <Modal
+        open={closeOpen}
+        title={t('po.close_modal_title', { number: po.po_number })}
+        width={480}
+        onCancel={() => {
+          if (!closeBusy) setCloseOpen(false)
+        }}
+        onOk={() => void submitClosePO()}
+        confirmLoading={closeBusy}
+        okText={t('po.close_confirm_ok')}
+        okButtonProps={{ danger: true }}
+        cancelText={t('button.cancel')}
+        destroyOnHidden
+      >
+        <Space direction="vertical" size={12} style={{ width: '100%', marginTop: 8 }}>
+          <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+            {t('po.close_modal_hint')}
+          </Typography.Text>
+          <div>
+            <div style={{ fontSize: 12, marginBottom: 4 }}>{t('po.close_reason_label')} *</div>
+            <Input.TextArea
+              rows={3}
+              value={closeReason}
+              onChange={(e) => setCloseReason(e.target.value)}
+              placeholder={t('po.close_reason_placeholder')}
+              maxLength={2000}
+            />
+          </div>
+          <Checkbox
+            checked={closeReapprove}
+            onChange={(e) => setCloseReapprove(e.target.checked)}
+          >
+            {t('po.close_require_reapproval')}
+          </Checkbox>
+        </Space>
+      </Modal>
     </Space>
   )
 }

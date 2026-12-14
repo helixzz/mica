@@ -21,6 +21,7 @@ from app.schemas import (
     FulfillmentLinkCreateIn,
     FulfillmentLinkOut,
     FulfillmentLinkUpdateIn,
+    POCloseIn,
     POItemOut,
     POItemUpdateIn,
     POListOut,
@@ -472,6 +473,20 @@ async def get_po(
     if user.role == UserRole.REQUESTER.value:
         raise HTTPException(403, "insufficient_role")
     po = await svc.get_po(db, po_id, actor=user)
+    return POOut.model_validate(po)
+
+
+@router.post("/purchase-orders/{po_id}/close", response_model=POOut, tags=["purchase"])
+async def close_po(
+    po_id: UUID,
+    payload: POCloseIn,
+    user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    _role: Annotated[None, Depends(require_roles(*PROCUREMENT_EXEC_ROLES))],
+):
+    po = await svc.close_po(
+        db, user, po_id, payload.reason, require_reapproval=payload.require_reapproval
+    )
     return POOut.model_validate(po)
 
 

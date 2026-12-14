@@ -102,7 +102,14 @@
     "cannot_delete_has_shipments": "Cannot delete a PO that has shipments",
     "cannot_delete_has_payments": "Cannot delete a PO that has payment records",
     "cannot_delete_has_contracts": "Cannot delete a PO linked to a contract",
-    "cannot_delete_has_invoices": "Cannot delete a PO that has invoices"
+    "cannot_delete_has_invoices": "Cannot delete a PO that has invoices",
+    "close_reason_required": "A reason is required to close a purchase order",
+    "already_closed": "This purchase order is already closed or cancelled",
+    "cannot_close_has_receipts": "Cannot close a purchase order that already has receipts",
+    "cannot_close_has_shipments": "Cannot close a purchase order with active shipments",
+    "cannot_close_has_payments": "Cannot close a purchase order with active payments or Feishu payment approvals",
+    "cannot_close_has_contracts": "Cannot close a purchase order linked to active contracts",
+    "cannot_close_has_invoices": "Cannot close a purchase order linked to active invoices"
   },
   "po_item": {
     "not_found": "PO item not found",

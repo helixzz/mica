@@ -45,6 +45,7 @@ CASES: list[tuple[str, str, set[str]]] = [
     ("GET", "/api/v1/purchase-requisitions", EVERYONE),
     ("POST", "/api/v1/purchase-requisitions", EVERYONE),
     ("GET", "/api/v1/purchase-orders", NON_REQUESTER),
+    ("POST", f"/api/v1/purchase-orders/{FAKE_UUID}/close", PROCUREMENT),
     ("DELETE", f"/api/v1/purchase-orders/{FAKE_UUID}", {"admin"}),
     ("GET", "/api/v1/contracts", NON_REQUESTER),
     ("GET", "/api/v1/recurring-bills", NON_REQUESTER),

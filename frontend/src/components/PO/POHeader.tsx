@@ -1,4 +1,4 @@
-import { DeleteOutlined, DownloadOutlined, FileTextOutlined, PlusOutlined } from '@ant-design/icons'
+import { DeleteOutlined, DownloadOutlined, FileTextOutlined, PlusOutlined, StopOutlined } from '@ant-design/icons'
 import { Button, Space, Typography } from 'antd'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
@@ -13,6 +13,8 @@ interface POHeaderProps {
   contractsCount: number
   canCreateContract: boolean
   onCreateContract: () => void
+  canClose?: boolean
+  onClosePO?: () => void
   canDelete?: boolean
   onDelete?: () => void
   canAddSupplementary?: boolean
@@ -24,6 +26,8 @@ export function POHeader({
   contractsCount,
   canCreateContract,
   onCreateContract,
+  canClose = false,
+  onClosePO,
   canDelete = false,
   onDelete,
   canAddSupplementary = false,
@@ -31,10 +35,11 @@ export function POHeader({
 }: POHeaderProps) {
   const { t } = useTranslation()
   const navigate = useNavigate()
+  const isClosed = po.status === 'cancelled' || po.status === 'closed'
 
   return (
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-      <Space align="center">
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+      <Space align="center" wrap>
         <Typography.Title level={3} style={{ margin: 0 }}>
           <MonoId>{po.po_number}</MonoId>
         </Typography.Title>
@@ -45,13 +50,13 @@ export function POHeader({
           </Typography.Text>
         )}
       </Space>
-      <Space>
+      <Space wrap>
         {canAddSupplementary && (
           <Button
             icon={<PlusOutlined />}
             className="no-print"
             onClick={onAddSupplementary}
-            disabled={po.status === 'cancelled'}
+            disabled={isClosed}
           >
             {t('fulfillment.add_supplementary')}
           </Button>
@@ -62,7 +67,7 @@ export function POHeader({
             icon={<FileTextOutlined />}
             className="no-print"
             onClick={onCreateContract}
-            disabled={po.status === 'draft' || po.status === 'cancelled'}
+            disabled={po.status === 'draft' || isClosed}
           >
             {contractsCount > 0
               ? t('contract.add_another')
@@ -91,6 +96,11 @@ export function POHeader({
           {t('button.export_pdf')}
         </Button>
         <Button className="no-print" onClick={() => window.print()}>{t('button.print')}</Button>
+        {canClose && !isClosed && (
+          <Button danger className="no-print" icon={<StopOutlined />} onClick={onClosePO}>
+            {t('po.close_btn')}
+          </Button>
+        )}
         {canDelete && (
           <Button danger className="no-print" icon={<DeleteOutlined />} onClick={onDelete}>
             {t('button.delete')}
