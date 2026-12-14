@@ -1,4 +1,4 @@
-import { ApartmentOutlined, AuditOutlined, BarChartOutlined, BranchesOutlined, ClockCircleOutlined, CloudOutlined, DatabaseOutlined, DeleteOutlined, FileTextOutlined, ImportOutlined, KeyOutlined, RobotOutlined, SettingOutlined, TeamOutlined, ThunderboltOutlined } from '@ant-design/icons'
+import { ApartmentOutlined, AuditOutlined, BarChartOutlined, BranchesOutlined, ClockCircleOutlined, DatabaseOutlined, FileTextOutlined, ImportOutlined, KeyOutlined, MailOutlined, RobotOutlined, SettingOutlined, TeamOutlined, ThunderboltOutlined } from '@ant-design/icons'
 import { Card, Col, Row, Typography, theme } from 'antd'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useLocation } from 'react-router-dom'
@@ -13,6 +13,7 @@ import { DepartmentsPanel } from './admin/DepartmentsPanel'
 import { DocumentTemplatesPanel } from './admin/DocumentTemplatesPanel'
 import { FeishuSettingsTab } from './admin/FeishuSettingsTab'
 import { ImportTab } from './admin/ImportTab'
+import { NotificationDeliveriesTab } from './admin/NotificationDeliveriesTab'
 import { RoutingsPanel } from './admin/RoutingsPanel'
 import { SchedulerTab } from './admin/SchedulerTab'
 import { SystemParamsTab } from './admin/SystemParamsTab'
@@ -48,6 +49,7 @@ export function AdminPage() {
         case 'ai-logs': return <AILogsPanel />
         case 'ai-routing': return <RoutingsPanel />
         case 'audit-logs': return <AuditLogsTab />
+        case 'notification-deliveries': return <NotificationDeliveriesTab />
         case 'api-tokens': return <ApiTokensTab />
         case 'import': return <ImportTab />
         case 'document-templates': return <DocumentTemplatesPanel />
@@ -74,6 +76,7 @@ export function AdminPage() {
     { key: '/admin/ai-routing', icon: <BranchesOutlined />, label: t('admin.ai_routing'), desc: t('admin.ai_routing_desc') },
     { key: '/admin/ai-logs', icon: <BarChartOutlined />, label: t('admin.ai_logs'), desc: t('admin.ai_logs_desc') },
     { key: '/admin/audit-logs', icon: <AuditOutlined />, label: t('admin.tab.audit_logs'), desc: t('admin.audit_logs_desc') },
+    { key: '/admin/notification-deliveries', icon: <MailOutlined />, label: t('admin.outbox.title'), desc: t('admin.outbox_desc') },
     { key: '/admin/api-tokens', icon: <KeyOutlined />, label: t('admin.api_tokens'), desc: t('admin.api_tokens_desc') },
     { key: '/admin/import', icon: <ImportOutlined />, label: t('admin.tab.import'), desc: t('admin.import_desc') },
     { key: '/admin/document-templates', icon: <FileTextOutlined />, label: t('admin.document_templates'), desc: t('admin.document_templates_desc') },

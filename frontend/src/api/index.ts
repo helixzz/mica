@@ -54,6 +54,36 @@ export interface Department {
   name_en: string | null
 }
 
+export interface NotificationDeliveryItem {
+  id: string
+  notification_id: string
+  channel: string
+  status: string
+  attempts: number
+  last_error: string | null
+  message_id: string | null
+  next_retry_at: string | null
+  sent_at: string | null
+  created_at: string
+  user_id: string
+  recipient_username: string
+  recipient_name: string
+  recipient_email: string
+  recipient_feishu_bound: boolean
+  category: string
+  title: string
+  biz_type: string | null
+  biz_id: string | null
+}
+
+export interface NotificationDeliveryListResponse {
+  items: NotificationDeliveryItem[]
+  total: number
+  failed_count: number
+  sent_count: number
+  pending_count: number
+}
+
 export interface SchedulerJob {
   id: string
   name: string
@@ -2700,6 +2730,25 @@ export const api = {
   async adminSchedulerStatus(): Promise<SchedulerJob[]> {
     const { data } = await client.get('/admin/scheduler-status')
     return data as SchedulerJob[]
+  },
+  async adminNotificationDeliveries(params: {
+    status?: string
+    channel?: string
+    q?: string
+    limit?: number
+    offset?: number
+  } = {}): Promise<NotificationDeliveryListResponse> {
+    const { data } = await client.get<NotificationDeliveryListResponse>(
+      '/admin/notification-deliveries',
+      { params },
+    )
+    return data
+  },
+  async adminRetryNotificationDelivery(id: string): Promise<NotificationDeliveryItem> {
+    const { data } = await client.post<NotificationDeliveryItem>(
+      `/admin/notification-deliveries/${id}/retry`,
+    )
+    return data
   },
   async recordSKUPrice(body: {
     item_id: string

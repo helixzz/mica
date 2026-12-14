@@ -627,6 +627,70 @@ async def retry_failed_feishu_deliveries(session: AsyncSession) -> dict[str, int
     return {"scanned": len(deliveries), "retried": retried, "sent": sent}
 
 
+async def retry_single_delivery(session: AsyncSession, delivery_id: UUID) -> NotificationDelivery:
+    """Manually retry one NotificationDelivery row from the Admin outbox."""
+    delivery = await session.get(NotificationDelivery, delivery_id)
+    if delivery is None:
+        raise HTTPException(404, "notification.delivery_not_found")
+    if delivery.channel != NotificationChannel.FEISHU.value:
+        raise HTTPException(422, "notification.unsupported_retry_channel")
+    if delivery.status == NotificationDeliveryStatus.SENT.value:
+        raise HTTPException(409, "notification.already_sent")
+
+    notification = await session.get(Notification, delivery.notification_id)
+    if notification is None:
+        raise HTTPException(404, "notification.not_found")
+    user = await session.get(User, notification.user_id)
+    if user is None or not user.email:
+        delivery.status = NotificationDeliveryStatus.FAILED.value
+        delivery.last_error = "user missing or email empty"
+        await session.commit()
+        await session.refresh(delivery)
+        return delivery
+
+    base_url = await _app_base_url(session)
+    interactive_cards = await system_params.get_bool_or(
+        session, "feishu.card_callback_enabled", True
+    )
+    card = _build_feishu_card(notification, user, base_url=base_url, interactive=interactive_cards)
+    if card is None:
+        raise HTTPException(422, "notification.no_card_template")
+
+    delivery.attempts = (delivery.attempts or 0) + 1
+    try:
+        response = await _send_feishu_card(session, user, card)
+        delivery.status = NotificationDeliveryStatus.SENT.value
+        delivery.message_id = _message_id_of(response)
+        delivery.sent_at = datetime.now(UTC)
+        delivery.last_error = None
+        delivery.next_retry_at = None
+        if NotificationChannel.FEISHU.value not in (notification.sent_via or []):
+            notification.sent_via = [
+                *(notification.sent_via or []),
+                NotificationChannel.FEISHU.value,
+            ]
+        _audit(
+            session,
+            "notification.feishu_manual_retried",
+            notification,
+            {"delivery_id": str(delivery.id), "attempts": delivery.attempts},
+        )
+    except Exception as exc:
+        delivery.status = NotificationDeliveryStatus.FAILED.value
+        delivery.last_error = str(exc)[:500]
+        delivery.next_retry_at = None
+        _audit(
+            session,
+            "notification.feishu_manual_retry_failed",
+            notification,
+            {"delivery_id": str(delivery.id), "error": str(exc)[:200]},
+        )
+
+    await session.commit()
+    await session.refresh(delivery)
+    return delivery
+
+
 async def _maybe_send_email(
     session: AsyncSession,
     notification: Notification,

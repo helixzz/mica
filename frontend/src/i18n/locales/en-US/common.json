@@ -1291,7 +1291,25 @@
     "feishu_user_id_help": "Auto-populated from SAML login.",
     "ai_routing_desc": "AI feature routing configuration",
     "api_tokens": "API Tokens",
-    "api_tokens_desc": "Review and revoke API tokens across all users"
+    "api_tokens_desc": "Review and revoke API tokens across all users",
+    "outbox_desc": "Inspect Feishu/email delivery logs, errors, and manual retries",
+    "outbox": {
+      "title": "Notification Outbox",
+      "subtitle": "Inspect Feishu delivery status, message IDs, and failure diagnostics for every notification, with manual retry.",
+      "col_time": "Timestamp",
+      "col_recipient": "Recipient",
+      "col_message": "Message / Receipt",
+      "col_error": "Last Error",
+      "feishu_unbound": "Unbound",
+      "status_sent": "Sent",
+      "status_failed": "Failed",
+      "status_pending": "Pending",
+      "status_skipped": "Skipped",
+      "retry_btn": "Retry",
+      "retry_sent": "Retry delivered successfully",
+      "retry_still_failed": "Retry failed again — check error details",
+      "search_placeholder": "Search recipient, title, error, or message_id..."
+    }
   },
   "validation": {
     "select_company": "Please select company",
