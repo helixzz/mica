@@ -24,6 +24,22 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.87.0',
+    date: '2026-12-14',
+    items: [
+      {
+        kind: 'new',
+        zh: '采购订单详情页新增「关闭订单」功能：支持采购专员填写关闭原因后安全关闭未履约订单，自动释放需求数量并将原采购申请退回至「补充/修改报价」状态（可选是否重走审批），方便修改采购主体、供应商或单价后重新转单。',
+        en: 'Added "Close Order" on PO detail: buyers can close unfulfilled POs with a mandatory reason, releasing fulfillment links and reopening the source PR to quote editing (with optional re-approval) to update the purchasing entity, supplier, or pricing.',
+      },
+      {
+        kind: 'improvement',
+        zh: '采购初审与核价面板（PRTriagePanel）同步开放「采购主体（company_id）」选择，采购专员初审阶段即可一并调整下单主体。',
+        en: 'Enabled editing the purchasing entity (company) directly inside the Procurement Triage panel.',
+      },
+    ],
+  },
+  {
     version: '1.86.1',
     date: '2026-12-11',
     items: [

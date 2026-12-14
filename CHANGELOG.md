@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.87.0] — 2026-12-14
+
+### 新增与优化
+- **关闭采购订单并退回原采购申请补充报价（迁移 `0075_po_close_reason`）**：
+  - `purchase_orders` 新增 `close_reason`、`closed_by_id`、`closed_at` 字段；新增 `POST /api/v1/purchase-orders/{po_id}/close`（`admin` / `procurement_mgr` / `it_buyer` 可用），关闭前严格校验无已收货、无未取消发运/付款/飞书付款审批/有效合同/有效发票；
+  - 关闭后订单置为 `cancelled`（避免计入待开票与评分统计）并释放对应 `PRFulfillmentLink`，原采购申请自动退回至 `approved`（可立即点击「修改报价」调整采购主体、供应商或单价后重新转单），亦支持在弹窗中勾选同时退回至 `pending_procurement_review` 重走审批；
+  - [POHeader.tsx](frontend/src/components/PO/POHeader.tsx)、[PODetail.tsx](frontend/src/pages/PurchaseOrders/PODetail.tsx) 与 [POInfoCard.tsx](frontend/src/components/PO/POInfoCard.tsx) 新增「关闭订单」弹窗及关闭原因/操作人展示。
+- **采购初审与核价面板支持修改采购主体**：[PRTriagePanel.tsx](frontend/src/components/PR/PRTriagePanel.tsx) 与 `PRProcurementReviewIn` 新增 `company_id` 字段，员工轨道初审阶段即可调整采购主体。
+
 ## [v1.86.1] — 2026-12-11
 
 ### 修复
