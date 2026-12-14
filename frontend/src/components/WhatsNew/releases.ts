@@ -24,6 +24,17 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.88.0',
+    date: '2026-12-14',
+    items: [
+      {
+        kind: 'new',
+        zh: '系统管理新增「消息投递日志（发件箱）」：支持按状态（已送达 / 投递失败 / 待投递）和关键词搜索每条审批与业务通知的飞书投递状态、message_id 回执、失败报错原文及未绑飞书标识，并支持管理员一键手动重试补发。',
+        en: 'Added Notification Outbox in Admin console: inspect Feishu delivery status, message_id receipts, failure diagnostics, and unbound-account badges with status/keyword filters and one-click manual retry.',
+      },
+    ],
+  },
+  {
     version: '1.87.1',
     date: '2026-12-14',
     items: [

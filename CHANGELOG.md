@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.88.0] — 2026-12-14
+
+### 新增功能
+- **系统管理「消息投递日志（发件箱）」**：
+  - 后端新增 `GET /api/v1/admin/notification-deliveries`（支持按 `status`、`channel`、接收人、关键词过滤，汇总已送达/失败/待投递计数并标出接收人是否已绑定飞书 ID）与 `POST /api/v1/admin/notification-deliveries/{id}/retry`（管理员单条立即重发并写入审计日志）；
+  - 前端新增 [NotificationDeliveriesTab.tsx](frontend/src/pages/admin/NotificationDeliveriesTab.tsx) 并接入 [Admin.tsx](frontend/src/pages/Admin.tsx) 概览卡片与路由 `/admin/notification-deliveries`。
+
 ## [v1.87.1] — 2026-12-14
 
 ### 体验优化
