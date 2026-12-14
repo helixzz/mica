@@ -30,6 +30,7 @@ from app.models import (
     AuditLog,
     JSONValue,
     Notification,
+    NotificationDelivery,
     User,
     UserRole,
 )
@@ -1234,3 +1235,168 @@ async def perf_stats(user: CurrentUser) -> dict:
     from app.middleware.perf_monitor import get_perf_stats
 
     return get_perf_stats()
+
+
+# === Notification Outbox (Delivery Logs) ===
+
+
+class NotificationDeliveryAdminOut(BaseModel):
+    id: UUID
+    notification_id: UUID
+    channel: str
+    status: str
+    attempts: int
+    last_error: str | None = None
+    message_id: str | None = None
+    next_retry_at: datetime | None = None
+    sent_at: datetime | None = None
+    created_at: datetime
+    user_id: UUID
+    recipient_username: str
+    recipient_name: str
+    recipient_email: str
+    recipient_feishu_bound: bool
+    category: str
+    title: str
+    biz_type: str | None = None
+    biz_id: UUID | None = None
+
+
+class NotificationDeliveryListResponse(BaseModel):
+    items: list[NotificationDeliveryAdminOut]
+    total: int
+    failed_count: int
+    sent_count: int
+    pending_count: int
+
+
+@router.get(
+    "/notification-deliveries",
+    response_model=NotificationDeliveryListResponse,
+    tags=["admin"],
+)
+async def list_notification_deliveries(
+    user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    status_filter: str | None = Query(None, alias="status"),
+    channel: str | None = None,
+    user_id: UUID | None = None,
+    q: str | None = None,
+    limit: int = Query(30, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+) -> NotificationDeliveryListResponse:
+    _ = user
+    from sqlalchemy import or_
+
+    base = (
+        select(NotificationDelivery, Notification, User)
+        .join(Notification, Notification.id == NotificationDelivery.notification_id)
+        .join(User, User.id == Notification.user_id)
+    )
+    filters = []
+    if status_filter:
+        filters.append(NotificationDelivery.status == status_filter)
+    if channel:
+        filters.append(NotificationDelivery.channel == channel)
+    if user_id:
+        filters.append(User.id == user_id)
+    if q and q.strip():
+        pat = f"%{q.strip()}%"
+        filters.append(
+            or_(
+                Notification.title.ilike(pat),
+                User.display_name.ilike(pat),
+                User.username.ilike(pat),
+                NotificationDelivery.last_error.ilike(pat),
+                NotificationDelivery.message_id.ilike(pat),
+            )
+        )
+    if filters:
+        base = base.where(*filters)
+
+    total = int((await db.execute(select(func.count()).select_from(base.subquery()))).scalar_one())
+    rows = (
+        await db.execute(
+            base.order_by(NotificationDelivery.created_at.desc()).offset(offset).limit(limit)
+        )
+    ).all()
+
+    stat_rows = (
+        await db.execute(
+            select(NotificationDelivery.status, func.count(NotificationDelivery.id)).group_by(
+                NotificationDelivery.status
+            )
+        )
+    ).all()
+    stats = {st: int(cnt) for st, cnt in stat_rows}
+
+    items = [
+        NotificationDeliveryAdminOut(
+            id=d.id,
+            notification_id=d.notification_id,
+            channel=d.channel,
+            status=d.status,
+            attempts=d.attempts,
+            last_error=d.last_error,
+            message_id=d.message_id,
+            next_retry_at=d.next_retry_at,
+            sent_at=d.sent_at,
+            created_at=d.created_at,
+            user_id=u.id,
+            recipient_username=u.username,
+            recipient_name=u.display_name,
+            recipient_email=u.email,
+            recipient_feishu_bound=bool(u.feishu_union_id or u.feishu_open_id or u.feishu_user_id),
+            category=n.category.value if hasattr(n.category, "value") else str(n.category),
+            title=n.title,
+            biz_type=n.biz_type,
+            biz_id=n.biz_id,
+        )
+        for d, n, u in rows
+    ]
+    return NotificationDeliveryListResponse(
+        items=items,
+        total=total,
+        failed_count=stats.get("failed", 0),
+        sent_count=stats.get("sent", 0),
+        pending_count=stats.get("pending", 0),
+    )
+
+
+@router.post(
+    "/notification-deliveries/{delivery_id}/retry",
+    response_model=NotificationDeliveryAdminOut,
+    tags=["admin"],
+)
+async def retry_notification_delivery(
+    delivery_id: UUID,
+    user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> NotificationDeliveryAdminOut:
+    _ = user
+    d = await notification_svc.retry_single_delivery(db, delivery_id)
+    n = await db.get(Notification, d.notification_id)
+    assert n is not None
+    u = await db.get(User, n.user_id)
+    assert u is not None
+    return NotificationDeliveryAdminOut(
+        id=d.id,
+        notification_id=d.notification_id,
+        channel=d.channel,
+        status=d.status,
+        attempts=d.attempts,
+        last_error=d.last_error,
+        message_id=d.message_id,
+        next_retry_at=d.next_retry_at,
+        sent_at=d.sent_at,
+        created_at=d.created_at,
+        user_id=u.id,
+        recipient_username=u.username,
+        recipient_name=u.display_name,
+        recipient_email=u.email,
+        recipient_feishu_bound=bool(u.feishu_union_id or u.feishu_open_id or u.feishu_user_id),
+        category=n.category.value if hasattr(n.category, "value") else str(n.category),
+        title=n.title,
+        biz_type=n.biz_type,
+        biz_id=n.biz_id,
+    )

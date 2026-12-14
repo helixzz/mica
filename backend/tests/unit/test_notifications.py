@@ -254,3 +254,64 @@ async def test_mark_all_read(seeded_db_session):
     await svc.mark_read(seeded_db_session, all=True, user_id=alice.id)
     unread = await svc.count_unread(seeded_db_session, user_id=alice.id)
     assert unread["total"] == 0
+
+
+async def test_admin_notification_deliveries_outbox_list_and_manual_retry(
+    seeded_db_session, monkeypatch
+):
+    from app.api.v1.admin import list_notification_deliveries, retry_notification_delivery
+    from app.models import (
+        Notification,
+        NotificationChannel,
+        NotificationDelivery,
+        NotificationDeliveryStatus,
+    )
+
+    db = seeded_db_session
+    alice = await _alice(db)
+    admin = (
+        (await db.execute(select(User).where(User.role == UserRole.ADMIN.value))).scalars().first()
+    )
+
+    notif = Notification(
+        user_id=alice.id,
+        category=NotificationCategory.APPROVAL,
+        title="新审批任务: 测试显示审批消息",
+        body="test",
+    )
+    db.add(notif)
+    await db.flush()
+
+    failed_delivery = NotificationDelivery(
+        notification_id=notif.id,
+        channel=NotificationChannel.FEISHU.value,
+        status=NotificationDeliveryStatus.FAILED.value,
+        attempts=1,
+        last_error="feishu.api_error: 230001 invalid receive_id",
+    )
+    db.add(failed_delivery)
+    await db.commit()
+
+    resp = await list_notification_deliveries(
+        user=admin,
+        db=db,
+        status_filter="failed",
+        channel=None,
+        user_id=None,
+        q="230001",
+        limit=30,
+        offset=0,
+    )
+    assert resp.failed_count >= 1
+    assert any(i.id == failed_delivery.id and i.last_error for i in resp.items)
+
+    async def fake_send(_session, _user, _card):
+        return {"data": {"message_id": "om_retry_test_001"}}
+
+    monkeypatch.setattr(svc, "_send_feishu_card", fake_send)
+
+    retried = await retry_notification_delivery(failed_delivery.id, user=admin, db=db)
+    assert retried.status == NotificationDeliveryStatus.SENT.value
+    assert retried.message_id == "om_retry_test_001"
+    assert retried.attempts == 2
+    assert retried.last_error is None

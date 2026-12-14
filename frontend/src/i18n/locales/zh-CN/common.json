@@ -1296,7 +1296,25 @@
     "feishu_user_id_help": "用户 SAML 登录时自动填充",
     "ai_routing_desc": "AI 功能场景路由配置",
     "api_tokens": "API 令牌",
-    "api_tokens_desc": "查看并撤销全部用户的 API 令牌"
+    "api_tokens_desc": "查看并撤销全部用户的 API 令牌",
+    "outbox_desc": "查看飞书/邮件消息投递日志、失败报错与手动重发",
+    "outbox": {
+      "title": "消息投递日志（发件箱）",
+      "subtitle": "追踪每条审批与业务通知的飞书投递状态、消息回执 ID 及失败报错，支持手动重试补发。",
+      "col_time": "发送时间",
+      "col_recipient": "接收人",
+      "col_message": "通知内容 / 回执",
+      "col_error": "失败报错",
+      "feishu_unbound": "未绑飞书",
+      "status_sent": "已送达",
+      "status_failed": "投递失败",
+      "status_pending": "待投递",
+      "status_skipped": "已跳过",
+      "retry_btn": "重试",
+      "retry_sent": "重试投递成功",
+      "retry_still_failed": "重试仍失败，请核对失败原因",
+      "search_placeholder": "搜索接收人、标题、报错或 message_id..."
+    }
   },
   "validation": {
     "select_company": "请选择公司主体",

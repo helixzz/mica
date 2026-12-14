@@ -144,6 +144,11 @@
     "cannot_self_approve": "职责分离限制：不可审批由本人确认提交的周期账单异常申请"
   },
   "notification": {
+    "delivery_not_found": "未找到该消息投递记录",
+    "unsupported_retry_channel": "暂仅支持对飞书消息进行重试投递",
+    "already_sent": "该消息已投递成功，无需重试",
+    "not_found": "原站内通知已不存在",
+    "no_card_template": "该通知类别暂无对应的飞书卡片模板",
     "not_found": "notification不存在",
     "ids_or_all_required": "notification ids or all required",
     "approval": {

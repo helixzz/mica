@@ -144,6 +144,11 @@
     "cannot_self_approve": "Separation of duties: you cannot approve a recurring bill exception you submitted"
   },
   "notification": {
+    "delivery_not_found": "Notification delivery record not found",
+    "unsupported_retry_channel": "Manual retry is only supported for Feishu deliveries",
+    "already_sent": "This notification was already delivered",
+    "not_found": "Parent notification not found",
+    "no_card_template": "No Feishu card template is defined for this category",
     "not_found": "Notification not found",
     "ids_or_all_required": "notification ids or all required",
     "approval": {
