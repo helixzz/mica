@@ -101,6 +101,37 @@ def redact_pr_out_for_role(out: PROut, role: str) -> PROut:
     return out
 
 
+async def attach_pr_current_approver(db: AsyncSession, out: PROut) -> PROut:
+    """Attach live pending approval stage & assignee display names onto PROut when submitted."""
+    if out.status != PRStatus.SUBMITTED.value:
+        return out
+    from app.services import approval as approval_svc
+
+    inst = await approval_svc.get_instance_for_biz(
+        db, ApprovalBizType.PURCHASE_REQUISITION.value, out.id
+    )
+    if inst is None or inst.status != "pending":
+        return out
+    pending = [
+        t
+        for t in (inst.tasks or [])
+        if t.status == "pending" and t.stage_order == inst.current_stage
+    ]
+    if not pending:
+        pending = [t for t in (inst.tasks or []) if t.status == "pending"]
+    if pending:
+        out.current_approval_stage = pending[0].stage_name
+        names: list[str] = []
+        seen: set[str] = set()
+        for t in pending:
+            name = t.assignee.display_name if t.assignee else None
+            if name and name not in seen:
+                seen.add(name)
+                names.append(name)
+        out.current_approver_names = names
+    return out
+
+
 async def _get_allowed_cost_center_ids(db: AsyncSession, user_id: UUID) -> list[UUID]:
     rows = (
         (

@@ -1250,7 +1250,7 @@ async def get_instance_for_biz(
             ApprovalInstance.biz_type == biz_type,
             ApprovalInstance.biz_id == biz_id,
         )
-        .options(selectinload(ApprovalInstance.tasks))
+        .options(selectinload(ApprovalInstance.tasks).selectinload(ApprovalTask.assignee))
         .order_by(ApprovalInstance.submitted_at.desc())
     )
     instance = (await db.execute(stmt)).scalars().first()

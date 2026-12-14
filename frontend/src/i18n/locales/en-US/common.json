@@ -965,7 +965,8 @@
     "no_collaborators": "No collaborators yet",
     "confirm_withdraw_title": "Withdraw request back to draft?",
     "confirm_withdraw_body": "You can edit the request and submit it again.",
-    "withdraw_success": "Request withdrawn to draft"
+    "withdraw_success": "Request withdrawn to draft",
+    "current_approver_label": "Current Approver"
   },
   "apiTokens": {
     "title": "API Tokens",

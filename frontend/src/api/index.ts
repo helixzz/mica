@@ -189,6 +189,8 @@ export interface PurchaseRequisition {
   decided_at: string | null
   decided_by_id: string | null
   decision_comment: string | null
+  current_approver_names?: string[]
+  current_approval_stage?: string | null
   preferred_first_approver_id: string | null
   created_at: string
   updated_at: string

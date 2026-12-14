@@ -18,17 +18,15 @@ from app.main import app
 from app.models import (
     AddressSharedScope,
     CatalogVisibility,
-    Company,
     CostCenter,
-    DeliveryAddress,
     Department,
     Item,
     LookupValue,
     POStatus,
     PRIntakeTrack,
+    ProcurementCategory,
     PRRequestCategory,
     PRStatus,
-    ProcurementCategory,
     PurchaseOrder,
     Supplier,
     User,
@@ -40,13 +38,12 @@ from app.schemas import (
     PRConfirmReceiptIn,
     PRCreateIn,
     PRDecisionIn,
+    PRItemIn,
     PRITReviewIn,
     PRITReviewItemUpdate,
-    PRItemIn,
     PROut,
     PRProcurementItemUpdate,
     PRProcurementReviewIn,
-    PRUpdateIn,
 )
 from app.services import delivery_addresses as addr_svc
 from app.services import pr_triage as triage_svc
@@ -706,3 +703,34 @@ async def test_employee_sanitized_receipt_confirmation_and_it_po_isolation(seede
     assert refreshed_po is not None
     assert refreshed_po.qty_received == Decimal("2")
     assert refreshed_po.status == POStatus.FULLY_RECEIVED.value
+
+
+async def test_attach_pr_current_approver_populates_stage_and_assignee_names(seeded_db_session):
+    from app.schemas import PROut
+
+    db = seeded_db_session
+    alice = await _user(db, "alice")
+    bob = await _user(db, "bob")
+
+    pr = await purchase_svc.create_pr(
+        db,
+        alice,
+        PRCreateIn(
+            title="Show approver test",
+            company_id=alice.company_id,
+            department_id=bob.department_id,
+            expected_delivery_date=date(2026, 12, 31),
+            items=[
+                PRItemIn(
+                    line_no=1,
+                    item_name="Monitor 27",
+                    qty=Decimal("5"),
+                    unit_price=Decimal("2000"),
+                )
+            ],
+        ),
+    )
+    pr = await purchase_svc.submit_pr(db, alice, pr.id)
+    out = await triage_svc.attach_pr_current_approver(db, PROut.model_validate(pr))
+    assert out.current_approval_stage
+    assert bob.display_name in out.current_approver_names

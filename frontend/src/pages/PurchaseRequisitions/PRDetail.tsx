@@ -484,6 +484,12 @@ export function PRDetailPage() {
               <Descriptions.Item label={t('field.decided_at')}>
                 {pr.decided_at ? new Date(pr.decided_at).toLocaleString() : '-'}
               </Descriptions.Item>
+              {pr.status === 'submitted' && (pr.current_approver_names?.length ?? 0) > 0 && (
+                <Descriptions.Item label={t('pr.current_approver_label')}>
+                  {pr.current_approver_names!.join(' / ')}
+                  {pr.current_approval_stage ? `（${pr.current_approval_stage}）` : ''}
+                </Descriptions.Item>
+              )}
               <Descriptions.Item label={t('field.currency')}>
                 {pr.currency || 'CNY'}
               </Descriptions.Item>

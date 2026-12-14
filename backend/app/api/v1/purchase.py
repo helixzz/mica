@@ -126,7 +126,8 @@ async def get_pr(
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     pr = await svc.get_pr(db, user, pr_id)
-    return triage_svc.redact_pr_out_for_role(PROut.model_validate(pr), user.role)
+    out = await triage_svc.attach_pr_current_approver(db, PROut.model_validate(pr))
+    return triage_svc.redact_pr_out_for_role(out, user.role)
 
 
 @router.get("/purchase-requisitions/{pr_id}/downstream", tags=["purchase"])
@@ -185,7 +186,8 @@ async def submit_pr(
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     pr = await svc.submit_pr(db, user, pr_id)
-    return triage_svc.redact_pr_out_for_role(PROut.model_validate(pr), user.role)
+    out = await triage_svc.attach_pr_current_approver(db, PROut.model_validate(pr))
+    return triage_svc.redact_pr_out_for_role(out, user.role)
 
 
 @router.post("/purchase-requisitions/{pr_id}/withdraw", response_model=PROut, tags=["purchase"])
@@ -235,7 +237,7 @@ async def procurement_review_pr(
     _role: Annotated[None, Depends(require_roles(*PROCUREMENT_TRIAGE_ROLES))],
 ):
     pr = await triage_svc.review_pr_by_procurement(db, user, pr_id, payload)
-    return PROut.model_validate(pr)
+    return await triage_svc.attach_pr_current_approver(db, PROut.model_validate(pr))
 
 
 @router.get(
@@ -270,7 +272,7 @@ async def decide_pr(
     _role: Annotated[None, Depends(require_roles(*APPROVER_ROLES))],
 ):
     pr = await svc.decide_pr(db, user, pr_id, payload)
-    return PROut.model_validate(pr)
+    return await triage_svc.attach_pr_current_approver(db, PROut.model_validate(pr))
 
 
 @router.post("/purchase-requisitions/{pr_id}/cancel", response_model=PROut, tags=["purchase"])
