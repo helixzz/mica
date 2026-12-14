@@ -1976,7 +1976,9 @@ async def _load_po(db: AsyncSession, po_id: UUID) -> PurchaseOrder | None:
             selectinload(PurchaseOrder.company),
             selectinload(PurchaseOrder.supplier),
             selectinload(PurchaseOrder.pr),
+            selectinload(PurchaseOrder.closed_by),
         )
+        .execution_options(populate_existing=True)
     )
     return result.scalar_one_or_none()
 
@@ -2244,6 +2246,182 @@ async def delete_po(db: AsyncSession, actor: User, po_id: UUID) -> None:
                 pr.status = new_status
 
     await db.commit()
+
+
+async def close_po(
+    db: AsyncSession,
+    actor: User,
+    po_id: UUID,
+    reason: str,
+    *,
+    require_reapproval: bool = False,
+) -> PurchaseOrder:
+    """Close/cancel an unfulfilled PO with a mandatory reason and reopen its source PR for quote/entity editing."""
+    from sqlalchemy import delete as sa_delete
+    from sqlalchemy import or_
+
+    from app.models import (
+        Contract,
+        ContractStatus,
+        FeishuPaymentApproval,
+        FeishuPaymentApprovalItem,
+        Invoice,
+        InvoiceLine,
+        InvoiceStatus,
+        PaymentRecord,
+        PaymentStatus,
+        POContractLink,
+        Shipment,
+    )
+
+    cleaned_reason = (reason or "").strip()
+    if not cleaned_reason:
+        raise HTTPException(422, "po.close_reason_required")
+
+    # Row-lock PO before loading relations to avoid concurrent double-close or receipt races
+    locked_id = (
+        await db.execute(
+            select(PurchaseOrder.id).where(PurchaseOrder.id == po_id).with_for_update()
+        )
+    ).scalar_one_or_none()
+    if locked_id is None:
+        raise HTTPException(404, "po.not_found")
+
+    po = await _load_po(db, po_id)
+    if po is None:
+        raise HTTPException(404, "po.not_found")
+    if po.status in (POStatus.CANCELLED.value, POStatus.CLOSED.value):
+        raise HTTPException(409, "po.already_closed")
+
+    if Decimal(str(po.qty_received or 0)) > 0:
+        raise HTTPException(409, "po.cannot_close_has_receipts")
+
+    active_shipments = (
+        await db.execute(
+            select(func.count(Shipment.id)).where(
+                Shipment.po_id == po_id,
+                Shipment.status != "cancelled",
+            )
+        )
+    ).scalar_one()
+    if active_shipments:
+        raise HTTPException(409, "po.cannot_close_has_shipments")
+
+    active_payments = (
+        await db.execute(
+            select(func.count(PaymentRecord.id)).where(
+                PaymentRecord.po_id == po_id,
+                PaymentRecord.status != PaymentStatus.CANCELLED.value,
+            )
+        )
+    ).scalar_one()
+    if active_payments:
+        raise HTTPException(409, "po.cannot_close_has_payments")
+
+    active_feishu = (
+        await db.execute(
+            select(func.count(FeishuPaymentApprovalItem.id))
+            .join(
+                FeishuPaymentApproval,
+                FeishuPaymentApproval.id == FeishuPaymentApprovalItem.approval_id,
+            )
+            .where(
+                FeishuPaymentApprovalItem.po_id == po_id,
+                FeishuPaymentApproval.business_stage.in_(
+                    ("in_review", "approved_pending_receipt", "paid")
+                ),
+            )
+        )
+    ).scalar_one()
+    if active_feishu:
+        raise HTTPException(409, "po.cannot_close_has_payments")
+
+    linked_contract_ids = select(POContractLink.contract_id).where(POContractLink.po_id == po_id)
+    active_contracts = (
+        await db.execute(
+            select(func.count(Contract.id)).where(
+                or_(Contract.po_id == po_id, Contract.id.in_(linked_contract_ids)),
+                Contract.status == ContractStatus.ACTIVE.value,
+            )
+        )
+    ).scalar_one()
+    if active_contracts:
+        raise HTTPException(409, "po.cannot_close_has_contracts")
+
+    po_item_ids = [i.id for i in po.items]
+    if po_item_ids:
+        active_invoices = (
+            await db.execute(
+                select(func.count(InvoiceLine.id))
+                .join(Invoice, Invoice.id == InvoiceLine.invoice_id)
+                .where(
+                    InvoiceLine.po_item_id.in_(po_item_ids),
+                    Invoice.status != InvoiceStatus.CANCELLED.value,
+                )
+            )
+        ).scalar_one()
+        if active_invoices:
+            raise HTTPException(409, "po.cannot_close_has_invoices")
+
+        # Release fulfillment links belonging to this PO so the PR's open qty returns cleanly
+        await db.execute(
+            sa_delete(PRFulfillmentLink).where(PRFulfillmentLink.po_item_id.in_(po_item_ids))
+        )
+
+    po.status = POStatus.CANCELLED.value
+    po.close_reason = cleaned_reason
+    po.closed_by_id = actor.id
+    po.closed_at = datetime.now(UTC)
+
+    pr_transitioned_to: str | None = None
+    if po.pr_id is not None:
+        pr = await _load_pr(db, po.pr_id)
+        if pr is not None:
+            new_status = await _compute_pr_status_after_link_change(db, pr)
+            if require_reapproval and new_status == PRStatus.APPROVED.value:
+                # Optional re-approval: return to procurement quote/triage stage
+                new_status = PRStatus.PENDING_PROCUREMENT_REVIEW.value
+                pr.returned_from_stage = "po_closed"
+                pr.triage_entered_at = datetime.now(UTC)
+                pr.triage_assignee_id = None
+            pr.status = new_status
+            pr_transitioned_to = new_status
+
+            await _audit(
+                db,
+                actor,
+                "pr.reopened_from_closed_po",
+                "purchase_requisition",
+                str(pr.id),
+                comment=cleaned_reason,
+                metadata={
+                    "po_id": str(po.id),
+                    "po_number": po.po_number,
+                    "new_status": new_status,
+                    "require_reapproval": require_reapproval,
+                },
+            )
+
+    await _audit(
+        db,
+        actor,
+        "po.closed",
+        "purchase_order",
+        str(po.id),
+        comment=cleaned_reason,
+        metadata={
+            "po_number": po.po_number,
+            "pr_id": str(po.pr_id) if po.pr_id else None,
+            "pr_new_status": pr_transitioned_to,
+            "require_reapproval": require_reapproval,
+        },
+    )
+    await db.commit()
+
+    refreshed = await _load_po(db, po.id)
+    if refreshed is None:
+        raise HTTPException(404, "po.not_found")
+    return refreshed
 
 
 def _quote_source_ref(pr_number: str, line_no: int) -> str:

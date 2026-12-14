@@ -435,11 +435,17 @@ class PRProcurementItemUpdate(BaseModel):
 class PRProcurementReviewIn(BaseModel):
     action: Literal["push_approval", "return"]
     comment: str | None = Field(default=None, max_length=2000)
+    company_id: UUID | None = None
     cost_center_id: UUID | None = None
     expense_type_id: UUID | None = None
     procurement_category_id: UUID | None = None
     currency: str | None = None
     item_updates: list[PRProcurementItemUpdate] = Field(default_factory=list)
+
+
+class POCloseIn(BaseModel):
+    reason: str = Field(..., min_length=1, max_length=2000)
+    require_reapproval: bool = False
 
 
 class PREmployeeReceiptItemOut(BaseModel):
@@ -699,6 +705,10 @@ class POOut(BaseModel):
     delivery_address_id: UUID | None = None
     expected_delivery_date: date | None = None
     created_by_id: UUID
+    close_reason: str | None = None
+    closed_by_id: UUID | None = None
+    closed_by_name: str | None = None
+    closed_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
     items: list[POItemOut]
@@ -706,7 +716,7 @@ class POOut(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _fill_company_name(cls, value):
-        """Pull company_name, pr_number, and supplier_name from already-loaded relations
+        """Pull company_name, pr_number, supplier_name, and closed_by_name from already-loaded relations
         without triggering async lazy loads.
         """
         if isinstance(value, dict):
@@ -731,16 +741,27 @@ class POOut(BaseModel):
             if "supplier" not in unloaded
             else None
         )
-        if company_name is None and pr_number is None and supplier_name is None:
+        closed_by_name = (
+            getattr(getattr(value, "closed_by", None), "display_name", None)
+            if "closed_by" not in unloaded
+            else None
+        )
+        if (
+            company_name is None
+            and pr_number is None
+            and supplier_name is None
+            and closed_by_name is None
+        ):
             return value
         data = {
             field: getattr(value, field, None)
             for field in cls.model_fields
-            if field not in ("company_name", "pr_number", "supplier_name")
+            if field not in ("company_name", "pr_number", "supplier_name", "closed_by_name")
         }
         data["company_name"] = company_name
         data["pr_number"] = pr_number
         data["supplier_name"] = supplier_name
+        data["closed_by_name"] = closed_by_name
         return data
 
 

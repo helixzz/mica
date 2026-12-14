@@ -1895,3 +1895,109 @@ async def test_invoice_attachment_add_replace_and_delete(seeded_db_session):
         .all()
     )
     assert [r.document_id for r in remaining] == [doc3.id]
+
+
+async def test_close_po_reopens_pr_and_allows_company_change_and_reconvert(seeded_db_session):
+    from datetime import date
+
+    from app.models import Company, PRStatus
+    from app.schemas import PRCreateIn, PRItemIn, PRUpdateIn
+
+    db = seeded_db_session
+    alice = await _get_user(db, "alice")
+    bob = await _get_user(db, "bob")
+    sup = (await db.execute(select(Supplier).limit(1))).scalar_one()
+
+    alt_co = Company(code="ALTCO", name_zh="替代采购主体")
+    db.add(alt_co)
+    await db.flush()
+
+    pr = await purchase_svc.create_pr(
+        db,
+        alice,
+        PRCreateIn(
+            title="跨楼耗材测试",
+            company_id=alice.company_id,
+            department_id=bob.department_id,
+            expected_delivery_date=date(2026, 12, 31),
+            items=[
+                PRItemIn(
+                    line_no=1,
+                    item_name="光模块 800G",
+                    qty=Decimal("10"),
+                    uom="EA",
+                    unit_price=Decimal("2000"),
+                    supplier_id=sup.id,
+                )
+            ],
+        ),
+    )
+    await purchase_svc.submit_pr(db, alice, pr.id)
+    await purchase_svc.decide_pr(
+        db,
+        bob,
+        pr.id,
+        type("Dec", (), {"action": "approve", "comment": "ok", "return_target": "requester"})(),
+    )
+    pos = await purchase_svc.convert_pr_to_po(db, alice, pr.id)
+    assert len(pos) == 1
+    po = pos[0]
+    assert po.company_id == alice.company_id
+
+    # Empty reason rejected
+    with pytest.raises(HTTPException) as exc_empty:
+        await purchase_svc.close_po(db, alice, po.id, "   ")
+    assert exc_empty.value.status_code == 422
+
+    # Shipment blocks closing until cancelled
+    shipment = await flow_svc.create_shipment(
+        db,
+        alice,
+        po.id,
+        items_in=[{"po_item_id": po.items[0].id, "qty_shipped": Decimal("5")}],
+        carrier="SF",
+        tracking_number="SF001",
+    )
+    with pytest.raises(HTTPException) as exc_ship:
+        await purchase_svc.close_po(db, alice, po.id, "主体选错")
+    assert exc_ship.value.status_code == 409
+
+    from app.schemas import ShipmentUpdate
+
+    await flow_svc.update_shipment(db, alice, shipment.id, ShipmentUpdate(status="cancelled"))
+
+    # Close PO cleanly -> status becomes cancelled, close_reason recorded, PR reopens to approved!
+    closed_po = await purchase_svc.close_po(db, alice, po.id, "采购主体需从悉数调整为佳期")
+    assert closed_po.status == "cancelled"
+    assert closed_po.close_reason == "采购主体需从悉数调整为佳期"
+    assert closed_po.closed_by_id == alice.id
+    assert closed_po.closed_at is not None
+
+    from app.schemas import POOut
+
+    po_out = POOut.model_validate(closed_po)
+    assert po_out.close_reason == "采购主体需从悉数调整为佳期"
+    assert po_out.closed_by_name == alice.display_name
+
+    # Cannot close twice
+    with pytest.raises(HTTPException) as exc_dup:
+        await purchase_svc.close_po(db, alice, po.id, "again")
+    assert exc_dup.value.status_code == 409
+
+    # PR is back to approved, buyer edits company_id, and reconverts to a new PO with new company
+    pr_reopened = await purchase_svc.get_pr(db, alice, pr.id)
+    assert pr_reopened.status == PRStatus.APPROVED.value
+
+    await purchase_svc.update_pr(db, alice, pr.id, PRUpdateIn(company_id=alt_co.id))
+    new_pos = await purchase_svc.convert_pr_to_po(db, alice, pr.id)
+    assert len(new_pos) == 1
+    assert new_pos[0].id != po.id
+    assert new_pos[0].company_id == alt_co.id
+
+    # Optional reapproval mode returns PR to pending_procurement_review
+    closed_po2 = await purchase_svc.close_po(
+        db, alice, new_pos[0].id, "变更主体需复审", require_reapproval=True
+    )
+    assert closed_po2.status == "cancelled"
+    pr_triage = await purchase_svc.get_pr(db, alice, pr.id)
+    assert pr_triage.status == PRStatus.PENDING_PROCUREMENT_REVIEW.value

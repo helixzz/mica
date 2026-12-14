@@ -724,11 +724,17 @@ class PurchaseOrder(Base, TimestampMixin):
     created_by_id: Mapped[UUID] = mapped_column(
         PGUUID(as_uuid=True), ForeignKey("users.id"), nullable=False
     )
+    close_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    closed_by_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     pr: Mapped[PurchaseRequisition] = relationship()
     supplier: Mapped[Supplier] = relationship()
     company: Mapped[Company] = relationship()
-    created_by: Mapped[User] = relationship()
+    created_by: Mapped[User] = relationship(foreign_keys=[created_by_id])
+    closed_by: Mapped[User | None] = relationship(foreign_keys=[closed_by_id])
     items: Mapped[list[POItem]] = relationship(
         back_populates="po", cascade="all, delete-orphan", order_by="POItem.line_no"
     )

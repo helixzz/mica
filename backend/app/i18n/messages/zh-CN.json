@@ -102,7 +102,14 @@
     "cannot_delete_has_shipments": "该采购订单已有到货批次，无法删除",
     "cannot_delete_has_payments": "该采购订单已有付款记录，无法删除",
     "cannot_delete_has_contracts": "该采购订单已关联合同，无法删除",
-    "cannot_delete_has_invoices": "该采购订单已有发票，无法删除"
+    "cannot_delete_has_invoices": "该采购订单已有发票，无法删除",
+    "close_reason_required": "关闭订单必须填写原因",
+    "already_closed": "该采购订单已处于关闭/取消状态",
+    "cannot_close_has_receipts": "该订单已有收货记录，无法直接关闭",
+    "cannot_close_has_shipments": "该订单存在未取消的发运批次，请先取消发运后再关闭",
+    "cannot_close_has_payments": "该订单存在未取消的付款记录或进行中的飞书付款审批，无法关闭",
+    "cannot_close_has_contracts": "该订单关联了有效合同，请先终止或取消关联合同后再关闭",
+    "cannot_close_has_invoices": "该订单关联了有效发票，请先作废发票后再关闭"
   },
   "po_item": {
     "not_found": "采购订单行不存在",

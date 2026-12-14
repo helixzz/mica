@@ -1629,7 +1629,17 @@
     "primary_contract": "Primary PO",
     "invoice_help": "Record the supplier's invoice number, date, tax info, and supporting files so later matching and payment review stay traceable.",
     "attachments_hint": "Upload packing slip, serial list, signed receipt, etc.",
-    "attachments": "Attachments"
+    "attachments": "Attachments",
+    "close_btn": "Close Order",
+    "close_modal_title": "Close Purchase Order {{number}}",
+    "close_modal_hint": "Closing releases this PO’s fulfillment links and reopens the source PR to the quote-editing stage so you can adjust the purchasing entity, supplier, or price and reconvert.",
+    "close_reason_label": "Close Reason",
+    "close_reason_placeholder": "e.g. Wrong purchasing entity selected; need to update entity and reissue PO",
+    "close_reason_required": "Please provide a reason for closing this order",
+    "close_require_reapproval": "Also return PR to Procurement Review (require re-approval after edits)",
+    "close_confirm_ok": "Confirm Close",
+    "close_success": "Order closed and source PR reopened for quote edits",
+    "closed_by_label": "Closed By & Time"
   },
   "po_item": {
     "edit_title": "Edit PO line",

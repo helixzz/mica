@@ -261,6 +261,7 @@ export interface PRITReviewPayload {
 export interface PRProcurementReviewPayload {
   action: 'push_approval' | 'return'
   comment?: string | null
+  company_id?: string | null
   cost_center_id?: string | null
   expense_type_id?: string | null
   procurement_category_id?: string | null
@@ -331,6 +332,10 @@ export interface PurchaseOrder {
   delivery_address_id?: string | null
   expected_delivery_date?: string | null
   created_by_id: string
+  close_reason?: string | null
+  closed_by_id?: string | null
+  closed_by_name?: string | null
+  closed_at?: string | null
   created_at: string
   updated_at: string
   items: POItem[]
@@ -1868,6 +1873,13 @@ export const api = {
   },
   async deleteDeliveryAddress(id: string): Promise<void> {
     await client.delete(`/delivery-addresses/${id}`)
+  },
+  async closePO(
+    id: string,
+    payload: { reason: string; require_reapproval?: boolean },
+  ): Promise<PurchaseOrder> {
+    const { data } = await client.post<PurchaseOrder>(`/purchase-orders/${id}/close`, payload)
+    return data
   },
   async deletePO(id: string): Promise<void> {
     await client.delete(`/purchase-orders/${id}`)

@@ -1634,7 +1634,17 @@
     "primary_contract": "主采购订单",
     "invoice_help": "录入供应商发票号、日期、税务信息和附件，确保后续匹配、付款和审计链路都可追溯。",
     "attachments_hint": "上传装箱单、序列号清单、签收单等交付文档",
-    "attachments": "附件"
+    "attachments": "附件",
+    "close_btn": "关闭订单",
+    "close_modal_title": "关闭采购订单 {{number}}",
+    "close_modal_hint": "关闭后将释放该订单占用的需求数量，原采购申请将退回至「补充/修改报价」状态，便于您修改我方主体、供应商或单价后重新转单。",
+    "close_reason_label": "关闭原因",
+    "close_reason_placeholder": "如：原申请主体错选为悉数，需调整主体后重新下发订单",
+    "close_reason_required": "请填写关闭订单的原因",
+    "close_require_reapproval": "同时退回至「采购初审与核价」节点（改完主体后需重走审批）",
+    "close_confirm_ok": "确认关闭订单",
+    "close_success": "订单已关闭，原采购申请已重新开放补充报价",
+    "closed_by_label": "关闭人与时间"
   },
   "po_item": {
     "edit_title": "编辑物料行",
