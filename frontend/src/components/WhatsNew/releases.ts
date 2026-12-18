@@ -24,6 +24,17 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.89.0',
+    date: '2026-12-18',
+    items: [
+      {
+        kind: 'new',
+        zh: '飞书集成新增「IT Feishu PAM Gateway」审批通道：系统管理 → 飞书集成支持在直连飞书应用与 PAM Gateway 之间无缝切换，内置 OAuth 轮换凭证加密存储、附件上传、事件回调接收及一键连通性/订阅自检；IM 通知与飞书卡片审批保持独立运行。',
+        en: 'Added IT Feishu PAM Gateway transport for approval workflows in Admin → Feishu Integration, with AEAD-encrypted OAuth token rotation, attachment upload, idempotent webhook ingestion, and live diagnostics while keeping IM notifications and interactive card approvals independent.',
+      },
+    ],
+  },
+  {
     version: '1.88.0',
     date: '2026-12-14',
     items: [

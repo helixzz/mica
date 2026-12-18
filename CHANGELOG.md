@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.89.0] — 2026-12-18
+
+### 新增功能（Feishu PAM Gateway 审批对接迁移）
+
+- **支持 Feishu PAM Gateway 审批接口与事件回调通道（迁移 `0076_feishu_pam_gateway`）**：
+  - 新增 `FeishuApprovalGatewayClient`（`pam_gateway.py`）：支持 OAuth2 轮换 Refresh Token 的跨容器 PostgreSQL Advisory Lock 串行刷新 + Fernet AEAD 加密入库、SSRF / 禁用 3xx 重定向保护、`/open-apis/approval/v4/*` 全套审批定义/实例查询/创建接口、`/gateway/approval/me` & `subscriptions`，以及 `POST /approval/openapi/v2/file/upload?approval_code=...` 审批附件上传；
+  - 通过 `feishu.approval_provider`（`direct` / `pam_gateway`）将 `payment_approval.py` 与 `approval.py` 的审批通道解耦，原有飞书应用的 IM 消息卡片推送、WebSocket 交互卡片按钮审批与通讯录查人保持独立运行互不干扰；
+  - 新增 `POST /api/v1/feishu/gateway/events` 网关事件接收端点：校验 `Authorization: Bearer` 调 `GET /oauth/userinfo` 常量时间比对 `expected_upn`，通过 `feishu_gateway_events` 表以 `X-FHG-Event-ID` 强幂等去重，同步执行实例对齐与回单归档，失败返回非 2xx 以触发网关最多 8 次重试。
+- **后台配置与安全加固**：
+  - 敏感 `system_parameters`（`is_sensitive=true`）在 `/api/v1/admin/system-params` 与审计日志中统一脱敏，禁止通用接口直写加密令牌；
+  - 扩展 `GET/PUT /api/v1/admin/feishu/settings`、新增 `POST /api/v1/admin/feishu/test-gateway`，并在前端 `FeishuSettingsTab` 提供通道切换、Gateway 配置、回调 URL 一键复制与实时连通性/模板/订阅自检。
+
 ## [v1.88.0] — 2026-12-14
 
 ### 新增功能
