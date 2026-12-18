@@ -145,6 +145,20 @@ class SystemParamsService:
                 if parsed.scheme not in {"http", "https"} or not parsed.netloc:
                     raise HTTPException(400, "saml.misconfigured")
             return
+        if key == "feishu.approval_provider":
+            if not isinstance(value, str) or value not in {"direct", "pam_gateway"}:
+                raise HTTPException(400, "feishu.approval_provider_invalid")
+            return
+        if key == "feishu.pam_gateway.base_url":
+            if isinstance(value, str) and value.strip():
+                from app.services.feishu.client import FeishuError
+                from app.services.feishu.pam_gateway import validate_gateway_base_url
+
+                try:
+                    validate_gateway_base_url(value)
+                except FeishuError as exc:
+                    raise HTTPException(400, str(exc)) from exc
+            return
         if key == "auth.saml.jit.default_company_code":
             if isinstance(value, str) and value.strip():
                 company = (
@@ -241,8 +255,11 @@ class SystemParamsService:
         new_value: JSONValue,
         updated_by_id: str,
         event_type: str,
+        is_sensitive: bool = False,
     ) -> None:
         actor = await session.get(User, UUID(updated_by_id))
+        logged_old = "***REDACTED***" if is_sensitive else old_value
+        logged_new = "***REDACTED***" if is_sensitive else new_value
         session.add(
             AuditLog(
                 actor_id=UUID(updated_by_id),
@@ -252,12 +269,16 @@ class SystemParamsService:
                 resource_id=key,
                 metadata_json={
                     "key": key,
-                    "old_value": old_value,
-                    "new_value": new_value,
+                    "old_value": logged_old,
+                    "new_value": logged_new,
                 },
                 comment=(
-                    f"system_parameter.{key} changed from "
-                    f"{self._json_value(old_value)} to {self._json_value(new_value)}"
+                    f"system_parameter.{key} changed"
+                    if is_sensitive
+                    else (
+                        f"system_parameter.{key} changed from "
+                        f"{self._json_value(logged_old)} to {self._json_value(logged_new)}"
+                    )
                 ),
             )
         )
@@ -285,6 +306,7 @@ class SystemParamsService:
             new_value=new_value,
             updated_by_id=updated_by_id,
             event_type=event_type,
+            is_sensitive=bool(param.is_sensitive),
         )
         await session.flush()
         self.invalidate(key)

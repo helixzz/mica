@@ -1015,6 +1015,13 @@ class FeishuSettingsOut(BaseModel):
     notify_on_contract_expiry: bool = True
     payment_workflow: bool = False
     approval_code: str = ""
+    approval_provider: Literal["direct", "pam_gateway"] = "direct"
+    pam_gateway_base_url: str = ""
+    pam_gateway_expected_upn: str = ""
+    pam_gateway_refresh_token: str = ""  # always empty in response
+    pam_gateway_has_refresh_token: bool = False
+    pam_gateway_access_expires_at: int = 0
+    pam_gateway_callback_url: str = ""
 
 
 class FeishuSettingsIn(BaseModel):
@@ -1027,6 +1034,17 @@ class FeishuSettingsIn(BaseModel):
     notify_on_payment: bool | None = None
     notify_on_contract_expiry: bool | None = None
     payment_workflow: bool | None = None
+    approval_code: str | None = None
+    approval_provider: Literal["direct", "pam_gateway"] | None = None
+    pam_gateway_base_url: str | None = None
+    pam_gateway_expected_upn: str | None = None
+    pam_gateway_refresh_token: str | None = None
+    clear_pam_gateway_token: bool | None = None
+
+
+class FeishuGatewayTestIn(BaseModel):
+    base_url: str | None = None
+    refresh_token: str | None = None
     approval_code: str | None = None
 
 
@@ -1043,6 +1061,11 @@ async def get_feishu_settings(
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> FeishuSettingsOut:
+    from app.config import get_settings
+    from app.services.feishu.pam_gateway import get_pam_gateway_config
+
+    gw_cfg = await get_pam_gateway_config(db)
+    base_app_url = get_settings().app_base_url.rstrip("/")
     return FeishuSettingsOut(
         app_id=str(await system_params.get(db, "auth.feishu.app_id", "")),
         app_secret="",  # never return real secret — user re-enters to change
@@ -1061,6 +1084,13 @@ async def get_feishu_settings(
         ),
         payment_workflow=bool(await system_params.get(db, "auth.feishu.payment_workflow", False)),
         approval_code=str(await system_params.get(db, "auth.feishu.approval_code", "")),
+        approval_provider=gw_cfg["approval_provider"],
+        pam_gateway_base_url=gw_cfg["base_url"],
+        pam_gateway_expected_upn=gw_cfg["expected_upn"],
+        pam_gateway_refresh_token="",
+        pam_gateway_has_refresh_token=bool(gw_cfg["refresh_token"]),
+        pam_gateway_access_expires_at=gw_cfg["access_expires_at"],
+        pam_gateway_callback_url=f"{base_app_url}/api/v1/feishu/gateway/events",
     )
 
 
@@ -1070,6 +1100,17 @@ async def update_feishu_settings(
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> FeishuSettingsOut:
+    from app.services.feishu.client import FeishuError
+    from app.services.feishu.pam_gateway import (
+        PARAM_BASE_URL,
+        PARAM_EXPECTED_UPN,
+        PARAM_PROVIDER,
+        get_pam_gateway_config,
+        save_pam_gateway_credentials,
+        validate_gateway_base_url,
+    )
+
+    prev_gw = await get_pam_gateway_config(db)
     updates: dict[str, Any] = {}
     if payload.app_id is not None:
         updates["auth.feishu.app_id"] = payload.app_id
@@ -1091,9 +1132,42 @@ async def update_feishu_settings(
         updates["auth.feishu.payment_workflow"] = payload.payment_workflow
     if payload.approval_code is not None:
         updates["auth.feishu.approval_code"] = payload.approval_code
+    if payload.approval_provider is not None:
+        updates[PARAM_PROVIDER] = payload.approval_provider
+    if payload.pam_gateway_base_url is not None:
+        clean_gw_url = payload.pam_gateway_base_url.strip().rstrip("/")
+        if clean_gw_url:
+            try:
+                clean_gw_url = validate_gateway_base_url(clean_gw_url)
+            except FeishuError as err:
+                raise HTTPException(422, str(err)) from err
+        updates[PARAM_BASE_URL] = clean_gw_url
+    if payload.pam_gateway_expected_upn is not None:
+        updates[PARAM_EXPECTED_UPN] = payload.pam_gateway_expected_upn.strip()
 
     for key, value in updates.items():
         await system_params.update(db, key, value, str(user.id))
+
+    url_changed = (
+        payload.pam_gateway_base_url is not None
+        and payload.pam_gateway_base_url.strip().rstrip("/").lower() != prev_gw["base_url"].lower()
+    )
+    if payload.clear_pam_gateway_token:
+        await save_pam_gateway_credentials(
+            db, refresh_token="", access_token="", access_expires_at=0
+        )
+    elif payload.pam_gateway_refresh_token and payload.pam_gateway_refresh_token.strip():
+        await save_pam_gateway_credentials(
+            db,
+            refresh_token=payload.pam_gateway_refresh_token.strip(),
+            access_token="",
+            access_expires_at=0,
+        )
+    elif url_changed:
+        # Never carry cached access/refresh tokens across a changed gateway host.
+        await save_pam_gateway_credentials(
+            db, refresh_token="", access_token="", access_expires_at=0
+        )
 
     await db.commit()
     return await get_feishu_settings(user=user, db=db)
@@ -1154,6 +1228,94 @@ async def test_feishu_connection(
         return {"success": False, "token_ok": False, "message_sent": False, "error": str(e)}
     finally:
         await client.close()
+
+
+@router.post("/feishu/test-gateway", tags=["admin"])
+async def test_feishu_pam_gateway(
+    user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    payload: FeishuGatewayTestIn | None = None,
+) -> dict[str, Any]:
+    _ = user
+    import time
+
+    from app.services.feishu.client import FeishuError
+    from app.services.feishu.pam_gateway import (
+        FeishuApprovalGatewayClient,
+        get_pam_gateway_config,
+        validate_gateway_base_url,
+    )
+
+    saved = await get_pam_gateway_config(db)
+    override_url = payload.base_url.strip().rstrip("/") if payload and payload.base_url else None
+    override_ref = payload.refresh_token.strip() if payload and payload.refresh_token else None
+    target_url = override_url or saved["base_url"]
+    if not target_url:
+        raise HTTPException(422, "feishu.pam_gateway_url_missing")
+    try:
+        target_url = validate_gateway_base_url(target_url)
+    except FeishuError as err:
+        raise HTTPException(422, str(err)) from err
+
+    url_changed = override_url is not None and override_url.lower() != saved["base_url"].lower()
+    if url_changed and not override_ref:
+        raise HTTPException(422, "feishu.pam_gateway_refresh_token_required_for_new_url")
+    if not override_ref and not saved["refresh_token"]:
+        raise HTTPException(422, "feishu.pam_gateway_not_configured")
+
+    approval_code = (
+        payload.approval_code.strip()
+        if payload and payload.approval_code
+        else str(await system_params.get(db, "auth.feishu.approval_code", "") or "").strip()
+    )
+
+    started = time.monotonic()
+    gw = FeishuApprovalGatewayClient(
+        db,
+        base_url_override=target_url,
+        refresh_token_override=override_ref,
+        persist_rotated=(override_ref is None and not url_changed),
+    )
+    try:
+        userinfo = await gw.get_userinfo()
+        me_resp = await gw.get_approval_me()
+        me_data = me_resp.get("data") or {}
+        subs_resp = await gw.get_subscriptions()
+        subs_items = (subs_resp.get("data") or {}).get("items") or []
+
+        def_ok = False
+        def_name = ""
+        if approval_code:
+            def_resp = await gw.get_approval_definition(approval_code)
+            def_data = def_resp.get("data") or {}
+            def_ok = bool(def_data)
+            def_name = str(def_data.get("approval_name") or "")
+
+        return {
+            "ok": True,
+            "upn": userinfo.get("upn", ""),
+            "permissions": me_data.get("approval_permissions") or [],
+            "flows": me_data.get("flows") or [],
+            "subscriptions": subs_items,
+            "definition_ok": def_ok,
+            "definition_name": def_name,
+            "latency_ms": int((time.monotonic() - started) * 1000),
+            "error": None,
+        }
+    except FeishuError as err:
+        return {
+            "ok": False,
+            "upn": "",
+            "permissions": [],
+            "flows": [],
+            "subscriptions": [],
+            "definition_ok": False,
+            "definition_name": "",
+            "latency_ms": int((time.monotonic() - started) * 1000),
+            "error": str(err),
+        }
+    finally:
+        await gw.close()
 
 
 @router.post("/feishu/subscribe-approval", tags=["admin"])

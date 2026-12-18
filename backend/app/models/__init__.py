@@ -2166,3 +2166,18 @@ class FeishuPaymentApprovalItem(Base):
     contract: Mapped[Contract | None] = relationship()
     po: Mapped[PurchaseOrder | None] = relationship()
     invoice: Mapped[Invoice | None] = relationship()
+
+
+class FeishuGatewayEvent(Base, TimestampMixin):
+    """Idempotency ledger for inbound Feishu PAM Gateway webhook events."""
+
+    __tablename__ = "feishu_gateway_events"
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=new_uuid)
+    event_id: Mapped[str] = mapped_column(String(256), unique=True, nullable=False, index=True)
+    event_type: Mapped[str] = mapped_column(String(64), default="approval_instance", nullable=False)
+    approval_code: Mapped[str | None] = mapped_column(String(64))
+    instance_code: Mapped[str | None] = mapped_column(String(64), index=True)
+    status: Mapped[str] = mapped_column(String(20), default="processing", nullable=False)
+    last_error: Mapped[str | None] = mapped_column(Text)
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

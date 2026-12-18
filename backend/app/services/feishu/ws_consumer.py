@@ -107,10 +107,20 @@ async def start_feishu_ws_consumer(
             return
 
         async def _sync() -> None:
+            from app.services.feishu.pam_gateway import PARAM_PROVIDER
             from app.services.feishu.payment_approval import sync_feishu_approval_instance
 
             async with session_factory() as session:
                 try:
+                    provider = str(
+                        await system_params.get(session, PARAM_PROVIDER, "direct") or "direct"
+                    ).strip()
+                    if provider == "pam_gateway":
+                        logger.debug(
+                            "feishu ws: skipping direct approval event %s (handled by PAM Gateway)",
+                            instance_code,
+                        )
+                        return
                     await sync_feishu_approval_instance(session, instance_code)
                 except Exception:
                     logger.exception("feishu ws: approval sync failed for %s", instance_code)

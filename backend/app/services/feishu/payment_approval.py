@@ -64,8 +64,22 @@ from app.models import (
 from app.services import documents as doc_svc
 from app.services.document_templates import generate_payment_document
 from app.services.feishu.client import FeishuClient, FeishuError
+from app.services.feishu.pam_gateway import FeishuApprovalGatewayClient
 from app.services.notifications import create_notification
 from app.services.system_params import system_params
+
+ApprovalClient = FeishuClient | FeishuApprovalGatewayClient
+
+
+async def _make_approval_client(db: AsyncSession) -> ApprovalClient:
+    """Resolve the active approval transport client, preserving ``FeishuClient`` mockability."""
+    from app.services.feishu.pam_gateway import PARAM_PROVIDER
+
+    provider = str(await system_params.get(db, PARAM_PROVIDER, "direct") or "direct").strip()
+    if provider == "pam_gateway":
+        return FeishuApprovalGatewayClient(db)
+    return FeishuClient(db)
+
 
 logger = logging.getLogger("mica.feishu.payment_approval")
 
@@ -241,7 +255,7 @@ async def _require_feishu_payment_config(db: AsyncSession) -> tuple[bool, bool, 
 async def fetch_parsed_definition(
     db: AsyncSession,
     *,
-    client: FeishuClient | None = None,
+    client: ApprovalClient | None = None,
     refresh: bool = False,
 ) -> ParsedDefinition:
     enabled, workflow_enabled, approval_code = await _require_feishu_payment_config(db)
@@ -256,7 +270,7 @@ async def fetch_parsed_definition(
         return parse_approval_definition(approval_code, cached[1])
 
     owns_client = client is None
-    feishu = client or FeishuClient(db)
+    feishu = client or await _make_approval_client(db)
     try:
         resp = await feishu.get_approval_definition(approval_code)
         raw_data = resp.get("data") or {}
@@ -308,8 +322,13 @@ async def _resolve_approver_labels(
             unresolved.append(oid)
 
     contact_api_available = True
-    if unresolved and client is not None:
-        # Probe contact API; stop immediately on permission denial so we do not spam errors.
+    if (
+        unresolved
+        and client is not None
+        and hasattr(client, "_request")
+        and not isinstance(client, FeishuApprovalGatewayClient)
+    ):
+        # Probe direct contact API only when using FeishuClient; PAM Gateway does not serve /open-apis/contact/v3.
         for oid in unresolved:
             try:
                 data = await client._request(
@@ -356,7 +375,8 @@ async def get_payment_approval_metadata(
             "has_payment_form_template": False,
         }
 
-    feishu = FeishuClient(db)
+    feishu = await _make_approval_client(db)
+    contact_client = FeishuClient(db) if isinstance(feishu, FeishuApprovalGatewayClient) else feishu
     try:
         parsed = await fetch_parsed_definition(db, client=feishu, refresh=refresh)
         all_oids: list[str] = []
@@ -366,7 +386,7 @@ async def get_payment_approval_metadata(
                     all_oids.append(oid)
 
         labels, contact_ok = await _resolve_approver_labels(
-            db, all_oids, parsed.viewer_open_to_user_id, client=feishu
+            db, all_oids, parsed.viewer_open_to_user_id, client=contact_client
         )
 
         # Recommend defaults from this user's most recent Mica-initiated approval.
@@ -437,6 +457,8 @@ async def get_payment_approval_metadata(
             "has_payment_form_template": bool(tpl and tpl.template_document_id),
         }
     finally:
+        if contact_client is not feishu:
+            await contact_client.close()
         await feishu.close()
 
 
@@ -1004,7 +1026,7 @@ async def _auto_ingest_invoice_documents(
 
 async def _upload_mica_document_to_feishu(
     db: AsyncSession,
-    feishu: FeishuClient,
+    feishu: ApprovalClient,
     doc_id: UUID,
 ) -> str:
     doc = await db.get(Document, doc_id)
@@ -1196,7 +1218,7 @@ async def submit_payment_approval(
     if not (actor.feishu_user_id or actor.feishu_open_id):
         raise HTTPException(400, "feishu.initiator_not_bound")
 
-    feishu = FeishuClient(db)
+    feishu = await _make_approval_client(db)
     try:
         parsed_def = await fetch_parsed_definition(db, client=feishu)
 
@@ -1589,7 +1611,7 @@ def _derive_stage_from_instance(
 
 async def _archive_timeline_files(
     db: AsyncSession,
-    feishu: FeishuClient,
+    feishu: ApprovalClient,
     *,
     timeline: list[dict[str, Any]],
     node_keys: frozenset[str],
@@ -1672,7 +1694,7 @@ async def sync_feishu_approval_instance(
     db: AsyncSession,
     instance_code: str,
     *,
-    client: FeishuClient | None = None,
+    client: ApprovalClient | None = None,
 ) -> FeishuPaymentApproval | None:
     approval = (
         await db.execute(
@@ -1685,7 +1707,7 @@ async def sync_feishu_approval_instance(
         return None
 
     owns_client = client is None
-    feishu = client or FeishuClient(db)
+    feishu = client or await _make_approval_client(db)
     try:
         resp = await feishu.get_approval_instance(instance_code)
         inst = resp.get("data") or {}
@@ -1873,7 +1895,7 @@ async def sync_pending_feishu_approvals(db: AsyncSession) -> dict[str, int]:
 
     synced = 0
     failed = 0
-    feishu = FeishuClient(db)
+    feishu = await _make_approval_client(db)
     try:
         for code in pending_codes:
             try:
@@ -1907,7 +1929,7 @@ async def list_unlinked_remote_approvals(
     now_ms = int(time.time() * 1000)
     start_ms = now_ms - max(1, min(days, 365)) * 24 * 3600 * 1000
 
-    feishu = FeishuClient(db)
+    feishu = await _make_approval_client(db)
     try:
         codes: list[str] = []
         page_token: str | None = None
@@ -2045,7 +2067,7 @@ async def link_existing_feishu_approval(
     if active_conflict is not None:
         raise HTTPException(409, "feishu.schedule_already_in_approval")
 
-    feishu = FeishuClient(db)
+    feishu = await _make_approval_client(db)
     try:
         resp = await feishu.get_approval_instance(clean_code)
         inst = resp.get("data") or {}
@@ -2576,10 +2598,15 @@ async def subscribe_payment_approval_events(db: AsyncSession) -> dict[str, Any]:
     if not enabled or not approval_code:
         raise HTTPException(400, "feishu.approval_code_missing")
 
-    feishu = FeishuClient(db)
+    feishu = await _make_approval_client(db)
     try:
-        await feishu.subscribe_approval_events(approval_code)
-        return {"subscribed": True, "approval_code": approval_code, "already_subscribed": False}
+        resp = await feishu.subscribe_approval_events(approval_code)
+        already = bool(resp.get("already_subscribed")) if isinstance(resp, dict) else False
+        return {
+            "subscribed": True,
+            "approval_code": approval_code,
+            "already_subscribed": already,
+        }
     except FeishuError as err:
         # 1390007 = approval already subscribed (idempotent success).
         if err.code == 1390007 or "already subscribed" in str(err).lower():

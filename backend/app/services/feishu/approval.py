@@ -5,6 +5,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services.feishu import get_approval_client
 from app.services.feishu.client import FeishuClient, FeishuError
 from app.services.system_params import system_params
 
@@ -31,9 +32,10 @@ async def create_payment_approval(
         logger.warning("feishu.payment_workflow enabled but approval_code not configured")
         return None
 
-    client = FeishuClient(db)
+    contact_client = FeishuClient(db)
+    approval_client = await get_approval_client(db)
     try:
-        user_info = await client.get_user_by_email(submitter_email)
+        user_info = await contact_client.get_user_by_email(submitter_email)
         if not user_info:
             logger.warning("feishu: user not found for email %s", submitter_email)
             return None
@@ -50,7 +52,7 @@ async def create_payment_approval(
         ]
 
         instance_title = title or f"付款审批 - {po_number} - {amount}"
-        result = await client.create_approval_instance(
+        result = await approval_client.create_approval_instance(
             approval_code=str(approval_code),
             user_id=user_id,
             form_values=form_values,
@@ -61,7 +63,8 @@ async def create_payment_approval(
         logger.warning("feishu: create_approval_instance failed: %s", e)
         return None
     finally:
-        await client.close()
+        await contact_client.close()
+        await approval_client.close()
 
 
 async def get_approval_status(
@@ -72,7 +75,7 @@ async def get_approval_status(
     if not enabled:
         return None
 
-    client = FeishuClient(db)
+    client = await get_approval_client(db)
     try:
         return await client.get_approval_instance(instance_id)
     except FeishuError as e:
