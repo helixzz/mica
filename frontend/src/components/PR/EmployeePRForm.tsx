@@ -17,7 +17,7 @@ import {
   theme,
 } from 'antd'
 import dayjs from 'dayjs'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
 
@@ -30,7 +30,6 @@ import {
   type PurchaseRequisition,
 } from '@/api'
 import { extractError } from '@/api/client'
-import { useAuth } from '@/auth/useAuth'
 import { DeliveryAddressSelect } from '@/components/DeliveryAddress'
 import { PageHeader, StickyFormBar } from '@/components/ui'
 import { fmtAmount, fmtAmountNode } from '@/utils/format'
@@ -62,8 +61,8 @@ export function EmployeePRForm({ mode, existingPR, copyFromId }: EmployeePRFormP
   const { t } = useTranslation()
   const { token } = theme.useToken()
   const navigate = useNavigate()
-  const { user } = useAuth()
   const [form] = Form.useForm()
+  const deliveryPanelId = useId()
 
   const [category, setCategory] = useState<PRRequestCategory>(
     existingPR?.request_category ?? 'it_hardware',
@@ -72,6 +71,7 @@ export function EmployeePRForm({ mode, existingPR, copyFromId }: EmployeePRFormP
   const [costCenters, setCostCenters] = useState<{ id: string; label_zh: string }[]>([])
   const [addresses, setAddresses] = useState<DeliveryAddress[]>([])
   const [deliveryExpanded, setDeliveryExpanded] = useState(false)
+  const [hasOpenedDelivery, setHasOpenedDelivery] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const titleEditedByUser = useRef(mode === 'edit')
 
@@ -171,10 +171,18 @@ export function EmployeePRForm({ mode, existingPR, copyFromId }: EmployeePRFormP
     form.setFieldValue('title', autoTitle)
   }, [lines, form, t])
 
-  const watchedDeliveryAddr = Form.useWatch('delivery_address', form) as string | undefined
-  const watchedContactName = Form.useWatch('delivery_contact_name', form) as string | undefined
-  const watchedContactPhone = Form.useWatch('delivery_contact_phone', form) as string | undefined
-  const watchedCostCenterId = Form.useWatch('cost_center_id', form) as string | undefined
+  const watchedDeliveryAddr = Form.useWatch('delivery_address', { form, preserve: true }) as
+    | string
+    | undefined
+  const watchedContactName = Form.useWatch('delivery_contact_name', { form, preserve: true }) as
+    | string
+    | undefined
+  const watchedContactPhone = Form.useWatch('delivery_contact_phone', { form, preserve: true }) as
+    | string
+    | undefined
+  const watchedCostCenterId = Form.useWatch('cost_center_id', { form, preserve: true }) as
+    | string
+    | undefined
 
   const totalEstimate = useMemo(
     () =>
@@ -300,9 +308,16 @@ export function EmployeePRForm({ mode, existingPR, copyFromId }: EmployeePRFormP
     })
   }
 
+  const detachPickedAddress = () => {
+    if (form.getFieldValue('delivery_address_id')) {
+      form.setFieldValue('delivery_address_id', null)
+    }
+  }
+
   const handleSubmit = async (saveDraftOnly: boolean) => {
     try {
-      const values = await form.validateFields()
+      const validated = await form.validateFields()
+      const values = { ...form.getFieldsValue(true), ...validated }
       const validLines = lines.filter((l) => l.item_name.trim())
       if (validLines.length === 0) {
         void message.warning(t('employee_pr.at_least_one_item'))
@@ -371,9 +386,19 @@ export function EmployeePRForm({ mode, existingPR, copyFromId }: EmployeePRFormP
     }
   }
 
-  const deliverySummary = watchedDeliveryAddr
-    ? [watchedDeliveryAddr, watchedContactName, watchedContactPhone].filter(Boolean).join(' · ')
-    : t('employee_pr.delivery_unset')
+  const deliveryParts = [
+    watchedDeliveryAddr?.trim(),
+    watchedContactName?.trim(),
+    watchedContactPhone?.trim(),
+  ].filter(Boolean)
+  const deliverySummary =
+    deliveryParts.length > 0 ? deliveryParts.join(' · ') : t('employee_pr.delivery_unset')
+
+  const toggleDeliveryExpanded = () => {
+    const next = !deliveryExpanded
+    setDeliveryExpanded(next)
+    if (next) setHasOpenedDelivery(true)
+  }
 
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
@@ -399,7 +424,7 @@ export function EmployeePRForm({ mode, existingPR, copyFromId }: EmployeePRFormP
         </div>
       )}
 
-      <Card bodyStyle={{ padding: '20px 24px' }}>
+      <Card styles={{ body: { padding: '20px 24px' } }}>
         <Form
           form={form}
           layout="vertical"
@@ -411,7 +436,7 @@ export function EmployeePRForm({ mode, existingPR, copyFromId }: EmployeePRFormP
               : dayjs().add(14, 'day'),
             cost_center_id: existingPR?.cost_center_id || undefined,
             delivery_address: existingPR?.delivery_address || '',
-            delivery_contact_name: existingPR?.delivery_contact_name || user?.display_name || '',
+            delivery_contact_name: existingPR?.delivery_contact_name || '',
             delivery_contact_phone: existingPR?.delivery_contact_phone || '',
             delivery_address_id: existingPR?.delivery_address_id || undefined,
           }}
@@ -601,49 +626,59 @@ export function EmployeePRForm({ mode, existingPR, copyFromId }: EmployeePRFormP
                 <Button
                   type="link"
                   size="small"
+                  htmlType="button"
+                  aria-expanded={deliveryExpanded}
+                  aria-controls={deliveryPanelId}
                   style={{ padding: 0 }}
-                  onClick={() => setDeliveryExpanded((v) => !v)}
+                  onClick={toggleDeliveryExpanded}
                 >
                   {deliveryExpanded ? t('employee_pr.collapse_delivery') : t('employee_pr.change_delivery')}
                 </Button>
               </Space>
             </div>
 
-            {deliveryExpanded && (
-              <div style={{ marginTop: 12 }}>
-                <Row gutter={12}>
-                  {addresses.length > 0 && (
-                    <Col xs={24} md={10}>
-                      <Form.Item label={t('field.address_book')} name="delivery_address_id">
-                        <DeliveryAddressSelect
-                          canMaintainShared={false}
-                          onPick={handleAddressPicked}
-                        />
-                      </Form.Item>
-                    </Col>
-                  )}
-                  <Col xs={24} sm={12} md={7}>
-                    <Form.Item label={t('field.delivery_contact_name')} name="delivery_contact_name">
-                      <Input maxLength={64} />
+            <div
+              id={deliveryPanelId}
+              style={{
+                display: deliveryExpanded ? 'block' : 'none',
+                marginTop: 12,
+              }}
+            >
+              <Row gutter={12}>
+                {hasOpenedDelivery && addresses.length > 0 && (
+                  <Col xs={24} md={10}>
+                    <Form.Item label={t('field.address_book')} name="delivery_address_id">
+                      <DeliveryAddressSelect
+                        canMaintainShared={false}
+                        onPick={handleAddressPicked}
+                      />
                     </Form.Item>
                   </Col>
-                  <Col xs={24} sm={12} md={7}>
-                    <Form.Item label={t('field.delivery_contact_phone')} name="delivery_contact_phone">
-                      <Input maxLength={32} />
-                    </Form.Item>
-                  </Col>
-                  <Col xs={24}>
-                    <Form.Item
-                      label={t('field.delivery_address')}
-                      name="delivery_address"
-                      style={{ marginBottom: 0 }}
-                    >
-                      <Input placeholder={t('pr.delivery_address_placeholder')} />
-                    </Form.Item>
-                  </Col>
-                </Row>
-              </div>
-            )}
+                )}
+                <Col xs={24} sm={12} md={7}>
+                  <Form.Item label={t('field.delivery_contact_name')} name="delivery_contact_name">
+                    <Input maxLength={64} onChange={detachPickedAddress} />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} sm={12} md={7}>
+                  <Form.Item label={t('field.delivery_contact_phone')} name="delivery_contact_phone">
+                    <Input maxLength={32} onChange={detachPickedAddress} />
+                  </Form.Item>
+                </Col>
+                <Col xs={24}>
+                  <Form.Item
+                    label={t('field.delivery_address')}
+                    name="delivery_address"
+                    style={{ marginBottom: 0 }}
+                  >
+                    <Input
+                      placeholder={t('pr.delivery_address_placeholder')}
+                      onChange={detachPickedAddress}
+                    />
+                  </Form.Item>
+                </Col>
+              </Row>
+            </div>
           </div>
         </Form>
       </Card>

@@ -55,11 +55,20 @@ function EmployeePREditWrapper({ id }: { id?: string }) {
 
   useEffect(() => {
     if (!id) return
-    void api.getPR(id).then(setPr).catch(() => {})
+    let cancelled = false
+    void api
+      .getPR(id)
+      .then((data) => {
+        if (!cancelled) setPr(data)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
   }, [id])
 
-  if (!pr) return <div>{t('message.loading')}</div>
-  return <EmployeePRForm mode="edit" existingPR={pr} />
+  if (!pr || pr.id !== id) return <div>{t('message.loading')}</div>
+  return <EmployeePRForm key={pr.id} mode="edit" existingPR={pr} />
 }
 
 function StaffPREditPage() {
