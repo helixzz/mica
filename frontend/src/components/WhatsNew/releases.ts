@@ -24,6 +24,17 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.89.1',
+    date: '2026-12-18',
+    items: [
+      {
+        kind: 'fix',
+        zh: '修复采购申请编辑/发起界面填写收货地址后点击「收起」导致摘要消失且保存不生效的问题：收起地址栏后即可实时预览已填写的收货信息并正常保存，未展开地址栏直接保存时也会完整保留原有地址。',
+        en: 'Fixed an issue where collapsing the delivery address panel in employee purchase requisitions cleared the summary and dropped the address on save; collapsed edits and existing addresses are now preserved reliably.',
+      },
+    ],
+  },
+  {
     version: '1.89.0',
     date: '2026-12-18',
     items: [

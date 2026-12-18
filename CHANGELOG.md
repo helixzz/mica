@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.89.1] — 2026-12-18
+
+### 修复与优化
+
+- **修复员工采购申请收货地址收起后保存丢失**：
+  - [EmployeePRForm.tsx](frontend/src/components/PR/EmployeePRForm.tsx) 收货地址编辑区改为常驻挂载并通过 `display: none` 折叠，配合 `Form.useWatch(..., { form, preserve: true })` 与 `form.getFieldsValue(true)` 合并提交，彻底解决点击「收起」后地址摘要清空、保存/提交时地址（及未展开时的原地址与成本中心）被置空为 `null` 的问题；
+  - 移除 `delivery_contact_name` 默认回填当前登录人姓名的隐式改写行为，收起摘要改为汇总展示地址/收件人/联系电话三项非空内容；首次展开时延迟挂载 `DeliveryAddressSelect` 避免重复拉取地址簿，手改地址文本时同步解绑 `delivery_address_id`；
+  - [PREdit.tsx](frontend/src/pages/PurchaseRequisitions/PREdit.tsx) 的 `EmployeePREditWrapper` 补充请求取消保护与 `key={pr.id}`，防止不同采购申请编辑页切换时串用旧表单状态。
+
 ## [v1.89.0] — 2026-12-18
 
 ### 新增功能（Feishu PAM Gateway 审批对接迁移）
