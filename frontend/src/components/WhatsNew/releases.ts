@@ -24,6 +24,17 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.89.2',
+    date: '2026-12-22',
+    items: [
+      {
+        kind: 'fix',
+        zh: '修复切换 PAM Gateway 后「发起飞书付款审批」弹窗中默认审批人残留旧应用 ID 导致提交报错、以及部分候选人仅显示原始 ID 的问题；同时修复网关事件回调中嵌套单号的解析与后台定时同步配置同步延迟。',
+        en: 'Fixed stale cross-app approver open_ids and unresolved approver names in the Feishu payment approval modal under PAM Gateway, plus nested webhook instance_code extraction and scheduler config cache TTL.',
+      },
+    ],
+  },
+  {
     version: '1.89.1',
     date: '2026-12-18',
     items: [

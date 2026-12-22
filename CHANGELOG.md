@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.89.2] — 2026-12-22
+
+### 修复（PAM Gateway 跨应用审批人映射、默认审批人过滤、事件解析与多进程缓存同步）
+
+- **修复发起飞书付款审批弹窗的跨应用 `open_id` 缺陷**：
+  - PAM Gateway 返回的 `open_id` 归属于网关所属飞书应用，与原自建应用 `open_id` 不互通。`get_payment_approval_metadata` 与前端 `FeishuPaymentApprovalModal` 现严格按当前节点候选集过滤历史默认审批人（不再残留旧应用 `ou_...` 导致提交失败），`submit_payment_approval` 在提交前同步校验所选审批人合法性；
+  - `feishu.payment_default_mgmt_approvers` 与 `feishu.payment_approver_labels` 均支持填跨应用通用的 `user_id`（自动按当前定义中的 `viewers` 映射解析为可用 `open_id` 与中文/英文姓名），并跳过网关模式下的无效跨应用通讯录请求。
+- **修复多进程系统参数缓存与回调事件 `instance_code` 提取**：
+  - `SystemParamsService._cache` 新增 30s TTL，确保 `mica-scheduler` 与 `mica-backend` 自动收敛 `feishu.approval_provider` 变更；
+  - `extract_instance_code_from_gateway_payload` 支持递归解析多层嵌套的 Feishu v2/PAM Gateway 回调载荷；`FeishuApprovalGatewayClient` 统一将 `httpx.HTTPError` 转为语义清晰的 `FeishuError`。
+
 ## [v1.89.1] — 2026-12-18
 
 ### 修复与优化
