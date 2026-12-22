@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.90.0] — 2026-12-22
+
+### 新增与修复
+- **IT 预审分级处理池与超期两级升级（迁移 `0077_it_triage_pool_escalation`）**：
+  - 将 IT 预审权限与提醒池从 `it_specialist` 角色解耦，通过系统参数 `pr.it_triage_l1_user_ids`（L1 一级预审员）、`pr.it_triage_l2_user_ids`（L2 二级兜底主管）及 `pr.it_triage_l1_remind_hours`（默认 4 小时）按人员精准控制；
+  - [scoping.py](backend/app/core/scoping.py)、[pr_triage.py](backend/app/services/pr_triage.py) 与 [purchase.py](backend/app/api/v1/purchase.py) 仅对指定预审池成员开放 `pending_it_review` 队列及预审操作（不暴露下游商业单据），未入选名单的 `it_specialist` 不再看到无关员工预审单或接收提醒；
+  - `scan_overdue_triage_prs` 补充 `dedupe_key` 修复每 2 小时重复轰炸缺陷，并实现 L1 催办（默认 4h）→ L2 兜底升级（`pr.triage_sla_hours`，默认 24h）两级提醒；
+  - 新增 `GET/PUT /api/v1/admin/it-triage-config` 与 [ApprovalRulesTab.tsx](frontend/src/pages/admin/ApprovalRulesTab.tsx) 可视化配置卡片，同步在 [AppLayout.tsx](frontend/src/components/Layout/AppLayout.tsx)、[PRList.tsx](frontend/src/pages/PurchaseRequisitions/PRList.tsx) 与 [PRTriagePanel.tsx](frontend/src/components/PR/PRTriagePanel.tsx) 动态挂载预审入口与操作区。
+
 ## [v1.89.2] — 2026-12-22
 
 ### 修复（PAM Gateway 跨应用审批人映射、默认审批人过滤、事件解析与多进程缓存同步）

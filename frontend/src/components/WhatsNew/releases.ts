@@ -24,6 +24,22 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.90.0',
+    date: '2026-12-22',
+    items: [
+      {
+        kind: 'new',
+        zh: 'IT 预审正式解耦为「一级 Helpdesk 预审 + 二级主管兜底」分级处理池：管理员可在「审批规则」页面自由指定 L1/L2 预审人员及提醒阈值；不在名单内的 IT 专员不再收到无关的员工预审单或提醒，即使 L1 成员持有普通员工账号也能直接完成库存预审而不越权查看商业订单。',
+        en: 'Decoupled IT pre-review into a configurable L1/L2 reviewer pool (in Approval Rules): non-pool IT specialists no longer see or get alerted for unrelated pre-reviews, while designated L1/L2 reviewers can triage IT/software requests regardless of base role without exposing commercial POs/contracts.',
+      },
+      {
+        kind: 'fix',
+        zh: '修复预审超时提醒每 2 小时重复刷屏的问题，升级为去重的「L1 温和催办 → L2 超期升级兜底」两级通知节奏。',
+        en: 'Fixed duplicate 2-hour triage reminder spam by introducing deduplicated L1 reminders and L2 escalation alerts.',
+      },
+    ],
+  },
+  {
     version: '1.89.2',
     date: '2026-12-22',
     items: [
