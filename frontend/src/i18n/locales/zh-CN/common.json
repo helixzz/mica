@@ -1314,7 +1314,15 @@
       "retry_sent": "重试投递成功",
       "retry_still_failed": "重试仍失败，请核对失败原因",
       "search_placeholder": "搜索接收人、标题、报错或 message_id..."
-    }
+    },
+    "it_triage_pool_title": "IT 预审分级处理池（Helpdesk L1 / 兜底 L2）",
+    "it_triage_pool_desc": "指定负责员工 IT/软件需求「库存核查与预审」的成员；不在此名单的 IT 专员（如基础设施工程师）不会看到无关的预审单据或收到提醒。",
+    "it_triage_l1_label": "一级预审员（L1 · 新单通知与催办）",
+    "it_triage_l2_label": "二级兜底主管（L2 · 超期升级接收）",
+    "it_triage_select_users": "选择预审成员（留空则回退至默认 IT 专员角色）",
+    "it_triage_l1_hours": "L1 催办阈值(h)",
+    "it_triage_l2_hours": "L2 升级阈值(h)",
+    "it_triage_saved": "IT 预审处理池配置已保存"
   },
   "validation": {
     "select_company": "请选择公司主体",

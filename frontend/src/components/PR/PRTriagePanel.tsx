@@ -39,9 +39,9 @@ export function PRTriagePanel({ pr, onUpdated }: PRTriagePanelProps) {
   const { token } = theme.useToken()
   const { user } = useAuth()
 
-  const canItReview =
-    pr.status === 'pending_it_review' &&
-    ['admin', 'it_specialist'].includes(user?.role ?? '')
+  const canItReview = Boolean(
+    pr.status === 'pending_it_review' && pr.can_it_triage,
+  )
   const canProcReview =
     pr.status === 'pending_procurement_review' &&
     ['admin', 'it_buyer', 'procurement_mgr'].includes(user?.role ?? '')

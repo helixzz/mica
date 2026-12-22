@@ -37,6 +37,7 @@ export function PRListPage() {
   const isItSpecialist = user?.role === 'it_specialist'
   const isProcurement = ['admin', 'it_buyer', 'procurement_mgr'].includes(user?.role ?? '')
   const [rows, setRows] = useState<PRListItem[]>([])
+  const [canItTriage, setCanItTriage] = useState(false)
   const [loading, setLoading] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
   const { pagination } = useTablePagination()
@@ -61,6 +62,10 @@ export function PRListPage() {
   const load = () => {
     setLoading(true)
     api.listPRs().then(setRows).finally(() => setLoading(false))
+    api
+      .getMyITTriageAccess()
+      .then((res) => setCanItTriage(Boolean(res.can_it_triage)))
+      .catch(() => setCanItTriage(false))
   }
 
   useEffect(load, [])
@@ -163,7 +168,15 @@ export function PRListPage() {
           title: t('field.actions'),
           width: 110,
           render: (_: unknown, record: PRListItem) =>
-            ['draft', 'returned'].includes(record.status) ? (
+            record.status === 'pending_it_review' && canItTriage ? (
+              <Button
+                type="link"
+                size="small"
+                onClick={() => navigate(`/purchase-requisitions/${record.id}`)}
+              >
+                {t('journey.it_review')}
+              </Button>
+            ) : ['draft', 'returned'].includes(record.status) ? (
               <Button
                 type="link"
                 size="small"
@@ -234,6 +247,14 @@ export function PRListPage() {
   const quickOptions = isRequester
     ? [
         { label: t('insights.filter_all'), value: 'all' },
+        ...(canItTriage
+          ? [
+              {
+                label: `${t('status.pending_it_review')} (${pendingItCount})`,
+                value: 'pending_it',
+              },
+            ]
+          : []),
         { label: t('employee_pr.filter_in_progress'), value: 'in_progress' },
         {
           label: `${t('employee_pr.filter_action_needed')} (${employeeActionCount})`,
@@ -244,12 +265,27 @@ export function PRListPage() {
     : isItSpecialist
       ? [
           { label: t('insights.filter_all'), value: 'all' },
-          { label: `${t('status.pending_it_review')} (${pendingItCount})`, value: 'pending_it' },
+          ...(canItTriage
+            ? [
+                {
+                  label: `${t('status.pending_it_review')} (${pendingItCount})`,
+                  value: 'pending_it',
+                },
+              ]
+            : []),
           { label: t('status.draft'), value: 'draft' },
           { label: t('status.submitted'), value: 'submitted' },
         ]
       : [
           { label: t('insights.filter_all'), value: 'all' },
+          ...(canItTriage
+            ? [
+                {
+                  label: `${t('status.pending_it_review')} (${pendingItCount})`,
+                  value: 'pending_it',
+                },
+              ]
+            : []),
           ...(isProcurement
             ? [
                 {

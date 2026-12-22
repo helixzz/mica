@@ -734,3 +734,177 @@ async def test_attach_pr_current_approver_populates_stage_and_assignee_names(see
     out = await triage_svc.attach_pr_current_approver(db, PROut.model_validate(pr))
     assert out.current_approval_stage
     assert bob.display_name in out.current_approver_names
+
+
+async def test_configurable_l1_l2_it_triage_pool_decoupling_and_escalation(seeded_db_session):
+    import json
+    from datetime import UTC, datetime, timedelta
+
+    from app.api.v1.admin import ITTriageConfigIn, get_it_triage_config, update_it_triage_config
+    from app.models import Department, Notification, PurchaseOrder, PurchaseRequisition
+    from app.services.system_params import system_params
+
+    db = seeded_db_session
+    alice = await _user(db, "alice")
+    bob = await _user(db, "bob")
+    admin = await _user(db, "admin")
+
+    other_dept = Department(company_id=bob.company_id, code="SALES-T", name_zh="销售部")
+    db.add(other_dept)
+    await db.flush()
+
+    emp_submitter = await _make_user(
+        db,
+        role=UserRole.REQUESTER.value,
+        company_id=alice.company_id,
+        department_id=other_dept.id,
+        username_prefix="empsub",
+    )
+    # Non-helpdesk IT specialist (e.g. infra engineer)
+    infra_it = await _make_user(
+        db,
+        role=UserRole.IT_SPECIALIST.value,
+        company_id=alice.company_id,
+        department_id=alice.department_id,
+        username_prefix="infrait",
+    )
+    # L1 Helpdesk reviewer holding requester role + L2 fallback holding dept_manager role
+    l1_helpdesk_req = await _make_user(
+        db,
+        role=UserRole.REQUESTER.value,
+        company_id=alice.company_id,
+        department_id=alice.department_id,
+        username_prefix="l1help",
+    )
+    l2_supervisor = await _make_user(
+        db,
+        role=UserRole.DEPT_MANAGER.value,
+        company_id=alice.company_id,
+        department_id=alice.department_id,
+        username_prefix="l2sup",
+    )
+
+    # Configure L1 = [alice (it_buyer), l1_helpdesk_req (requester)], L2 = [l2_supervisor]
+    await update_it_triage_config(
+        ITTriageConfigIn(
+            l1_user_ids=[alice.id, l1_helpdesk_req.id],
+            l2_user_ids=[l2_supervisor.id],
+            l1_remind_hours=4,
+            sla_hours=24,
+        ),
+        user=admin,
+        db=db,
+    )
+    cfg = await get_it_triage_config(user=admin, db=db)
+    assert set(cfg["l1_user_ids"]) == {str(alice.id), str(l1_helpdesk_req.id)}
+    assert cfg["l2_user_ids"] == [str(l2_supervisor.id)]
+
+    # Employee submits an IT hardware PR -> enters pending_it_review
+    pr = await purchase_svc.create_pr(
+        db,
+        emp_submitter,
+        PRCreateIn(
+            title="工位打印机配件",
+            request_category="it_hardware",
+            expected_delivery_date=date(2026, 12, 31),
+            items=[
+                PRItemIn(
+                    line_no=1, item_name="人脸识别模块", qty=Decimal("2"), unit_price=Decimal("0")
+                )
+            ],
+        ),
+    )
+    pr = await purchase_svc.submit_pr(db, emp_submitter, pr.id)
+    assert pr.status == PRStatus.PENDING_IT_REVIEW.value
+
+    # Initial notification sent ONLY to L1, NOT L2 and NOT non-pool infra_it
+    init_notifs = (
+        (
+            await db.execute(
+                select(Notification.user_id).where(
+                    Notification.biz_id == pr.id,
+                    Notification.title.like("%IT 预审%"),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert set(init_notifs) == {alice.id, l1_helpdesk_req.id}
+    assert infra_it.id not in init_notifs
+    assert l2_supervisor.id not in init_notifs
+
+    # Infra IT specialist MUST NOT see or review this PR!
+    infra_visible = {p.id for p in await purchase_svc.list_prs_for_user(db, infra_it)}
+    assert pr.id not in infra_visible
+    with pytest.raises(HTTPException) as exc_infra:
+        await triage_svc.review_pr_by_it(
+            db, infra_it, pr.id, PRITReviewIn(action="approve_external")
+        )
+    assert exc_infra.value.status_code == 403
+
+    # L1 Helpdesk (even with base role=requester) CAN see it, CANNOT see unrelated POs, and CAN review!
+    l1_visible = {p.id for p in await purchase_svc.list_prs_for_user(db, l1_helpdesk_req)}
+    assert pr.id in l1_visible
+    assert await triage_svc.is_user_in_it_triage_pool(db, l1_helpdesk_req) is True
+    assert await triage_svc.is_user_in_it_triage_pool(db, l2_supervisor) is True
+
+    # Simulate 5h elapsed -> L1 reminder fires once, deduped on second run, L2 NOT notified yet
+    pr_row = await db.get(PurchaseRequisition, pr.id)
+    assert pr_row is not None
+    pr_row.triage_entered_at = datetime.now(UTC) - timedelta(hours=5)
+    await db.commit()
+
+    res_5h_1 = await triage_svc.scan_overdue_triage_prs(db)
+    assert res_5h_1["notified"] == 2  # L1 pair
+    res_5h_2 = await triage_svc.scan_overdue_triage_prs(db)
+    assert res_5h_2["notified"] == 2  # dedupe_key drops duplicates in create_notification
+
+    l2_count_at_5h = (
+        (
+            await db.execute(
+                select(Notification.id).where(
+                    Notification.user_id == l2_supervisor.id,
+                    Notification.biz_id == pr.id,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(l2_count_at_5h) == 0
+
+    # Simulate 25h elapsed -> L2 escalation fires for Kenway/l2_supervisor!
+    pr_row = await db.get(PurchaseRequisition, pr.id)
+    assert pr_row is not None
+    pr_row.triage_entered_at = datetime.now(UTC) - timedelta(hours=25)
+    await db.commit()
+    await triage_svc.scan_overdue_triage_prs(db)
+
+    l2_notifs = (
+        (
+            await db.execute(
+                select(Notification).where(
+                    Notification.user_id == l2_supervisor.id,
+                    Notification.biz_id == pr.id,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(l2_notifs) == 1
+    assert l2_notifs[0].meta.get("kind") == "triage_it_l2_escalated"
+
+    # L1 requester reviews & passes to procurement; still sees own reviewed PR afterwards
+    reviewed = await triage_svc.review_pr_by_it(
+        db, l1_helpdesk_req, pr.id, PRITReviewIn(action="approve_external", comment="无库存需外采")
+    )
+    assert reviewed.status == PRStatus.PENDING_PROCUREMENT_REVIEW.value
+    assert reviewed.it_reviewed_by_id == l1_helpdesk_req.id
+
+    # Clean up cached system params for subsequent tests
+    await system_params.update(db, "pr.it_triage_l1_user_ids", json.dumps([]), str(admin.id))
+    await system_params.update(db, "pr.it_triage_l2_user_ids", json.dumps([]), str(admin.id))
+    await db.commit()
+    _ = PurchaseOrder

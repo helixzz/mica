@@ -147,9 +147,8 @@
     "delivery_not_found": "Notification delivery record not found",
     "unsupported_retry_channel": "Manual retry is only supported for Feishu deliveries",
     "already_sent": "This notification was already delivered",
-    "not_found": "Parent notification not found",
-    "no_card_template": "No Feishu card template is defined for this category",
     "not_found": "Notification not found",
+    "no_card_template": "No Feishu card template is defined for this category",
     "ids_or_all_required": "notification ids or all required",
     "approval": {
       "new_task": "New approval task: {title}",
@@ -169,7 +168,9 @@
       "fulfilled_internally": "Fulfilled internally by IT: {title}",
       "price_calibrated": "Price calibrated and sent for approval: {title}",
       "returned_to_procurement": "Returned by approver to procurement: {title}",
-      "sla_overdue": "Triage SLA overdue reminder: {title}"
+      "sla_overdue": "Triage SLA overdue reminder: {title}",
+      "it_l1_reminder": "IT Pre-Review Reminder (L1): {title}",
+      "it_l2_escalated": "IT Pre-Review SLA Escalation (L2): {title}"
     },
     "contract": {
       "expiring": "Contract expiring soon: {name}"

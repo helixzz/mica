@@ -1392,6 +1392,72 @@ async def scheduler_status() -> list[SchedulerJobOut]:
 # === Performance monitoring ===
 
 
+@router.get("/it-triage-config", tags=["admin"])
+async def get_it_triage_config(
+    user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict[str, Any]:
+    _ = user
+    from app.services import pr_triage as triage_svc
+
+    l1_ids = await triage_svc._parse_uuid_param_list(db, "pr.it_triage_l1_user_ids")
+    l2_ids = await triage_svc._parse_uuid_param_list(db, "pr.it_triage_l2_user_ids")
+    l1_remind_hours = await system_params.get_int_or(db, "pr.it_triage_l1_remind_hours", 4)
+    sla_hours = await system_params.get_int_or(db, "pr.triage_sla_hours", 24)
+    return {
+        "l1_user_ids": [str(u) for u in l1_ids],
+        "l2_user_ids": [str(u) for u in l2_ids],
+        "l1_remind_hours": l1_remind_hours,
+        "sla_hours": sla_hours,
+    }
+
+
+class ITTriageConfigIn(BaseModel):
+    l1_user_ids: list[UUID] = Field(default_factory=list)
+    l2_user_ids: list[UUID] = Field(default_factory=list)
+    l1_remind_hours: int = Field(default=4, ge=0, le=168)
+    sla_hours: int = Field(default=24, ge=0, le=720)
+
+
+@router.put("/it-triage-config", tags=["admin"])
+async def update_it_triage_config(
+    payload: ITTriageConfigIn,
+    user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict[str, Any]:
+    import json
+
+    all_ids = list(dict.fromkeys([*payload.l1_user_ids, *payload.l2_user_ids]))
+    if all_ids:
+        found = set(
+            (
+                await db.execute(
+                    select(User.id).where(User.id.in_(all_ids), User.is_active.is_(True))
+                )
+            )
+            .scalars()
+            .all()
+        )
+        missing = [str(u) for u in all_ids if u not in found]
+        if missing:
+            raise HTTPException(422, f"user.not_found:{','.join(missing)}")
+
+    l1_json = json.dumps([str(u) for u in dict.fromkeys(payload.l1_user_ids)])
+    l2_json = json.dumps([str(u) for u in dict.fromkeys(payload.l2_user_ids)])
+    uid_str = str(user.id)
+    await system_params.update(db, "pr.it_triage_l1_user_ids", l1_json, uid_str)
+    await system_params.update(db, "pr.it_triage_l2_user_ids", l2_json, uid_str)
+    await system_params.update(db, "pr.it_triage_l1_remind_hours", payload.l1_remind_hours, uid_str)
+    await system_params.update(db, "pr.triage_sla_hours", payload.sla_hours, uid_str)
+    await db.commit()
+    return {
+        "l1_user_ids": [str(u) for u in dict.fromkeys(payload.l1_user_ids)],
+        "l2_user_ids": [str(u) for u in dict.fromkeys(payload.l2_user_ids)],
+        "l1_remind_hours": payload.l1_remind_hours,
+        "sla_hours": payload.sla_hours,
+    }
+
+
 @router.get("/perf-stats", tags=["admin"])
 async def perf_stats(user: CurrentUser) -> dict:
     from app.middleware.perf_monitor import get_perf_stats

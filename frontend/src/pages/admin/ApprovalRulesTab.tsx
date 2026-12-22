@@ -2,11 +2,13 @@ import { PlusOutlined, HolderOutlined } from '@ant-design/icons'
 import {
   Button,
   Card,
+  Col,
   Drawer,
   Form,
   Input,
   InputNumber,
   Modal,
+  Row,
   Select,
   Space,
   Switch,
@@ -34,6 +36,11 @@ export function ApprovalRulesTab() {
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [editingRule, setEditingRule] = useState<any | null>(null)
   const [form] = Form.useForm()
+  const [itL1UserIds, setItL1UserIds] = useState<string[]>([])
+  const [itL2UserIds, setItL2UserIds] = useState<string[]>([])
+  const [itL1RemindHours, setItL1RemindHours] = useState<number>(4)
+  const [itSlaHours, setItSlaHours] = useState<number>(24)
+  const [itSaving, setItSaving] = useState(false)
   const roleOptions = [
     { value: 'dept_manager', label: t('role.dept_manager') },
     { value: 'procurement_mgr', label: t('role.procurement_mgr') },
@@ -56,7 +63,34 @@ export function ApprovalRulesTab() {
     void api.departments().then(setDepartments).catch(() => {})
     void api.listCostCenters().then(setCostCenters).catch(() => {})
     void api.adminListUsers?.()?.then((list) => setUsers(Array.isArray(list) ? (list as any[]) : [])).catch(() => {})
+    void api
+      .adminGetITTriageConfig?.()
+      ?.then((cfg) => {
+        if (!cfg) return
+        setItL1UserIds(cfg.l1_user_ids || [])
+        setItL2UserIds(cfg.l2_user_ids || [])
+        setItL1RemindHours(cfg.l1_remind_hours ?? 4)
+        setItSlaHours(cfg.sla_hours ?? 24)
+      })
+      .catch(() => {})
   }, [])
+
+  const saveItTriageConfig = async () => {
+    setItSaving(true)
+    try {
+      await api.adminUpdateITTriageConfig({
+        l1_user_ids: itL1UserIds,
+        l2_user_ids: itL2UserIds,
+        l1_remind_hours: itL1RemindHours,
+        sla_hours: itSlaHours,
+      })
+      void message.success(t('admin.it_triage_saved'))
+    } catch {
+      void message.error(t('error.unexpected'))
+    } finally {
+      setItSaving(false)
+    }
+  }
 
   const reloadRules = () => {
     void api.adminListApprovalRules?.()?.then(setRules).catch(() => {})
@@ -142,6 +176,71 @@ export function ApprovalRulesTab() {
 
   return (
     <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+      <Card
+        size="small"
+        title={t('admin.it_triage_pool_title')}
+        extra={
+          <Button type="primary" size="small" loading={itSaving} onClick={() => void saveItTriageConfig()}>
+            {t('button.save')}
+          </Button>
+        }
+      >
+        <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginBottom: 12 }}>
+          {t('admin.it_triage_pool_desc')}
+        </Typography.Paragraph>
+        <Row gutter={[12, 12]}>
+          <Col xs={24} md={8}>
+            <div style={{ fontSize: 12, marginBottom: 4 }}>{t('admin.it_triage_l1_label')}</div>
+            <Select
+              mode="multiple"
+              showSearch
+              optionFilterProp="label"
+              style={{ width: '100%' }}
+              value={itL1UserIds}
+              onChange={setItL1UserIds}
+              placeholder={t('admin.it_triage_select_users')}
+              options={users
+                .filter((u) => u.is_active !== false)
+                .map((u) => ({ value: u.id, label: `${u.display_name} (${u.username})` }))}
+            />
+          </Col>
+          <Col xs={24} md={8}>
+            <div style={{ fontSize: 12, marginBottom: 4 }}>{t('admin.it_triage_l2_label')}</div>
+            <Select
+              mode="multiple"
+              showSearch
+              optionFilterProp="label"
+              style={{ width: '100%' }}
+              value={itL2UserIds}
+              onChange={setItL2UserIds}
+              placeholder={t('admin.it_triage_select_users')}
+              options={users
+                .filter((u) => u.is_active !== false)
+                .map((u) => ({ value: u.id, label: `${u.display_name} (${u.username})` }))}
+            />
+          </Col>
+          <Col xs={12} md={4}>
+            <div style={{ fontSize: 12, marginBottom: 4 }}>{t('admin.it_triage_l1_hours')}</div>
+            <InputNumber
+              min={0}
+              max={168}
+              style={{ width: '100%' }}
+              value={itL1RemindHours}
+              onChange={(v) => setItL1RemindHours(Number(v ?? 4))}
+            />
+          </Col>
+          <Col xs={12} md={4}>
+            <div style={{ fontSize: 12, marginBottom: 4 }}>{t('admin.it_triage_l2_hours')}</div>
+            <InputNumber
+              min={0}
+              max={720}
+              style={{ width: '100%' }}
+              value={itSlaHours}
+              onChange={(v) => setItSlaHours(Number(v ?? 24))}
+            />
+          </Col>
+        </Row>
+      </Card>
       <div style={{ display: 'flex', justifyContent: 'space-between' }}>
         <Typography.Text type="secondary">{rules.length} {t('admin.rule_count')}</Typography.Text>
         <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>{t('admin.new_rule')}</Button>

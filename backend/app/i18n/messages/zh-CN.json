@@ -147,9 +147,8 @@
     "delivery_not_found": "未找到该消息投递记录",
     "unsupported_retry_channel": "暂仅支持对飞书消息进行重试投递",
     "already_sent": "该消息已投递成功，无需重试",
-    "not_found": "原站内通知已不存在",
-    "no_card_template": "该通知类别暂无对应的飞书卡片模板",
     "not_found": "notification不存在",
+    "no_card_template": "该通知类别暂无对应的飞书卡片模板",
     "ids_or_all_required": "notification ids or all required",
     "approval": {
       "new_task": "新审批任务: {title}",
@@ -169,7 +168,9 @@
       "fulfilled_internally": "已由 IT 内部调拨满足：{title}",
       "price_calibrated": "采购已完成核价并推送审批：{title}",
       "returned_to_procurement": "审批人退回采购修正：{title}",
-      "sla_overdue": "预审/初审超期提醒：{title}"
+      "sla_overdue": "预审/初审超期提醒：{title}",
+      "it_l1_reminder": "IT 预审待处理提醒（L1）：{title}",
+      "it_l2_escalated": "IT 预审超期升级兜底（L2）：{title}"
     },
     "contract": {
       "expiring": "合同即将到期: {name}"

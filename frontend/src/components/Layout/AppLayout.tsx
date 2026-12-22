@@ -114,22 +114,46 @@ export function AppLayout() {
   const isRequester = user?.role === 'requester'
   const isItSpecialist = user?.role === 'it_specialist'
   const [requesterRecurringAccess, setRequesterRecurringAccess] = useState(false)
+  const [itTriagePendingCount, setItTriagePendingCount] = useState(0)
+  const [canItTriage, setCanItTriage] = useState(false)
   const hideSider = isRequester
   const homePath = isRequester || isItSpecialist ? '/purchase-requisitions' : '/dashboard'
 
   useEffect(() => {
-    if (!isRequester || !user) {
+    if (!user) {
       setRequesterRecurringAccess(false)
+      setCanItTriage(false)
+      setItTriagePendingCount(0)
       return
     }
     let alive = true
     void import('@/api')
-      .then(({ api }) => api.getMyRecurringAccess())
+      .then(({ api }) => {
+        if (isRequester) {
+          void api
+            .getMyRecurringAccess()
+            .then((res) => {
+              if (alive) setRequesterRecurringAccess(Boolean(res.has_recurring_access))
+            })
+            .catch(() => {
+              if (alive) setRequesterRecurringAccess(false)
+            })
+        } else {
+          setRequesterRecurringAccess(false)
+        }
+        return api.getMyITTriageAccess()
+      })
       .then((res) => {
-        if (alive) setRequesterRecurringAccess(Boolean(res.has_recurring_access))
+        if (alive) {
+          setCanItTriage(Boolean(res.can_it_triage))
+          setItTriagePendingCount(res.pending_count || 0)
+        }
       })
       .catch(() => {
-        if (alive) setRequesterRecurringAccess(false)
+        if (alive) {
+          setCanItTriage(false)
+          setItTriagePendingCount(0)
+        }
       })
     return () => {
       alive = false
@@ -253,7 +277,7 @@ export function AppLayout() {
             )
           )}
           <Logo collapsed={!hideSider && !isMobile && collapsed} />
-          {isRequester && requesterRecurringAccess && (
+          {isRequester && (requesterRecurringAccess || canItTriage) && (
             <Space size={4} style={{ marginInlineStart: 16 }}>
               <Link to="/purchase-requisitions">
                 <Button
@@ -263,11 +287,21 @@ export function AppLayout() {
                   {t('nav.purchase_requisitions')}
                 </Button>
               </Link>
-              <Link to="/contracts?tab=bills">
-                <Button type={currentKey === '/contracts' ? 'link' : 'text'} size="small">
-                  {t('recurring.nav_bills')}
-                </Button>
-              </Link>
+              {canItTriage && (
+                <Link to="/purchase-requisitions?quick=pending_it">
+                  <Button type="text" size="small">
+                    {t('journey.it_review')}
+                    {itTriagePendingCount > 0 ? ` (${itTriagePendingCount})` : ''}
+                  </Button>
+                </Link>
+              )}
+              {requesterRecurringAccess && (
+                <Link to="/contracts?tab=bills">
+                  <Button type={currentKey === '/contracts' ? 'link' : 'text'} size="small">
+                    {t('recurring.nav_bills')}
+                  </Button>
+                </Link>
+              )}
             </Space>
           )}
         </div>

@@ -15,7 +15,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.roles import (
-    IT_TRIAGE_ROLES,
     PROCUREMENT_TRIAGE_ROLES,
     PROFESSIONAL_INTAKE_ROLES,
 )
@@ -301,6 +300,7 @@ async def _notify_users(
     pr: PurchaseRequisition,
     meta: dict | None = None,
     category: NotificationCategory = NotificationCategory.TRIAGE,
+    dedupe_key: str | None = None,
 ) -> None:
     for uid in user_ids:
         try:
@@ -318,6 +318,7 @@ async def _notify_users(
                 link_url=f"/purchase-requisitions/{pr.id}",
                 biz_type=ApprovalBizType.PURCHASE_REQUISITION.value,
                 biz_id=pr.id,
+                dedupe_key=dedupe_key,
                 meta={
                     "pr_no": pr.pr_number,
                     "pr_title": pr.title,
@@ -326,6 +327,69 @@ async def _notify_users(
             )
         except Exception:
             logger.warning("failed to emit triage notification", exc_info=True)
+
+
+async def _parse_uuid_param_list(db: AsyncSession, key: str) -> list[UUID]:
+    raw = await system_params.get(db, key, "[]")
+    if isinstance(raw, list):
+        items = raw
+    elif isinstance(raw, str):
+        try:
+            loaded = json.loads(raw)
+            items = loaded if isinstance(loaded, list) else []
+        except json.JSONDecodeError:
+            items = []
+    else:
+        items = []
+
+    parsed: list[UUID] = []
+    seen: set[UUID] = set()
+    for val in items:
+        try:
+            uid = UUID(str(val).strip())
+            if uid not in seen:
+                seen.add(uid)
+                parsed.append(uid)
+        except ValueError:
+            continue
+    return parsed
+
+
+async def _active_user_ids_in(db: AsyncSession, ids: list[UUID]) -> set[UUID]:
+    if not ids:
+        return set()
+    rows = (
+        (await db.execute(select(User.id).where(User.id.in_(ids), User.is_active.is_(True))))
+        .scalars()
+        .all()
+    )
+    return set(rows)
+
+
+async def get_it_triage_pools(db: AsyncSession) -> tuple[set[UUID], set[UUID], bool]:
+    """Return ``(l1_user_ids, l2_user_ids, is_explicitly_configured)``.
+
+    When neither ``pr.it_triage_l1_user_ids`` nor ``pr.it_triage_l2_user_ids`` has
+    active configured users, falls back cleanly to active ``it_specialist`` users as L1
+    for backwards compatibility.
+    """
+    l1_cfg = await _parse_uuid_param_list(db, "pr.it_triage_l1_user_ids")
+    l2_cfg = await _parse_uuid_param_list(db, "pr.it_triage_l2_user_ids")
+    l1_active = await _active_user_ids_in(db, l1_cfg)
+    l2_active = await _active_user_ids_in(db, l2_cfg)
+    if l1_active or l2_active:
+        return l1_active, l2_active, True
+    fallback = await _role_user_ids(db, (UserRole.IT_SPECIALIST.value,))
+    return fallback, set(), False
+
+
+async def is_user_in_it_triage_pool(db: AsyncSession, user: User) -> bool:
+    if not user.is_active:
+        return False
+    if user.role == UserRole.ADMIN.value:
+        return True
+    l1_ids, l2_ids, _ = await get_it_triage_pools(db)
+    return user.id in l1_ids or user.id in l2_ids
 
 
 async def _role_user_ids(db: AsyncSession, roles: tuple[str, ...]) -> set[UUID]:
@@ -510,10 +574,11 @@ async def submit_pr_with_routing(db: AsyncSession, actor: User, pr_id: UUID) -> 
         pr.triage_entered_at = now
         pr.triage_assignee_id = None
         await _audit(db, actor, "pr.submitted_to_it_review", pr.id)
-        it_users = await _role_user_ids(db, (UserRole.IT_SPECIALIST.value,))
+        l1_users, l2_users, _ = await get_it_triage_pools(db)
+        initial_recipients = l1_users or l2_users
         await _notify_users(
             db,
-            it_users,
+            initial_recipients,
             title_key="notification.triage.pending_it_review",
             body=f"{pr.pr_number} · {pr.title}",
             pr=pr,
@@ -564,7 +629,7 @@ async def claim_triage_pr(db: AsyncSession, actor: User, pr_id: UUID) -> Purchas
         raise HTTPException(404, "pr.not_found")
 
     if pr.status == PRStatus.PENDING_IT_REVIEW.value:
-        if actor.role not in IT_TRIAGE_ROLES:
+        if not await is_user_in_it_triage_pool(db, actor):
             raise HTTPException(403, "insufficient_role")
     elif pr.status == PRStatus.PENDING_PROCUREMENT_REVIEW.value:
         if actor.role not in PROCUREMENT_TRIAGE_ROLES:
@@ -590,8 +655,8 @@ async def claim_triage_pr(db: AsyncSession, actor: User, pr_id: UUID) -> Purchas
 async def review_pr_by_it(
     db: AsyncSession, actor: User, pr_id: UUID, payload: PRITReviewIn
 ) -> PurchaseRequisition:
-    """IT specialist pre-review: refine specs, mark internal stock lines, pass or return."""
-    if actor.role not in IT_TRIAGE_ROLES:
+    """Designated IT Helpdesk reviewer pre-review: refine specs, mark internal stock lines, pass or return."""
+    if not await is_user_in_it_triage_pool(db, actor):
         raise HTTPException(403, "insufficient_role")
 
     pr = await _load_pr_locked(db, pr_id)
@@ -1294,12 +1359,27 @@ async def confirm_pr_receipt(
 
 
 async def scan_overdue_triage_prs(db: AsyncSession) -> dict[str, int]:
-    """Notify IT/Procurement triage owners when a PR exceeds ``pr.triage_sla_hours``."""
+    """Two-tier IT triage reminders & L2 escalation + Procurement triage SLA reminders.
+
+    For ``pending_it_review``:
+      1. After ``pr.it_triage_l1_remind_hours`` (default 4h): remind assignee or L1 pool
+         (deduped per PR + day so the 2h scheduler never spams).
+      2. After ``pr.triage_sla_hours`` (default 24h): escalate to L2 fallback supervisors
+         (e.g. Helpdesk manager), also reminding any unassigned L1 / assignee once per day.
+    For ``pending_procurement_review``:
+      - After ``pr.triage_sla_hours``: remind assignee or procurement triage pool (deduped per day).
+    """
     sla_hours = await system_params.get_int_or(db, "pr.triage_sla_hours", 24)
-    if sla_hours <= 0:
+    l1_remind_hours = await system_params.get_int_or(db, "pr.it_triage_l1_remind_hours", 4)
+    min_hours = min(
+        [h for h in (sla_hours, l1_remind_hours) if h > 0],
+        default=0,
+    )
+    if min_hours <= 0:
         return {"scanned": 0, "notified": 0}
 
-    cutoff = datetime.now(UTC) - timedelta(hours=sla_hours)
+    now = datetime.now(UTC)
+    earliest_cutoff = now - timedelta(hours=min_hours)
     rows = (
         (
             await db.execute(
@@ -1311,7 +1391,7 @@ async def scan_overdue_triage_prs(db: AsyncSession) -> dict[str, int]:
                         )
                     ),
                     PurchaseRequisition.triage_entered_at.is_not(None),
-                    PurchaseRequisition.triage_entered_at <= cutoff,
+                    PurchaseRequisition.triage_entered_at <= earliest_cutoff,
                 )
             )
         )
@@ -1321,35 +1401,83 @@ async def scan_overdue_triage_prs(db: AsyncSession) -> dict[str, int]:
     if not rows:
         return {"scanned": 0, "notified": 0}
 
-    it_pool = await _role_user_ids(db, (UserRole.IT_SPECIALIST.value,))
+    l1_pool, l2_pool, _ = await get_it_triage_pools(db)
     proc_pool = await _role_user_ids(db, (UserRole.IT_BUYER.value, UserRole.PROCUREMENT_MGR.value))
-    today_tag = datetime.now(UTC).strftime("%Y-%m-%d")
+    today_tag = now.strftime("%Y-%m-%d")
     notified = 0
 
     for pr in rows:
-        if pr.triage_assignee_id is not None:
-            recipients = {pr.triage_assignee_id}
-        elif pr.status == PRStatus.PENDING_IT_REVIEW.value:
-            recipients = it_pool
-        else:
-            recipients = proc_pool
-        if not recipients:
-            continue
-        waited_hours = int((datetime.now(UTC) - pr.triage_entered_at).total_seconds() // 3600)  # type: ignore[operator]
-        await _notify_users(
-            db,
-            recipients,
-            title_key="notification.triage.sla_overdue",
-            body=f"{pr.pr_number} · {pr.title} ({waited_hours}h)",
-            pr=pr,
-            meta={
-                "kind": "triage_sla_overdue",
-                "stage": pr.status,
-                "waited_hours": waited_hours,
-                "dedupe_day": today_tag,
-            },
+        assert pr.triage_entered_at is not None
+        entered = (
+            pr.triage_entered_at
+            if pr.triage_entered_at.tzinfo is not None
+            else pr.triage_entered_at.replace(tzinfo=UTC)
         )
-        notified += len(recipients)
+        waited_hours = int((now - entered).total_seconds() // 3600)
+
+        if pr.status == PRStatus.PENDING_IT_REVIEW.value:
+            if l1_remind_hours > 0 and waited_hours >= l1_remind_hours:
+                l1_targets = {pr.triage_assignee_id} if pr.triage_assignee_id else set(l1_pool)
+                if l1_targets:
+                    await _notify_users(
+                        db,
+                        l1_targets,
+                        title_key="notification.triage.it_l1_reminder",
+                        body=f"{pr.pr_number} · {pr.title} ({waited_hours}h)",
+                        pr=pr,
+                        dedupe_key=f"triage_it_l1:{pr.id}:{today_tag}",
+                        meta={
+                            "kind": "triage_it_l1_reminder",
+                            "stage": pr.status,
+                            "waited_hours": waited_hours,
+                            "dedupe_day": today_tag,
+                        },
+                    )
+                    notified += len(l1_targets)
+
+            if sla_hours > 0 and waited_hours >= sla_hours:
+                l2_targets = (
+                    set(l2_pool)
+                    if l2_pool
+                    else ({pr.triage_assignee_id} if pr.triage_assignee_id else set(l1_pool))
+                )
+                if l2_targets:
+                    await _notify_users(
+                        db,
+                        l2_targets,
+                        title_key="notification.triage.it_l2_escalated",
+                        body=f"{pr.pr_number} · {pr.title} ({waited_hours}h)",
+                        pr=pr,
+                        dedupe_key=f"triage_it_l2:{pr.id}:{today_tag}",
+                        meta={
+                            "kind": "triage_it_l2_escalated",
+                            "stage": pr.status,
+                            "waited_hours": waited_hours,
+                            "dedupe_day": today_tag,
+                        },
+                    )
+                    notified += len(l2_targets)
+        else:
+            if sla_hours <= 0 or waited_hours < sla_hours:
+                continue
+            proc_targets = {pr.triage_assignee_id} if pr.triage_assignee_id else set(proc_pool)
+            if not proc_targets:
+                continue
+            await _notify_users(
+                db,
+                proc_targets,
+                title_key="notification.triage.sla_overdue",
+                body=f"{pr.pr_number} · {pr.title} ({waited_hours}h)",
+                pr=pr,
+                dedupe_key=f"triage_proc_sla:{pr.id}:{today_tag}",
+                meta={
+                    "kind": "triage_sla_overdue",
+                    "stage": pr.status,
+                    "waited_hours": waited_hours,
+                    "dedupe_day": today_tag,
+                },
+            )
+            notified += len(proc_targets)
 
     await db.commit()
     return {"scanned": len(rows), "notified": notified}

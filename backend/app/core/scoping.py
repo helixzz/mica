@@ -46,31 +46,36 @@ async def visible_pr_filter(session: AsyncSession, user: User) -> ColumnElement[
 
     - Full-access roles (admin, procurement_mgr, it_buyer, finance_auditor): None
     - dept_manager: PR.department_id == user.department_id (or own/collaborated)
-    - it_specialist: own/collaborated OR own department OR pending_it_review queue
-      OR cross-department PRs previously reviewed by this exact IT specialist
+    - it_specialist: own/collaborated OR own department OR reviewed by this user
+      (pending_it_review pool visibility is granted ONLY to configured IT triage reviewers!)
+    - Designated IT triage reviewer (L1 or L2, regardless of base role): sees all
+      ``pending_it_review`` PRs + PRs they previously IT-reviewed (``it_reviewed_by_id == user.id``)
+      without exposing unrelated commercial PRs/POs/contracts.
     - requester: OR(own PR, collaborator on PR)
     """
+    from app.services.pr_triage import is_user_in_it_triage_pool
+
     if has_full_access(user):
         return None
 
     own_or_collab = _own_or_collaborated_pr_filter(user)
+    is_triage_reviewer = await is_user_in_it_triage_pool(session, user)
+
+    clauses: list[ColumnElement[bool]] = [own_or_collab]
+
+    if is_triage_reviewer:
+        clauses.append(PurchaseRequisition.status == PRStatus.PENDING_IT_REVIEW.value)
+        clauses.append(PurchaseRequisition.it_reviewed_by_id == user.id)
 
     if user.role == UserRole.DEPT_MANAGER.value:
         if user.department_id:
-            return or_(PurchaseRequisition.department_id == user.department_id, own_or_collab)
-        return own_or_collab
-
-    if user.role == UserRole.IT_SPECIALIST.value:
-        clauses: list[ColumnElement[bool]] = [
-            own_or_collab,
-            PurchaseRequisition.status == PRStatus.PENDING_IT_REVIEW.value,
-            PurchaseRequisition.it_reviewed_by_id == user.id,
-        ]
+            clauses.append(PurchaseRequisition.department_id == user.department_id)
+    elif user.role == UserRole.IT_SPECIALIST.value:
+        clauses.append(PurchaseRequisition.it_reviewed_by_id == user.id)
         if user.department_id:
             clauses.append(PurchaseRequisition.department_id == user.department_id)
-        return or_(*clauses)
 
-    return own_or_collab
+    return or_(*clauses) if len(clauses) > 1 else clauses[0]
 
 
 async def visible_pr_id_subquery(session: AsyncSession, user: User):
