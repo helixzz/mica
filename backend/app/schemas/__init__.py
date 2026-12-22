@@ -537,6 +537,7 @@ class PROut(BaseModel):
     decision_comment: str | None
     current_approver_names: list[str] = Field(default_factory=list)
     current_approval_stage: str | None = None
+    can_it_triage: bool = False
     created_at: datetime
     updated_at: datetime
     items: list[PRItemOut]

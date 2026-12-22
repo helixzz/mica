@@ -221,6 +221,7 @@ export interface PurchaseRequisition {
   decision_comment: string | null
   current_approver_names?: string[]
   current_approval_stage?: string | null
+  can_it_triage?: boolean
   preferred_first_approver_id: string | null
   created_at: string
   updated_at: string
@@ -1825,6 +1826,12 @@ export const api = {
     )
     return data
   },
+  async getMyITTriageAccess(): Promise<{ can_it_triage: boolean; pending_count: number }> {
+    const { data } = await client.get<{ can_it_triage: boolean; pending_count: number }>(
+      '/purchase-requisitions/my-it-triage-access',
+    )
+    return data
+  },
   async claimTriagePR(id: string): Promise<PurchaseRequisition> {
     const { data } = await client.post<PurchaseRequisition>(
       `/purchase-requisitions/${id}/triage/claim`,
@@ -2749,6 +2756,39 @@ export const api = {
       `/admin/notification-deliveries/${id}/retry`,
     )
     return data
+  },
+  async adminGetITTriageConfig(): Promise<{
+    l1_user_ids: string[]
+    l2_user_ids: string[]
+    l1_remind_hours: number
+    sla_hours: number
+  }> {
+    const { data } = await client.get('/admin/it-triage-config')
+    return data as {
+      l1_user_ids: string[]
+      l2_user_ids: string[]
+      l1_remind_hours: number
+      sla_hours: number
+    }
+  },
+  async adminUpdateITTriageConfig(body: {
+    l1_user_ids: string[]
+    l2_user_ids: string[]
+    l1_remind_hours: number
+    sla_hours: number
+  }): Promise<{
+    l1_user_ids: string[]
+    l2_user_ids: string[]
+    l1_remind_hours: number
+    sla_hours: number
+  }> {
+    const { data } = await client.put('/admin/it-triage-config', body)
+    return data as {
+      l1_user_ids: string[]
+      l2_user_ids: string[]
+      l1_remind_hours: number
+      sla_hours: number
+    }
   },
   async recordSKUPrice(body: {
     item_id: string

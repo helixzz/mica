@@ -5,12 +5,11 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import Response
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.roles import (
     APPROVER_ROLES,
-    IT_TRIAGE_ROLES,
     PROCUREMENT_EXEC_ROLES,
     PROCUREMENT_TRIAGE_ROLES,
 )
@@ -95,6 +94,28 @@ async def list_proxy_candidates(
     ]
 
 
+@router.get("/purchase-requisitions/my-it-triage-access", tags=["purchase"])
+async def get_my_it_triage_access(
+    user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    from app.models import PRStatus, PurchaseRequisition
+
+    can_review = await triage_svc.is_user_in_it_triage_pool(db, user)
+    if not can_review:
+        return {"can_it_triage": False, "pending_count": 0}
+    pending_count = int(
+        (
+            await db.execute(
+                select(func.count(PurchaseRequisition.id)).where(
+                    PurchaseRequisition.status == PRStatus.PENDING_IT_REVIEW.value
+                )
+            )
+        ).scalar_one()
+    )
+    return {"can_it_triage": True, "pending_count": pending_count}
+
+
 @router.get("/purchase-requisitions", response_model=list[PRListOut], tags=["purchase"])
 async def list_prs(
     user: CurrentUser,
@@ -127,6 +148,9 @@ async def get_pr(
 ):
     pr = await svc.get_pr(db, user, pr_id)
     out = await triage_svc.attach_pr_current_approver(db, PROut.model_validate(pr))
+    out.can_it_triage = (
+        out.status == "pending_it_review" and await triage_svc.is_user_in_it_triage_pool(db, user)
+    )
     return triage_svc.redact_pr_out_for_role(out, user.role)
 
 
@@ -207,7 +231,11 @@ async def claim_triage_pr(
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     pr = await triage_svc.claim_triage_pr(db, user, pr_id)
-    return PROut.model_validate(pr)
+    out = PROut.model_validate(pr)
+    out.can_it_triage = (
+        out.status == "pending_it_review" and await triage_svc.is_user_in_it_triage_pool(db, user)
+    )
+    return triage_svc.redact_pr_out_for_role(out, user.role)
 
 
 @router.post(
@@ -218,10 +246,10 @@ async def it_review_pr(
     payload: PRITReviewIn,
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
-    _role: Annotated[None, Depends(require_roles(*IT_TRIAGE_ROLES))],
 ):
     pr = await triage_svc.review_pr_by_it(db, user, pr_id, payload)
-    return PROut.model_validate(pr)
+    out = await triage_svc.attach_pr_current_approver(db, PROut.model_validate(pr))
+    return triage_svc.redact_pr_out_for_role(out, user.role)
 
 
 @router.post(

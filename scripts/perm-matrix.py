@@ -43,6 +43,7 @@ FAKE_UUID = "00000000-0000-0000-0000-000000000000"
 # (method, path, roles that must NOT get 403)
 CASES: list[tuple[str, str, set[str]]] = [
     ("GET", "/api/v1/purchase-requisitions", EVERYONE),
+    ("GET", "/api/v1/purchase-requisitions/my-it-triage-access", EVERYONE),
     ("POST", "/api/v1/purchase-requisitions", EVERYONE),
     ("GET", "/api/v1/purchase-orders", NON_REQUESTER),
     ("POST", f"/api/v1/purchase-orders/{FAKE_UUID}/close", PROCUREMENT),

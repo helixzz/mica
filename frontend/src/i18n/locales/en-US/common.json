@@ -1309,7 +1309,15 @@
       "retry_sent": "Retry delivered successfully",
       "retry_still_failed": "Retry failed again — check error details",
       "search_placeholder": "Search recipient, title, error, or message_id..."
-    }
+    },
+    "it_triage_pool_title": "IT Pre-Review Pool (L1 Helpdesk / L2 Escalation)",
+    "it_triage_pool_desc": "Designate exact reviewers for employee IT/software stock pre-review. IT specialists outside this list will not see or receive alerts for unrelated pre-reviews.",
+    "it_triage_l1_label": "L1 Reviewers (Initial + Reminder)",
+    "it_triage_l2_label": "L2 Escalation Supervisors (Fallback)",
+    "it_triage_select_users": "Select reviewers (empty falls back to it_specialist role)",
+    "it_triage_l1_hours": "L1 Remind (h)",
+    "it_triage_l2_hours": "L2 Escalate (h)",
+    "it_triage_saved": "IT pre-review pool saved"
   },
   "validation": {
     "select_company": "Please select company",
