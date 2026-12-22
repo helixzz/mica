@@ -310,12 +310,15 @@ async def _resolve_approver_labels(
     labels: dict[str, str] = {}
     unresolved: list[str] = []
     for oid in open_ids:
+        uid = viewer_open_to_uid.get(oid)
         if oid in by_open:
             labels[oid] = by_open[oid]
-        elif oid in viewer_open_to_uid and viewer_open_to_uid[oid] in by_uid:
-            labels[oid] = by_uid[viewer_open_to_uid[oid]]
+        elif uid and uid in by_uid:
+            labels[oid] = by_uid[uid]
         elif oid in fallback_labels:
             labels[oid] = fallback_labels[oid]
+        elif uid and uid in fallback_labels:
+            labels[oid] = fallback_labels[uid]
         elif oid in _contact_name_cache:
             labels[oid] = _contact_name_cache[oid]
         else:
@@ -328,7 +331,8 @@ async def _resolve_approver_labels(
         and hasattr(client, "_request")
         and not isinstance(client, FeishuApprovalGatewayClient)
     ):
-        # Probe direct contact API only when using FeishuClient; PAM Gateway does not serve /open-apis/contact/v3.
+        # Probe direct contact API only when using FeishuClient; PAM Gateway open_ids are
+        # scoped to a different Feishu app and cannot be queried with Mica's direct app.
         for oid in unresolved:
             try:
                 data = await client._request(
@@ -376,7 +380,9 @@ async def get_payment_approval_metadata(
         }
 
     feishu = await _make_approval_client(db)
-    contact_client = FeishuClient(db) if isinstance(feishu, FeishuApprovalGatewayClient) else feishu
+    # In pam_gateway mode, open_ids belong to the gateway's Feishu app, so Mica's
+    # direct FeishuClient cannot look them up by open_id (would fail with 400 cross-app).
+    contact_client = None if isinstance(feishu, FeishuApprovalGatewayClient) else feishu
     try:
         parsed = await fetch_parsed_definition(db, client=feishu, refresh=refresh)
         all_oids: list[str] = []
@@ -402,23 +408,48 @@ async def get_payment_approval_metadata(
             )
         ).scalar_one_or_none()
 
+        candidate_sets: dict[str, set[str]] = {
+            node["node_id"]: set(node["candidate_open_ids"]) for node in parsed.selectable_nodes
+        }
+        uid_to_open: dict[str, str] = {
+            uid: oid for oid, uid in parsed.viewer_open_to_user_id.items() if uid and oid
+        }
+
         default_approvers: dict[str, list[str]] = {}
         if last_approval and isinstance(last_approval.approvers_json, dict):
             for k, v in last_approval.approvers_json.items():
-                if isinstance(v, list):
-                    default_approvers[str(k)] = [str(x) for x in v]
+                nid = str(k)
+                valid_set = candidate_sets.get(nid, set())
+                if isinstance(v, list) and valid_set:
+                    kept = [str(x) for x in v if str(x) in valid_set]
+                    if kept:
+                        default_approvers[nid] = kept
 
-        # Fill default management approvers from system_parameters if user has no history.
+        # Fill default management approvers from system_parameters if not already set.
+        # Entries may be app-scoped open_ids (ou_...) OR tenant-wide Feishu user_ids;
+        # user_ids are automatically translated into the active provider's open_id.
         default_mgmt_raw = await system_params.get(db, "feishu.payment_default_mgmt_approvers", [])
         default_mgmt = (
-            [str(x) for x in default_mgmt_raw] if isinstance(default_mgmt_raw, list) else []
+            [str(x).strip() for x in default_mgmt_raw if str(x).strip()]
+            if isinstance(default_mgmt_raw, list)
+            else []
         )
 
         nodes_out: list[dict[str, Any]] = []
         for node in parsed.selectable_nodes:
             nid = node["node_id"]
             if nid not in default_approvers and "管理" in node["name"] and default_mgmt:
-                valid_mgmt = [oid for oid in default_mgmt if oid in node["candidate_open_ids"]]
+                valid_mgmt: list[str] = []
+                for entry in default_mgmt:
+                    resolved_oid = (
+                        entry if entry in node["candidate_open_ids"] else uid_to_open.get(entry, "")
+                    )
+                    if (
+                        resolved_oid
+                        and resolved_oid in node["candidate_open_ids"]
+                        and resolved_oid not in valid_mgmt
+                    ):
+                        valid_mgmt.append(resolved_oid)
                 if valid_mgmt:
                     default_approvers[nid] = valid_mgmt
             nodes_out.append(
@@ -457,7 +488,7 @@ async def get_payment_approval_metadata(
             "has_payment_form_template": bool(tpl and tpl.template_document_id),
         }
     finally:
-        if contact_client is not feishu:
+        if contact_client is not None and contact_client is not feishu:
             await contact_client.close()
         await feishu.close()
 
@@ -1222,13 +1253,17 @@ async def submit_payment_approval(
     try:
         parsed_def = await fetch_parsed_definition(db, client=feishu)
 
-        # Validate every initiator-selected approval node has at least one approver.
+        # Validate every initiator-selected approval node has valid candidate approvers.
         node_approver_open_id_list: list[dict[str, Any]] = []
         for node in parsed_def.selectable_nodes:
             nid = node["node_id"]
+            candidate_set = set(node["candidate_open_ids"])
             chosen = [oid for oid in (node_approvers.get(nid) or []) if oid]
             if not chosen:
                 raise HTTPException(400, f"feishu.approver_required:{node['name']}")
+            invalid = [oid for oid in chosen if oid not in candidate_set]
+            if invalid:
+                raise HTTPException(400, f"feishu.approver_invalid:{node['name']}")
             node_approver_open_id_list.append({"key": nid, "value": chosen})
 
         # Lock and validate every schedule row before uploading anything.

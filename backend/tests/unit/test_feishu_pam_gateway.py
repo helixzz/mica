@@ -491,3 +491,53 @@ async def test_sensitive_system_params_are_masked_in_api_and_audit(
     assert data["pam_gateway_refresh_token"] == ""
     assert data["pam_gateway_has_refresh_token"] is True
     assert "super-secret" not in r_cfg.text
+
+
+def test_extract_instance_code_handles_nested_v2_gateway_payloads():
+    from app.services.feishu.webhooks import extract_instance_code_from_gateway_payload
+
+    assert (
+        extract_instance_code_from_gateway_payload(
+            {
+                "approval_code": "A1",
+                "event": {
+                    "schema": "2.0",
+                    "event": {"instance_code": "INST-V2-NESTED"},
+                },
+                "instance": None,
+            }
+        )
+        == "INST-V2-NESTED"
+    )
+    assert (
+        extract_instance_code_from_gateway_payload(
+            {
+                "approval_code": "A1",
+                "event": {"object": {"instance_code": "INST-OBJ-1"}},
+            }
+        )
+        == "INST-OBJ-1"
+    )
+    assert (
+        extract_instance_code_from_gateway_payload({"instance": {"instance_code": "INST-TOP-1"}})
+        == "INST-TOP-1"
+    )
+
+
+async def test_gateway_client_wraps_connect_timeout_into_feishu_error(seeded_db_session):
+    await _set_param(seeded_db_session, PARAM_BASE_URL, "https://10.8.252.223")
+    await save_pam_gateway_credentials(
+        seeded_db_session,
+        refresh_token="ref-timeout-1",
+        access_token="",
+        access_expires_at=0,
+    )
+    await seeded_db_session.commit()
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectTimeout("timed out")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as mock_http:
+        gw = FeishuApprovalGatewayClient(seeded_db_session, http_client=mock_http)
+        with pytest.raises(FeishuError, match="pam_gateway_unreachable"):
+            await gw.get_approval_definition("APP-1")

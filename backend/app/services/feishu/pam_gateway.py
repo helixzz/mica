@@ -195,11 +195,14 @@ class FeishuApprovalGatewayClient:
         base_url: str,
         refresh_token: str,
     ) -> tuple[str, str, int]:
-        resp = await self._client.post(
-            f"{base_url}/oauth/token",
-            data={"grant_type": "refresh_token", "refresh_token": refresh_token},
-            headers={"Content-Type": "application/x-www-form-urlencoded"},
-        )
+        try:
+            resp = await self._client.post(
+                f"{base_url}/oauth/token",
+                data={"grant_type": "refresh_token", "refresh_token": refresh_token},
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
+            )
+        except httpx.HTTPError as err:
+            raise FeishuError(f"feishu.pam_gateway_unreachable: {type(err).__name__}") from err
         raw_bytes = resp.content[:MAX_GATEWAY_RESPONSE_BYTES]
         text_body = raw_bytes.decode("utf-8", errors="replace")
         if resp.status_code != 200:
@@ -302,13 +305,16 @@ class FeishuApprovalGatewayClient:
                 "Authorization": f"Bearer {token}",
                 "Content-Type": "application/json; charset=utf-8",
             }
-            resp = await self._client.request(
-                method,
-                f"{base_url}{path}",
-                json=json_body,
-                params=params,
-                headers=headers,
-            )
+            try:
+                resp = await self._client.request(
+                    method,
+                    f"{base_url}{path}",
+                    json=json_body,
+                    params=params,
+                    headers=headers,
+                )
+            except httpx.HTTPError as err:
+                raise FeishuError(f"feishu.pam_gateway_unreachable: {type(err).__name__}") from err
             raw_bytes = resp.content[:MAX_GATEWAY_RESPONSE_BYTES]
             text_body = raw_bytes.decode("utf-8", errors="replace")
             try:
@@ -333,10 +339,13 @@ class FeishuApprovalGatewayClient:
     async def get_userinfo(self) -> dict[str, Any]:
         for attempt in range(2):
             base_url, token = await self._ensure_token(force_refresh=(attempt > 0))
-            resp = await self._client.get(
-                f"{base_url}/oauth/userinfo",
-                headers={"Authorization": f"Bearer {token}"},
-            )
+            try:
+                resp = await self._client.get(
+                    f"{base_url}/oauth/userinfo",
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+            except httpx.HTTPError as err:
+                raise FeishuError(f"feishu.pam_gateway_unreachable: {type(err).__name__}") from err
             if resp.status_code == 401 and attempt == 0:
                 continue
             if resp.status_code != 200:
@@ -382,14 +391,17 @@ class FeishuApprovalGatewayClient:
 
         for attempt in range(2):
             base_url, token = await self._ensure_token(force_refresh=(attempt > 0))
-            resp = await self._client.post(
-                f"{base_url}/approval/openapi/v2/file/upload",
-                params={"approval_code": code_param},
-                headers={"Authorization": f"Bearer {token}"},
-                data={"name": filename, "type": file_type},
-                files={"content": (filename, content, content_type)},
-                timeout=60.0,
-            )
+            try:
+                resp = await self._client.post(
+                    f"{base_url}/approval/openapi/v2/file/upload",
+                    params={"approval_code": code_param},
+                    headers={"Authorization": f"Bearer {token}"},
+                    data={"name": filename, "type": file_type},
+                    files={"content": (filename, content, content_type)},
+                    timeout=60.0,
+                )
+            except httpx.HTTPError as err:
+                raise FeishuError(f"feishu.pam_gateway_unreachable: {type(err).__name__}") from err
             raw_bytes = resp.content[:MAX_GATEWAY_RESPONSE_BYTES]
             text_body = raw_bytes.decode("utf-8", errors="replace")
             try:

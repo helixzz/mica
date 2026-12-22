@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import time
 from decimal import Decimal, InvalidOperation
 from typing import cast
 from urllib.parse import urlparse
@@ -18,11 +19,14 @@ _MISSING = object()
 _FLOAT_LIKE = (int, float, str)
 
 
+_CACHE_TTL_SECONDS = 30.0
+
+
 class SystemParamsService:
-    """Cached read-through, write-through invalidation."""
+    """Cached read-through, write-through invalidation with short cross-process TTL."""
 
     def __init__(self) -> None:
-        self._cache: dict[str, JSONValue] = {}
+        self._cache: dict[str, tuple[float, JSONValue]] = {}
         self._lock: asyncio.Lock = asyncio.Lock()
 
     async def _load_param(self, session: AsyncSession, key: str) -> SystemParameter | None:
@@ -191,18 +195,20 @@ class SystemParamsService:
     async def get(
         self, session: AsyncSession, key: str, default: JSONValue | object = None
     ) -> JSONValue | object:
-        cached = self._cache.get(key, _MISSING)
-        if cached is not _MISSING:
-            return copy.deepcopy(cached)
+        now = time.monotonic()
+        entry = self._cache.get(key)
+        if entry is not None and now - entry[0] < _CACHE_TTL_SECONDS:
+            return copy.deepcopy(entry[1])
 
         async with self._lock:
-            cached = self._cache.get(key, _MISSING)
-            if cached is not _MISSING:
-                return copy.deepcopy(cached)
+            now = time.monotonic()
+            entry = self._cache.get(key)
+            if entry is not None and now - entry[0] < _CACHE_TTL_SECONDS:
+                return copy.deepcopy(entry[1])
             param = await self._load_param(session, key)
             if param is None:
                 return default
-            self._cache[key] = copy.deepcopy(param.value)
+            self._cache[key] = (now, copy.deepcopy(param.value))
             return copy.deepcopy(param.value)
 
     async def get_int_or(self, session: AsyncSession, key: str, default: int) -> int:

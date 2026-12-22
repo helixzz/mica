@@ -958,3 +958,117 @@ async def test_auto_ingest_uploaded_invoice_on_submit_and_payment_out_fields(
     serialized = PaymentListOut.model_validate(payment)
     assert serialized.invoice_timing == "prepaid"
     assert serialized.invoice_id == inv.id
+
+
+async def test_metadata_filters_stale_cross_app_defaults_and_resolves_userid_labels(
+    seeded_db_session,
+):
+    db = seeded_db_session
+    svc.clear_definition_cache()
+    await _seed_feishu_params(db)
+
+    # Set fallback label & default mgmt approver keyed by tenant-wide user_id
+    param_labels = (
+        await db.execute(
+            select(SystemParameter).where(SystemParameter.key == "feishu.payment_approver_labels")
+        )
+    ).scalar_one()
+    param_labels.value = {"uid_team_01": "Team Approver A", "uid_mgmt_01": "Mgmt Approver B"}
+
+    param_mgmt = (
+        await db.execute(
+            select(SystemParameter).where(
+                SystemParameter.key == "feishu.payment_default_mgmt_approvers"
+            )
+        )
+    ).scalar_one()
+    param_mgmt.value = ["uid_mgmt_01"]
+
+    buyer = (await db.execute(select(User).where(User.username == "alice"))).scalar_one()
+    buyer.feishu_user_id = "uid_buyer_x"
+
+    # Seed a prior approval whose approvers_json holds STALE open_ids from an old Feishu app
+    old_appr = FeishuPaymentApproval(
+        id=new_uuid(),
+        instance_code="INST-OLD-APP-1",
+        approval_code=SAMPLE_APPROVAL_CODE,
+        initiator_id=buyer.id,
+        reason="Old app approval",
+        feishu_status="APPROVED",
+        business_stage=FeishuPaymentStage.COMPLETED.value,
+        source="mica",
+        approvers_json={
+            "node_team": ["ou_old_app_team_999"],
+            "node_mgmt": ["ou_old_app_mgmt_999"],
+        },
+    )
+    db.add(old_appr)
+    await db.commit()
+
+    gw_def = json.loads(json.dumps(SAMPLE_DEFINITION_DATA))
+    gw_def["viewers"] = [
+        {"id": "ou_gw_team_01", "type": "USER", "user_id": "uid_team_01"},
+        {"id": "ou_gw_mgmt_01", "type": "USER", "user_id": "uid_mgmt_01"},
+    ]
+    gw_def["node_list"] = [
+        {
+            "node_id": "node_team",
+            "name": "团队复核",
+            "node_type": "AND",
+            "need_approver": True,
+            "approver_chosen_multi": True,
+            "approver_chosen_range": [{"approver_range_ids": ["ou_gw_team_01"]}],
+        },
+        {
+            "node_id": "node_mgmt",
+            "name": "管理审批",
+            "node_type": "AND",
+            "need_approver": True,
+            "approver_chosen_multi": True,
+            "approver_chosen_range": [{"approver_range_ids": ["ou_gw_mgmt_01"]}],
+        },
+    ]
+
+    from unittest.mock import MagicMock
+
+    from app.services.feishu.pam_gateway import FeishuApprovalGatewayClient
+
+    fake_gw = MagicMock(spec=FeishuApprovalGatewayClient)
+    fake_gw.get_approval_definition = AsyncMock(return_value={"code": 0, "data": gw_def})
+    fake_gw.close = AsyncMock()
+
+    with patch("app.services.feishu.payment_approval._make_approval_client", return_value=fake_gw):
+        meta = await svc.get_payment_approval_metadata(db, buyer, refresh=True)
+
+    # Stale old-app open_ids MUST be stripped; uid_mgmt_01 resolves to ou_gw_mgmt_01!
+    assert "node_team" not in meta["default_approvers"]
+    assert meta["default_approvers"]["node_mgmt"] == ["ou_gw_mgmt_01"]
+
+    team_node = next(n for n in meta["selectable_nodes"] if n["node_id"] == "node_team")
+    mgmt_node = next(n for n in meta["selectable_nodes"] if n["node_id"] == "node_mgmt")
+    assert team_node["candidates"][0]["name"] == "Team Approver A"
+    assert mgmt_node["candidates"][0]["name"] == "Mgmt Approver B"
+
+    # Submitting with stale old-app open_id is rejected cleanly with 400
+    with patch("app.services.feishu.payment_approval._make_approval_client", return_value=fake_gw):
+        with pytest.raises(HTTPException) as exc:
+            await svc.submit_payment_approval(
+                db,
+                buyer,
+                reason="Test stale approver",
+                payment_deadline=date(2026, 12, 31),
+                node_approvers={
+                    "node_team": ["ou_gw_team_01"],
+                    "node_mgmt": ["ou_old_app_mgmt_999"],
+                },
+                items=[
+                    {
+                        "schedule_id": str(new_uuid()),
+                        "contract_entity": "X",
+                        "project_name": "P",
+                        "amount": Decimal("1"),
+                    }
+                ],
+            )
+    assert exc.value.status_code == 400
+    assert "approver_invalid" in str(exc.value.detail)

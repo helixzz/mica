@@ -109,7 +109,17 @@ export function FeishuPaymentApprovalModal({
         setMetadata(draft.metadata)
         setReason(draft.reason)
         setDeadline(draft.payment_deadline ? dayjs(draft.payment_deadline) : dayjs())
-        setNodeApprovers(draft.metadata.default_approvers || {})
+        // Guard against stale cross-app open_ids in defaults: keep only IDs present in candidates.
+        const filteredDefaults: Record<string, string[]> = {}
+        const rawDefaults = draft.metadata.default_approvers || {}
+        for (const node of draft.metadata.selectable_nodes) {
+          const validIds = new Set(node.candidates.map((c) => c.open_id))
+          const picked = (rawDefaults[node.node_id] || []).filter((id) => validIds.has(id))
+          if (picked.length > 0) {
+            filteredDefaults[node.node_id] = picked
+          }
+        }
+        setNodeApprovers(filteredDefaults)
         const editableRows: EditableRow[] = draft.items.map((it) => ({
           ...it,
           selected_contract_doc_ids: [...it.default_contract_document_ids],

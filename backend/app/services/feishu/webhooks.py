@@ -41,26 +41,23 @@ def parse_approval_callback(body: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def extract_instance_code_from_gateway_payload(body: dict[str, Any]) -> str:
-    """Extract instance_code across direct & PAM Gateway event payload layouts."""
+    """Extract instance_code across direct, v1/v2 Feishu, and PAM Gateway payload layouts."""
 
-    def _pick(obj: Any) -> str:
-        if not isinstance(obj, dict):
+    def _search(obj: Any, depth: int = 0) -> str:
+        if depth > 6:
             return ""
-        val = obj.get("instance_code")
-        if isinstance(val, str) and val.strip():
-            return val.strip()
-        sub = obj.get("object")
-        if isinstance(sub, dict):
-            sval = sub.get("instance_code")
-            if isinstance(sval, str) and sval.strip():
-                return sval.strip()
+        if isinstance(obj, dict):
+            val = obj.get("instance_code")
+            if isinstance(val, str) and val.strip():
+                return val.strip()
+            for key in ("instance", "object", "event", "data"):
+                if key in obj:
+                    found = _search(obj[key], depth + 1)
+                    if found:
+                        return found
         return ""
 
-    for candidate in (body.get("instance"), body.get("event"), body):
-        code = _pick(candidate)
-        if code:
-            return code
-    return ""
+    return _search(body)
 
 
 def parse_url_verification(body: dict[str, Any]) -> str | None:
