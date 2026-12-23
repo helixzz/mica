@@ -144,12 +144,14 @@ ACTIVE_STAGES = frozenset(
 _DEFINITION_CACHE_TTL_SECONDS = 600
 _definition_cache: dict[str, tuple[float, dict[str, Any]]] = {}
 _contact_name_cache: dict[str, str] = {}
+_instance_oid_uid_cache: dict[str, str] = {}
 
 
 def clear_definition_cache() -> None:
     """Clear in-process caches (useful in unit tests)."""
     _definition_cache.clear()
     _contact_name_cache.clear()
+    _instance_oid_uid_cache.clear()
 
 
 @dataclass
@@ -358,6 +360,86 @@ async def _resolve_approver_labels(
     return labels, contact_api_available
 
 
+async def _resolve_open_ids_from_recent_instances(
+    approval_client: ApprovalClient,
+    approval_code: str,
+    unresolved_oids: list[str],
+    *,
+    max_scan_instances: int = 80,
+) -> dict[str, tuple[str | None, str | None]]:
+    """Best-effort lookup of ``open_id -> (user_id, display_name)`` from recent instances.
+
+    Feishu's ``GET /open-apis/approval/v4/approvals/{code}`` only includes ``viewers``
+    in its ``viewers`` array, so approvers who are in ``approver_chosen_range`` but
+    not in ``viewers`` lack ``user_id`` in the definition payload. Under PAM Gateway,
+    their ``open_id`` belongs to the gateway app and cannot be queried on the direct
+    app's contact API; scanning recent approval instances recovers their tenant-wide
+    ``user_id`` (and ``requester_display_name`` if they initiated any instance).
+    """
+    remaining = {oid for oid in unresolved_oids if oid and oid not in _instance_oid_uid_cache}
+    if not remaining:
+        return {}
+
+    resolved: dict[str, tuple[str | None, str | None]] = {}
+    now_ms = int(time.time() * 1000)
+    start_ms = now_ms - 180 * 24 * 3600 * 1000
+    try:
+        resp = await approval_client.list_approval_instances(
+            approval_code,
+            start_time_ms=start_ms,
+            end_time_ms=now_ms,
+            page_size=min(max_scan_instances, 100),
+        )
+    except Exception:
+        return resolved
+
+    if not isinstance(resp, dict):
+        return resolved
+
+    codes = list((resp.get("data") or {}).get("instance_code_list") or [])[:max_scan_instances]
+    if not codes:
+        return resolved
+
+    sem = asyncio.Semaphore(8)
+
+    async def _scan_one(code: str) -> None:
+        if not remaining:
+            return
+        async with sem:
+            if not remaining:
+                return
+            try:
+                iresp = await approval_client.get_approval_instance(code)
+            except Exception:
+                return
+            if not isinstance(iresp, dict):
+                return
+            inst = iresp.get("data") or {}
+            req_oid = str(inst.get("open_id") or "")
+            req_uid = str(inst.get("user_id") or "") or None
+            req_name = str(inst.get("requester_display_name") or "").strip() or None
+            if req_oid in remaining and (req_uid or req_name):
+                resolved[req_oid] = (req_uid, req_name)
+                if req_uid:
+                    _instance_oid_uid_cache[req_oid] = req_uid
+                remaining.discard(req_oid)
+            for item in list(inst.get("task_list") or []) + list(inst.get("timeline") or []):
+                toid = str(item.get("open_id") or "")
+                tuid = str(item.get("user_id") or "") or None
+                if toid in remaining and tuid:
+                    resolved[toid] = (tuid, None)
+                    _instance_oid_uid_cache[toid] = tuid
+                    remaining.discard(toid)
+
+    # Scan in small waves so we stop as soon as all missing open_ids are resolved.
+    for idx in range(0, len(codes), 16):
+        if not remaining:
+            break
+        await asyncio.gather(*(_scan_one(c) for c in codes[idx : idx + 16]))
+
+    return resolved
+
+
 async def get_payment_approval_metadata(
     db: AsyncSession,
     actor: User,
@@ -391,9 +473,34 @@ async def get_payment_approval_metadata(
                 if oid not in all_oids:
                     all_oids.append(oid)
 
+        open_to_uid = dict(parsed.viewer_open_to_user_id)
+        for oid, uid in _instance_oid_uid_cache.items():
+            open_to_uid.setdefault(oid, uid)
+
         labels, contact_ok = await _resolve_approver_labels(
-            db, all_oids, parsed.viewer_open_to_user_id, client=contact_client
+            db, all_oids, open_to_uid, client=contact_client
         )
+
+        # If any candidate still fell back to a raw ou_... label (e.g., approver not in
+        # template viewers under PAM Gateway), resolve user_id from recent instances and re-resolve.
+        unresolved_oids = [
+            oid
+            for oid in all_oids
+            if oid not in open_to_uid and labels.get(oid, "").startswith("ou_")
+        ]
+        if unresolved_oids:
+            recovered = await _resolve_open_ids_from_recent_instances(
+                feishu, parsed.approval_code, unresolved_oids
+            )
+            if recovered:
+                for oid, (uid, disp_name) in recovered.items():
+                    if uid:
+                        open_to_uid[oid] = uid
+                    if disp_name:
+                        _contact_name_cache.setdefault(oid, disp_name)
+                labels, contact_ok = await _resolve_approver_labels(
+                    db, all_oids, open_to_uid, client=contact_client
+                )
 
         # Recommend defaults from this user's most recent Mica-initiated approval.
         last_approval = (
@@ -411,9 +518,7 @@ async def get_payment_approval_metadata(
         candidate_sets: dict[str, set[str]] = {
             node["node_id"]: set(node["candidate_open_ids"]) for node in parsed.selectable_nodes
         }
-        uid_to_open: dict[str, str] = {
-            uid: oid for oid, uid in parsed.viewer_open_to_user_id.items() if uid and oid
-        }
+        uid_to_open: dict[str, str] = {uid: oid for oid, uid in open_to_uid.items() if uid and oid}
 
         default_approvers: dict[str, list[str]] = {}
         if last_approval and isinstance(last_approval.approvers_json, dict):
@@ -461,7 +566,7 @@ async def get_payment_approval_metadata(
                     "candidates": [
                         {
                             "open_id": oid,
-                            "user_id": parsed.viewer_open_to_user_id.get(oid),
+                            "user_id": open_to_uid.get(oid),
                             "name": labels.get(oid, oid),
                         }
                         for oid in node["candidate_open_ids"]

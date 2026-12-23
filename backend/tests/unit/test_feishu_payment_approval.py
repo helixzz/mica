@@ -1072,3 +1072,65 @@ async def test_metadata_filters_stale_cross_app_defaults_and_resolves_userid_lab
             )
     assert exc.value.status_code == 400
     assert "approver_invalid" in str(exc.value.detail)
+
+
+async def test_metadata_recovers_non_viewer_approver_names_from_recent_instances(
+    seeded_db_session,
+):
+    db = seeded_db_session
+    svc.clear_definition_cache()
+    await _seed_feishu_params(db)
+
+    param_labels = (
+        await db.execute(
+            select(SystemParameter).where(SystemParameter.key == "feishu.payment_approver_labels")
+        )
+    ).scalar_one()
+    param_labels.value = {"uid_non_viewer": "NonViewer Approver"}
+
+    buyer = (await db.execute(select(User).where(User.username == "alice"))).scalar_one()
+    buyer.feishu_user_id = "uid_buyer_nv"
+    await db.commit()
+
+    gw_def = json.loads(json.dumps(SAMPLE_DEFINITION_DATA))
+    gw_def["viewers"] = []  # Candidate is NOT in definition viewers
+    gw_def["node_list"] = [
+        {
+            "node_id": "node_team",
+            "name": "团队复核",
+            "node_type": "AND",
+            "need_approver": True,
+            "approver_chosen_multi": True,
+            "approver_chosen_range": [{"approver_range_ids": ["ou_gw_non_viewer_01"]}],
+        },
+    ]
+
+    from unittest.mock import MagicMock
+
+    from app.services.feishu.pam_gateway import FeishuApprovalGatewayClient
+
+    fake_gw = MagicMock(spec=FeishuApprovalGatewayClient)
+    fake_gw.get_approval_definition = AsyncMock(return_value={"code": 0, "data": gw_def})
+    fake_gw.list_approval_instances = AsyncMock(
+        return_value={"code": 0, "data": {"instance_code_list": ["INST-NV-1"]}}
+    )
+    fake_gw.get_approval_instance = AsyncMock(
+        return_value={
+            "code": 0,
+            "data": {
+                "instance_code": "INST-NV-1",
+                "task_list": [
+                    {"open_id": "ou_gw_non_viewer_01", "user_id": "uid_non_viewer"},
+                ],
+                "timeline": [],
+            },
+        }
+    )
+    fake_gw.close = AsyncMock()
+
+    with patch("app.services.feishu.payment_approval._make_approval_client", return_value=fake_gw):
+        meta = await svc.get_payment_approval_metadata(db, buyer, refresh=True)
+
+    team_node = meta["selectable_nodes"][0]
+    assert team_node["candidates"][0]["user_id"] == "uid_non_viewer"
+    assert team_node["candidates"][0]["name"] == "NonViewer Approver"
