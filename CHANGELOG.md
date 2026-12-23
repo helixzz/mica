@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.90.1] — 2026-12-23
+
+### 修复（PAM Gateway 非可见人审批候选人姓名解析）
+
+- 修复 [payment_approval.py](backend/app/services/feishu/payment_approval.py) 在 PAM Gateway 模式下部分审批候选人仍显示原始 `ou_...` ID 的问题：飞书审批定义接口的 `viewers` 数组仅包含可见人，未列入可见人名单的候选审批人没有直接附带 `user_id`；新增 `_resolve_open_ids_from_recent_instances` 在遇到未映射候选人时自动从近期审批实例的发起人/任务/时间线反查跨应用通用的 `user_id` 与显示名称并缓存，彻底消除审批选择器中的裸 `ou_...` 选项。
+
 ## [v1.90.0] — 2026-12-22
 
 ### 新增与修复

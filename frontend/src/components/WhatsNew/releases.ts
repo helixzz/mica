@@ -24,6 +24,17 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.90.1',
+    date: '2026-12-23',
+    items: [
+      {
+        kind: 'fix',
+        zh: '修复在 PAM Gateway 模式下发起飞书付款审批时，未列入模板可见人列表的审批候选人（如 Felix Hao、Anna Liu、Zhiyi Ren）仍显示 `ou_...` 原始 ID 的问题，现所有候选人均可正确显示姓名。',
+        en: 'Fixed remaining raw `ou_...` IDs in the Feishu payment approval approver picker for candidates not listed in template viewers by recovering their tenant user IDs from recent instances.',
+      },
+    ],
+  },
+  {
     version: '1.90.0',
     date: '2026-12-22',
     items: [
