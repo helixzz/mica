@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.91.0] — 2026-12-24
+
+### 修复与新增（飞书付款防重提 & 月度账单账期可编辑）
+
+- **根治长合同号发起飞书付款 500 与重复提交（迁移 `0078_widen_payment_number`）**：
+  - 将 `payment_records.payment_number` 由 `VARCHAR(32)` 扩容至 `VARCHAR(64)`，并对付款单号前缀截断保护（解决 `PAY-{长合同号}-001` 超 32 位导致飞书审批单已创建但 Mica 入库 500 报错的问题）；
+  - `submit_payment_approval` 改为在调用飞书前完成单号预分配与未取消付款单查重，并自动扫描近期飞书 `PENDING` 实例中同追踪号 / 幂等 UUID 的孤儿单据（命中即阻止重复创建并提示关联），配合前端 `FeishuPaymentApprovalModal` 的请求级 `idempotency_key` 与防连击锁彻底杜绝重复提单。
+- **支持月度服务账单「归属账期」单条与批量调整**：
+  - 新增 `PATCH /api/v1/payment-schedules/{id}/billing-period`、`POST /api/v1/recurring-bills/batch-billing-period`（支持按偏移月数 `-1` 批量回退账期且不自冲突），并在 `ConfirmServiceBillIn` 中支持确认金额时同步调整所属账期（自动同步更新含旧账期的账单标题，防同合同账期撞车）；
+  - 前端 `MonthlyBillsWorkbench` 新增账期旁快捷修改图标、弹窗编辑以及多选后「批量账期回退 1 月」按钮，完美适配月末支付上月（如 12 月付 11 月）后付费账单场景。
+
 ## [v1.90.1] — 2026-12-23
 
 ### 修复（PAM Gateway 非可见人审批候选人姓名解析）

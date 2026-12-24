@@ -24,6 +24,22 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.91.0',
+    date: '2026-12-24',
+    items: [
+      {
+        kind: 'fix',
+        zh: '修复长合同号发起飞书付款审批时可能触发 500 并导致重复提交的问题：新增提交前防重、客户端幂等键及飞书在途孤儿单据自动检测，避免偶发失败引发重复扣款或重复审批。',
+        en: 'Fixed a 500 error on long contract numbers during Feishu payment submission and added idempotency keys plus pending remote-instance duplicate guards to prevent duplicate submissions.',
+      },
+      {
+        kind: 'new',
+        zh: '月度账单工作台现支持单条修改与一键「批量账期回退 1 月」（并在核对填报金额时可顺手修改所属账期），方便将 12 月底支付的 11 月账单准确归属到 2026-11 账期。',
+        en: 'Added inline and batch (-1 month) billing period editing on the Monthly Bills workbench (and during bill confirmation) so arrears bills paid at month-end map cleanly to their true service month.',
+      },
+    ],
+  },
+  {
     version: '1.90.1',
     date: '2026-12-23',
     items: [
