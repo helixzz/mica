@@ -2343,6 +2343,13 @@
     "amend_reason_placeholder": "e.g. Added 2 racks from May / Upgraded bandwidth to 500M",
     "amended_success": "Recurring contract amended and versioned",
     "renew_title": "Renew Recurring Service Contract",
-    "renewed_success": "Renewal contract created"
+    "renewed_success": "Renewal contract created",
+    "billing_period_label": "Billing Period (e.g. 2026-11 / 2026-Q4)",
+    "billing_period_hint": "For arrears billing (e.g. paying November usage at end of December), adjust to the actual service period",
+    "edit_billing_period": "Edit Billing Period",
+    "period_format_hint": "Use YYYY-MM (e.g. 2026-11), YYYY-Qn, or YYYY",
+    "period_updated": "Billing period updated",
+    "btn_shift_period_minus1": "Shift Period -1 Month",
+    "batch_period_shifted": "Shifted billing period by -1 month for {{count}} bill(s)"
   }
 }

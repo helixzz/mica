@@ -407,7 +407,8 @@ async def execute_schedule_item(
         grace_days = await system_params.get_int_or(db, "payment.invoice_grace_days", 30)
         invoice_due_date = date.today() + timedelta(days=grace_days)
 
-    prefix = f"PAY-{parent.number}-"
+    safe_num = (parent.number or "PAY").strip()[:55] or "PAY"
+    prefix = f"PAY-{safe_num}-"
     existing_numbers = await db.scalars(
         select(PaymentRecord.payment_number).where(
             PaymentRecord.payment_number.startswith(prefix, autoescape=True)

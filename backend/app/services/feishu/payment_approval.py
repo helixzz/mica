@@ -1182,7 +1182,9 @@ async def _upload_mica_document_to_feishu(
 
 
 async def _allocate_payment_number(db: AsyncSession, prefix_label: str) -> str:
-    prefix = f"PAY-{prefix_label}-"
+    # Keep total length <= 64 chars (column limit) even if contract_number is long.
+    safe_label = (prefix_label or "PAY").strip()[:55] or "PAY"
+    prefix = f"PAY-{safe_label}-"
     existing_numbers = await db.scalars(
         select(PaymentRecord.payment_number).where(
             PaymentRecord.payment_number.startswith(prefix, autoescape=True)
@@ -1340,6 +1342,68 @@ def build_feishu_form_payload(
     ]
 
 
+async def _find_orphan_remote_approval_for_rows(
+    feishu: ApprovalClient,
+    approval_code: str,
+    *,
+    tracking_numbers: set[str],
+    idempotency_uuid: str,
+) -> dict[str, Any] | None:
+    """Detect whether an active (PENDING) remote Feishu instance already exists for
+    these tracking/bill numbers or idempotency UUID (e.g. a previous partial failure
+    where Feishu created the instance but Mica failed before committing to DB).
+    """
+    if not tracking_numbers and not idempotency_uuid:
+        return None
+    now_ms = int(time.time() * 1000)
+    start_ms = now_ms - 14 * 24 * 3600 * 1000
+    try:
+        resp = await feishu.list_approval_instances(
+            approval_code,
+            start_time_ms=start_ms,
+            end_time_ms=now_ms,
+            page_size=40,
+        )
+    except Exception:
+        return None
+    if not isinstance(resp, dict):
+        return None
+    codes = list((resp.get("data") or {}).get("instance_code_list") or [])
+    if not codes:
+        return None
+
+    for code in reversed(codes[-25:]):
+        try:
+            iresp = await feishu.get_approval_instance(code)
+        except Exception:
+            continue
+        if not isinstance(iresp, dict):
+            continue
+        inst = iresp.get("data") or {}
+        if not isinstance(inst, dict):
+            continue
+        if str(inst.get("status") or "").upper() != "PENDING":
+            continue
+        if idempotency_uuid and str(inst.get("uuid") or "") == idempotency_uuid:
+            return inst
+        if tracking_numbers:
+            try:
+                form = json.loads(inst.get("form") or "[]")
+            except Exception:
+                form = []
+            for w in form:
+                if w.get("id") == WIDGET_DETAILS:
+                    for row in w.get("value") or []:
+                        for f in row if isinstance(row, list) else []:
+                            if (
+                                isinstance(f, dict)
+                                and f.get("id") == WIDGET_CONTRACT_NO
+                                and str(f.get("value") or "").strip() in tracking_numbers
+                            ):
+                                return inst
+    return None
+
+
 async def submit_payment_approval(
     db: AsyncSession,
     actor: User,
@@ -1348,11 +1412,24 @@ async def submit_payment_approval(
     payment_deadline: date,
     node_approvers: dict[str, list[str]],
     items: list[dict[str, Any]],
+    idempotency_key: str | None = None,
 ) -> FeishuPaymentApproval:
     if not items:
         raise HTTPException(400, "feishu.no_schedules_selected")
     if not (actor.feishu_user_id or actor.feishu_open_id):
         raise HTTPException(400, "feishu.initiator_not_bound")
+
+    clean_idem = (idempotency_key or "").strip() or None
+    if clean_idem:
+        dup_by_idem = (
+            await db.execute(
+                select(FeishuPaymentApproval).where(
+                    FeishuPaymentApproval.idempotency_uuid == clean_idem
+                )
+            )
+        ).scalar_one_or_none()
+        if dup_by_idem is not None:
+            return await get_feishu_approval_by_id(db, dup_by_idem.id)
 
     feishu = await _make_approval_client(db)
     try:
@@ -1393,13 +1470,37 @@ async def submit_payment_approval(
         if active_conflict is not None:
             raise HTTPException(409, "feishu.schedule_already_in_approval")
 
+        # Also block if a non-cancelled PaymentRecord already exists for any target schedule.
+        existing_pay = (
+            (
+                await db.execute(
+                    select(PaymentRecord.payment_number).where(
+                        PaymentRecord.schedule_item_id.in_(schedule_ids),
+                        PaymentRecord.status != PaymentStatus.CANCELLED.value,
+                    )
+                )
+            )
+            .scalars()
+            .first()
+        )
+        if existing_pay is not None:
+            raise HTTPException(409, "feishu.schedule_already_has_payment")
+
         resolved_rows: list[dict[str, Any]] = []
+        bill_tracking_numbers: set[str] = set()
         for item in items:
             sid = UUID(str(item["schedule_id"]))
             schedule, contract, po, _supplier, _company_name = await _load_schedule_context(db, sid)
             await db.refresh(schedule, with_for_update=True)
             if schedule.status == ScheduleItemStatus.PAID.value:
                 raise HTTPException(409, "schedule_item.already_paid")
+            if schedule.bill_number and schedule.bill_number.strip():
+                bill_tracking_numbers.add(schedule.bill_number.strip())
+            if item.get("contract_number") and str(item["contract_number"]).strip():
+                cno = str(item["contract_number"]).strip()
+                # Only treat per-period bill numbers (not parent framework contract_number) as unique keys.
+                if not contract or cno != contract.contract_number:
+                    bill_tracking_numbers.add(cno)
 
             contract_doc_ids = [UUID(str(d)) for d in (item.get("contract_document_ids") or [])]
             if not contract_doc_ids:
@@ -1521,7 +1622,49 @@ async def submit_payment_approval(
             rows=resolved_rows,
         )
 
-        idempotency_uuid = str(new_uuid())
+        # Pre-allocate all payment numbers BEFORE creating the remote Feishu instance so any
+        # DB/length/constraint problem surfaces cleanly without leaving an orphan remote approval.
+        allocated_payment_numbers: list[str] = []
+        seen_alloc_counts: dict[str, int] = {}
+        for row in resolved_rows:
+            contract = row["contract"]
+            po = row["po"]
+            prefix_label = contract.contract_number if contract else (po.po_number if po else "PAY")
+            base_num = await _allocate_payment_number(db, prefix_label)
+            offset = seen_alloc_counts.get(prefix_label, 0)
+            if offset > 0:
+                stem, seq_str = base_num.rsplit("-", 1)
+                base_num = f"{stem}-{int(seq_str) + offset:03d}"
+            seen_alloc_counts[prefix_label] = offset + 1
+            allocated_payment_numbers.append(base_num)
+
+        idempotency_uuid = clean_idem or str(new_uuid())
+
+        # Check remote Feishu for an existing PENDING orphan (matching bill_number or uuid)
+        # before creating a duplicate remote instance.
+        orphan = await _find_orphan_remote_approval_for_rows(
+            feishu,
+            parsed_def.approval_code,
+            tracking_numbers=bill_tracking_numbers,
+            idempotency_uuid=idempotency_uuid,
+        )
+        if orphan is not None and orphan.get("instance_code"):
+            orphan_code = str(orphan["instance_code"])
+            orphan_serial = str(orphan.get("serial_number") or orphan_code)
+            existing_tracked = (
+                await db.execute(
+                    select(FeishuPaymentApproval).where(
+                        FeishuPaymentApproval.instance_code == orphan_code
+                    )
+                )
+            ).scalar_one_or_none()
+            if existing_tracked is not None:
+                return await get_feishu_approval_by_id(db, existing_tracked.id)
+            raise HTTPException(
+                409,
+                f"feishu.remote_duplicate_pending:{orphan_serial} ({orphan_code})",
+            )
+
         create_resp = await feishu.create_approval_instance(
             parsed_def.approval_code,
             form_values=form_payload,
@@ -1558,12 +1701,12 @@ async def submit_payment_approval(
         await db.flush()
 
         created_links: list[tuple[PaymentRecord, FeishuPaymentApprovalItem, dict[str, Any]]] = []
-        for row_idx, row in enumerate(resolved_rows):
+        for row_idx, (row, payment_number) in enumerate(
+            zip(resolved_rows, allocated_payment_numbers, strict=True)
+        ):
             schedule = row["schedule"]
             contract = row["contract"]
             po = row["po"]
-            prefix_label = contract.contract_number if contract else (po.po_number if po else "PAY")
-            payment_number = await _allocate_payment_number(db, prefix_label)
             timing = "prepaid" if row["has_invoice"] else "postpaid"
 
             payment = PaymentRecord(

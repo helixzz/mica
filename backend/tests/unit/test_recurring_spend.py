@@ -624,3 +624,62 @@ async def test_strict_recurring_rbac_collaborators_and_sod_no_self_approval(seed
     inst = await approval_svc.get_instance_for_biz(db, ApprovalBizType.RECURRING_BILL.value, s1.id)
     assert inst is not None
     assert all(task.assignee_id != dave.id for task in inst.tasks)
+
+
+async def test_update_and_batch_shift_billing_periods_for_arrears_billing(seeded_db_session):
+    db = seeded_db_session
+    alice = await _user(db, "alice")
+    bob = await _user(db, "bob")
+    supplier = (await db.execute(select(Supplier).limit(1))).scalar_one()
+    cc = (await db.execute(select(CostCenter).limit(1))).scalar_one()
+
+    contract = await rec_svc.create_recurring_contract(
+        db,
+        alice,
+        ContractCreateIn(
+            contract_type="recurring_service",
+            title="阿里云后付费月账单",
+            supplier_id=supplier.id,
+            company_id=bob.company_id,
+            department_id=bob.department_id,
+            cost_center_id=cc.id,
+            owner_id=bob.id,
+            service_category=ServiceCategory.CLOUD.value,
+            billing_mode=BillingMode.USAGE_BASED.value,
+            billing_cycle=BillingCycle.MONTHLY.value,
+            billing_day=25,
+            currency="CNY",
+            estimated_period_amount=Decimal("10000"),
+            total_amount=Decimal("30000"),
+            effective_date=date(2026, 12, 1),
+            expiry_date=date(2027, 2, 28),
+            auto_generate_schedules=True,
+        ),
+    )
+    assert [s.billing_period for s in contract.schedules] == ["2026-12", "2027-01", "2027-02"]
+
+    # 1) Batch shift all 3 schedules back by -1 month (e.g. Dec 2026 pays Nov 2026 bill)
+    shifted = await rec_svc.batch_update_billing_periods(
+        db,
+        bob,
+        schedule_ids=[s.id for s in contract.schedules],
+        month_offset=-1,
+    )
+    assert sorted(s.billing_period for s in shifted) == ["2026-11", "2026-12", "2027-01"]
+    dec_sched = next(s for s in shifted if s.billing_period == "2026-12")
+    assert "2026-12" in dec_sched.label
+
+    # 2) Duplicate billing_period on same contract is rejected with 409
+    with pytest.raises(HTTPException) as exc_dup:
+        await rec_svc.update_bill_billing_period(db, alice, dec_sched.id, "2026-11")
+    assert exc_dup.value.status_code == 409
+
+    # 3) Confirming a bill can also update its billing_period in the same step
+    nov_sched = next(s for s in shifted if s.billing_period == "2026-11")
+    confirmed = await rec_svc.confirm_service_bill(
+        db,
+        bob,
+        nov_sched.id,
+        ConfirmServiceBillIn(confirmed_amount=Decimal("12000"), billing_period="2026-10"),
+    )
+    assert confirmed.billing_period == "2026-10"

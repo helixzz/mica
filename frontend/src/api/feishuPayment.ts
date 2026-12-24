@@ -119,6 +119,7 @@ export interface FeishuPaymentSubmitPayload {
   reason: string
   payment_deadline: string
   node_approvers: Record<string, string[]>
+  idempotency_key?: string
   items: FeishuPaymentSubmitItem[]
 }
 

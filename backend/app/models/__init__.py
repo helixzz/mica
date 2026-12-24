@@ -1182,7 +1182,7 @@ class PaymentRecord(Base, TimestampMixin):
     __tablename__ = "payment_records"
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=new_uuid)
-    payment_number: Mapped[str] = mapped_column(String(32), unique=True, nullable=False)
+    payment_number: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     po_id: Mapped[UUID | None] = mapped_column(
         PGUUID(as_uuid=True), ForeignKey("purchase_orders.id"), nullable=True
     )

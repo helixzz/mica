@@ -2343,6 +2343,13 @@
     "amend_reason_placeholder": "如：5月起增配 2 个机柜 / 专线升级 500M",
     "amended_success": "周期合同已变更并记录新版本",
     "renew_title": "一键续签周期服务合同",
-    "renewed_success": "续签合同已创建"
+    "renewed_success": "续签合同已创建",
+    "billing_period_label": "所属账期（如 2026-11 / 2026-Q4）",
+    "billing_period_hint": "若月底支付上月账单（如 12 月付 11 月费用），可修改为实际服务归属账期；将同步更新筛选月份与标题显示",
+    "edit_billing_period": "修改账期",
+    "period_format_hint": "账期格式需为 YYYY-MM（如 2026-11）、YYYY-Qn 或 YYYY",
+    "period_updated": "账期已更新",
+    "btn_shift_period_minus1": "批量账期回退 1 月",
+    "batch_period_shifted": "已将 {{count}} 条账单的账期回退 1 个月"
   }
 }

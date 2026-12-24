@@ -884,6 +884,203 @@ async def _assert_can_confirm_service(user: User, contract: Contract) -> None:
     raise HTTPException(403, "insufficient_role")
 
 
+def _shift_billing_period(period: str, cycle: str, month_offset: int) -> str:
+    """Shift a billing_period string (YYYY-MM / YYYY-Qn / YYYY) by ``month_offset`` months."""
+    p = (period or "").strip()
+    if not p:
+        return p
+    if "-Q" in p and len(p) == 7:
+        try:
+            year = int(p[:4])
+            q = int(p[-1])
+            start_month = (q - 1) * 3 + 1
+            total = year * 12 + (start_month - 1) + month_offset
+            ny, nm = total // 12, (total % 12) + 1
+            return f"{ny:04d}-Q{((nm - 1) // 3) + 1}"
+        except ValueError:
+            return p
+    if len(p) == 7 and p[4] == "-":
+        try:
+            year, month = int(p[:4]), int(p[5:7])
+            total = year * 12 + (month - 1) + month_offset
+            ny, nm = total // 12, (total % 12) + 1
+            if cycle == BillingCycle.QUARTERLY.value:
+                return f"{ny:04d}-Q{((nm - 1) // 3) + 1}"
+            return f"{ny:04d}-{nm:02d}"
+        except ValueError:
+            return p
+    if len(p) == 4 and p.isdecimal():
+        year_delta = (
+            month_offset // 12 if month_offset % 12 == 0 else (1 if month_offset > 0 else -1)
+        )
+        return f"{int(p) + year_delta:04d}"
+    return p
+
+
+async def _apply_billing_period_update(
+    db: AsyncSession,
+    schedule: PaymentSchedule,
+    contract: Contract,
+    new_period: str,
+) -> str | None:
+    clean_period = new_period.strip()
+    old_period = schedule.billing_period
+    if not clean_period or clean_period == old_period:
+        return old_period
+
+    dup = (
+        await db.execute(
+            select(PaymentSchedule.id).where(
+                PaymentSchedule.contract_id == contract.id,
+                PaymentSchedule.billing_period == clean_period,
+                PaymentSchedule.status != ScheduleItemStatus.CANCELLED.value,
+                PaymentSchedule.id != schedule.id,
+            )
+        )
+    ).scalar_one_or_none()
+    if dup is not None:
+        raise HTTPException(409, f"recurring_bill.billing_period_duplicate:{clean_period}")
+
+    schedule.billing_period = clean_period
+    # Update auto-generated label "<title> (<old_period>)" cleanly if it carried the old period.
+    if old_period and schedule.label and old_period in schedule.label:
+        schedule.label = schedule.label.replace(old_period, clean_period)[:128]
+    elif not schedule.label:
+        schedule.label = f"{contract.title} ({clean_period})"[:128]
+    return old_period
+
+
+async def update_bill_billing_period(
+    db: AsyncSession,
+    actor: User,
+    schedule_id: UUID,
+    new_period: str,
+) -> PaymentSchedule:
+    """Update a recurring bill's billing_period (e.g. 2026-12 -> 2026-11 for arrears billing)."""
+    schedule = (
+        await db.execute(
+            select(PaymentSchedule).where(PaymentSchedule.id == schedule_id).with_for_update()
+        )
+    ).scalar_one_or_none()
+    if schedule is None or schedule.contract_id is None:
+        raise HTTPException(404, "schedule_item.not_found")
+    contract = await _load_contract_full(db, schedule.contract_id)
+    if contract is None or contract.contract_type != ContractType.RECURRING_SERVICE.value:
+        raise HTTPException(409, "contract.not_recurring_service")
+    await _assert_can_confirm_service(actor, contract)
+    if schedule.status == ScheduleItemStatus.PAID.value:
+        raise HTTPException(409, "schedule_item.already_paid")
+
+    old_period = await _apply_billing_period_update(db, schedule, contract, new_period)
+    if old_period != schedule.billing_period:
+        await _audit(
+            db,
+            actor,
+            "recurring_bill.billing_period_updated",
+            contract.id,
+            comment=f"{old_period or '-'} -> {schedule.billing_period}",
+            metadata={
+                "schedule_id": str(schedule.id),
+                "old_billing_period": old_period,
+                "new_billing_period": schedule.billing_period,
+            },
+        )
+    await db.commit()
+    await db.refresh(schedule)
+    return schedule
+
+
+async def batch_update_billing_periods(
+    db: AsyncSession,
+    actor: User,
+    *,
+    schedule_ids: list[UUID],
+    month_offset: int | None = None,
+    billing_period: str | None = None,
+) -> list[PaymentSchedule]:
+    """Batch shift or set billing_period on multiple recurring bills (e.g. shift -1 month)."""
+    if (month_offset is None or month_offset == 0) and not (
+        billing_period and billing_period.strip()
+    ):
+        raise HTTPException(400, "recurring_bill.period_change_required")
+
+    unique_ids = list(dict.fromkeys(schedule_ids))
+    schedules = (
+        (
+            await db.execute(
+                select(PaymentSchedule).where(PaymentSchedule.id.in_(unique_ids)).with_for_update()
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not schedules:
+        return []
+
+    contract_ids = {s.contract_id for s in schedules if s.contract_id is not None}
+    contracts = (
+        (await db.execute(select(Contract).where(Contract.id.in_(contract_ids)))).scalars().all()
+        if contract_ids
+        else []
+    )
+    contract_by_id = {c.id: c for c in contracts}
+
+    # Pre-check permissions and compute target periods before mutating.
+    targets: list[tuple[PaymentSchedule, Contract, str]] = []
+    for sched in schedules:
+        if sched.contract_id is None:
+            raise HTTPException(409, "contract.not_recurring_service")
+        contract = contract_by_id.get(sched.contract_id)
+        if contract is None or contract.contract_type != ContractType.RECURRING_SERVICE.value:
+            raise HTTPException(409, "contract.not_recurring_service")
+        await _assert_can_confirm_service(actor, contract)
+        if sched.status == ScheduleItemStatus.PAID.value:
+            raise HTTPException(409, "schedule_item.already_paid")
+        if billing_period and billing_period.strip():
+            target_p = billing_period.strip()
+        else:
+            base_p = sched.billing_period or (
+                _format_billing_period(sched.planned_date, contract.billing_cycle or "monthly")
+                if sched.planned_date
+                else ""
+            )
+            if not base_p:
+                raise HTTPException(400, "recurring_bill.period_change_required")
+            target_p = _shift_billing_period(
+                base_p, contract.billing_cycle or BillingCycle.MONTHLY.value, int(month_offset or 0)
+            )
+        targets.append((sched, contract, target_p))
+
+    # Apply in shift direction order so shifting an entire contract's 12 months by -1/+1 never self-collides!
+    if month_offset is not None and month_offset < 0:
+        targets.sort(key=lambda item: item[0].billing_period or "")
+    elif month_offset is not None and month_offset > 0:
+        targets.sort(key=lambda item: item[0].billing_period or "", reverse=True)
+
+    updated: list[PaymentSchedule] = []
+    for sched, contract, target_p in targets:
+        old_p = await _apply_billing_period_update(db, sched, contract, target_p)
+        if old_p != sched.billing_period:
+            await _audit(
+                db,
+                actor,
+                "recurring_bill.billing_period_updated",
+                contract.id,
+                comment=f"{old_p or '-'} -> {sched.billing_period}",
+                metadata={
+                    "schedule_id": str(sched.id),
+                    "old_billing_period": old_p,
+                    "new_billing_period": sched.billing_period,
+                },
+            )
+        updated.append(sched)
+
+    await db.commit()
+    for sched in updated:
+        await db.refresh(sched)
+    return updated
+
+
 async def confirm_service_bill(
     db: AsyncSession,
     actor: User,
@@ -942,6 +1139,8 @@ async def confirm_service_bill(
     schedule.confirmed_amount = amount
     schedule.service_confirmed_at = datetime.now(UTC)
     schedule.service_confirmed_by_id = actor.id
+    if payload.billing_period is not None and payload.billing_period.strip():
+        await _apply_billing_period_update(db, schedule, contract, payload.billing_period)
     if payload.note is not None:
         schedule.service_confirm_note = payload.note.strip() or None
     if payload.bill_document_id is not None:

@@ -1888,7 +1888,7 @@ async def create_payment(
             )
         ).scalar_one() or 0
         installment_no = existing_count + 1
-        payment_number = f"{po.po_number}-P{installment_no:02d}"
+        payment_number = f"{po.po_number[:58]}-P{installment_no:02d}"
         currency = po.currency
     else:
         existing_count = (
@@ -1897,7 +1897,7 @@ async def create_payment(
             )
         ).scalar_one() or 0
         installment_no = existing_count + 1
-        payment_number = f"{contract.contract_number}-P{installment_no:02d}"
+        payment_number = f"{contract.contract_number[:58]}-P{installment_no:02d}"
         currency = contract.currency
 
     status = PaymentStatus.CONFIRMED.value if payment_date else PaymentStatus.PENDING.value

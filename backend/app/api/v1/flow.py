@@ -13,6 +13,7 @@ from app.db import get_db
 from app.models import Contract, PurchaseOrder, Receipt, Shipment, UserRole
 from app.schemas import (
     BatchConfirmServiceBillsIn,
+    BatchUpdateBillingPeriodIn,
     ConfirmServiceBillIn,
     ContractCreateIn,
     ContractOut,
@@ -41,6 +42,7 @@ from app.schemas import (
     ShipmentCreateIn,
     ShipmentOut,
     ShipmentUpdate,
+    UpdateBillingPeriodIn,
 )
 from app.services import export_excel, flow, purchase
 
@@ -357,6 +359,39 @@ async def batch_confirm_recurring_bills(
     from app.services import recurring_spend as rec_svc
 
     items = await rec_svc.batch_confirm_fixed_bills(db, user, payload)
+    return [PaymentScheduleItemOut.model_validate(s) for s in items]
+
+
+@router.patch("/payment-schedules/{schedule_id}/billing-period", tags=["flow"])
+async def update_bill_billing_period(
+    schedule_id: UUID,
+    payload: UpdateBillingPeriodIn,
+    user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    from app.schemas import PaymentScheduleItemOut
+    from app.services import recurring_spend as rec_svc
+
+    sched = await rec_svc.update_bill_billing_period(db, user, schedule_id, payload.billing_period)
+    return PaymentScheduleItemOut.model_validate(sched)
+
+
+@router.post("/recurring-bills/batch-billing-period", tags=["flow"])
+async def batch_update_recurring_billing_periods(
+    payload: BatchUpdateBillingPeriodIn,
+    user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    from app.schemas import PaymentScheduleItemOut
+    from app.services import recurring_spend as rec_svc
+
+    items = await rec_svc.batch_update_billing_periods(
+        db,
+        user,
+        schedule_ids=payload.schedule_ids,
+        month_offset=payload.month_offset,
+        billing_period=payload.billing_period,
+    )
     return [PaymentScheduleItemOut.model_validate(s) for s in items]
 
 

@@ -87,4 +87,29 @@ describe('MonthlyBillsWorkbench', () => {
       expect(confirmSpy).toHaveBeenCalledWith('sched-1', {})
     })
   })
+
+  it('edits billing period for arrears billing', async () => {
+    vi.spyOn(api, 'listRecurringBills').mockResolvedValue([sampleFixedBill])
+    const periodSpy = vi
+      .spyOn(api, 'updateBillBillingPeriod')
+      .mockResolvedValue({} as never)
+
+    renderWithProviders(<MonthlyBillsWorkbench />)
+    expect(await screen.findByText('张江 IDC 机柜月租')).toBeInTheDocument()
+
+    const editBtn = screen.getByRole('button', {
+      name: /修改账期|Edit Billing Period|recurring\.edit_billing_period/i,
+    })
+    fireEvent.click(editBtn)
+
+    const input = await screen.findByPlaceholderText('2026-11')
+    fireEvent.change(input, { target: { value: '2026-11' } })
+
+    const saveBtn = screen.getByRole('button', { name: /保\s*存|Save|button\.save/i })
+    fireEvent.click(saveBtn)
+
+    await waitFor(() => {
+      expect(periodSpy).toHaveBeenCalledWith('sched-1', '2026-11')
+    })
+  })
 })

@@ -53,6 +53,7 @@ class PaymentApprovalSubmitIn(BaseModel):
     reason: str = Field(..., min_length=1, max_length=2000)
     payment_deadline: date
     node_approvers: dict[str, list[str]] = Field(default_factory=dict)
+    idempotency_key: str | None = Field(default=None, min_length=8, max_length=64)
     items: list[PaymentApprovalItemIn] = Field(..., min_length=1, max_length=20)
 
 
@@ -105,6 +106,7 @@ async def submit_approval(
         reason=payload.reason,
         payment_deadline=payload.payment_deadline,
         node_approvers=payload.node_approvers,
+        idempotency_key=payload.idempotency_key,
         items=[item.model_dump() for item in payload.items],
     )
     return await svc.serialize_feishu_approval(db, approval)

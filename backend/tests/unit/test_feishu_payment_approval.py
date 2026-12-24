@@ -1134,3 +1134,184 @@ async def test_metadata_recovers_non_viewer_approver_names_from_recent_instances
     team_node = meta["selectable_nodes"][0]
     assert team_node["candidates"][0]["user_id"] == "uid_non_viewer"
     assert team_node["candidates"][0]["name"] == "NonViewer Approver"
+
+
+async def test_long_contract_number_and_idempotency_and_remote_orphan_guard(
+    seeded_db_session, tmp_path, monkeypatch
+):
+    """Regression for JQIV20261224005: long contract_number (>24 chars) must not truncate
+    on payment_records.payment_number, idempotency_key replays safely, and pending remote
+    orphans with matching bill_number block duplicate creation with 409.
+    """
+    db = seeded_db_session
+    svc.clear_definition_cache()
+    await _seed_feishu_params(db)
+    buyer = (await db.execute(select(User).where(User.username == "alice"))).scalar_one()
+    buyer.feishu_user_id = "u_buyer_long"
+    await db.flush()
+
+    _company, _pr, _po, contract, schedule, contract_doc = await _seed_contract_schedule_graph(
+        db, buyer=buyer
+    )
+    contract.contract_number = "ALY20260624181810068774_V6"  # 26 chars -> PAY-...-001 = 34 chars!
+    schedule.bill_number = "ACMEIV20261224099"
+    await db.commit()
+
+    monkeypatch.setattr("app.services.documents._media_root", lambda: tmp_path)
+    (tmp_path / "uploads" / "aa").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "uploads" / "aa" / "fake.pdf").write_bytes(b"%PDF-1.4 dummy")
+
+    fake_client = AsyncMock()
+    fake_client.get_approval_definition.return_value = {"code": 0, "data": SAMPLE_DEFINITION_DATA}
+    fake_client.upload_approval_file.return_value = {"code": "FILE-CODE-LONG"}
+    fake_client.list_approval_instances.return_value = {
+        "code": 0,
+        "data": {"instance_code_list": []},
+    }
+    fake_client.create_approval_instance.return_value = {
+        "code": 0,
+        "data": {"instance_code": "INST-LONG-001"},
+    }
+    fake_client.get_approval_instance.return_value = {
+        "code": 0,
+        "data": {
+            "serial_number": "202612240099",
+            "status": "PENDING",
+            "task_list": [],
+            "timeline": [],
+        },
+    }
+    fake_client.close = AsyncMock()
+
+    with (
+        patch("app.services.feishu.payment_approval.FeishuClient", return_value=fake_client),
+        patch(
+            "app.services.feishu.payment_approval.generate_payment_document",
+            new=AsyncMock(return_value=(b"fake-xlsx", "pay_form.xlsx")),
+        ),
+        patch(
+            "app.services.documents.read_document_bytes",
+            new=AsyncMock(return_value=b"%PDF-1.4 fake"),
+        ),
+    ):
+        appr = await svc.submit_payment_approval(
+            db,
+            buyer,
+            reason="Long contract number test",
+            payment_deadline=date(2026, 12, 25),
+            node_approvers={"node_team": ["ou_team_1"], "node_mgmt": ["ou_mgmt_1"]},
+            idempotency_key="idem-long-0001",
+            items=[
+                {
+                    "schedule_id": str(schedule.id),
+                    "project_name": "Aliyun Cloud",
+                    "contract_entity": "示例私募基金管理有限公司",
+                    "contract_number": schedule.bill_number,
+                    "amount": "1139121.92",
+                    "currency": "CNY",
+                    "contract_document_ids": [str(contract_doc.id)],
+                }
+            ],
+        )
+        assert appr.instance_code == "INST-LONG-001"
+        assert appr.items[0].payment_record is not None
+        assert len(appr.items[0].payment_record.payment_number) == 34
+
+        # Replay with the same idempotency_key returns existing approval instead of error/dup
+        replayed = await svc.submit_payment_approval(
+            db,
+            buyer,
+            reason="Long contract number test",
+            payment_deadline=date(2026, 12, 25),
+            node_approvers={"node_team": ["ou_team_1"], "node_mgmt": ["ou_mgmt_1"]},
+            idempotency_key="idem-long-0001",
+            items=[
+                {
+                    "schedule_id": str(schedule.id),
+                    "project_name": "Aliyun Cloud",
+                    "contract_entity": "示例私募基金管理有限公司",
+                    "contract_number": schedule.bill_number,
+                    "amount": "1139121.92",
+                    "currency": "CNY",
+                    "contract_document_ids": [str(contract_doc.id)],
+                }
+            ],
+        )
+        assert replayed.id == appr.id
+        assert fake_client.create_approval_instance.await_count == 1
+
+    # Now test remote orphan guard on a fresh schedule with matching bill_number
+    from app.models import PaymentSchedule
+
+    sched2 = PaymentSchedule(
+        id=new_uuid(),
+        contract_id=contract.id,
+        installment_no=2,
+        label="Orphan Guard Test",
+        planned_amount=Decimal("500"),
+        bill_number="ACMEIV20261224888",
+    )
+    db.add(sched2)
+    await db.commit()
+
+    fake_orphan_client = AsyncMock()
+    fake_orphan_client.get_approval_definition.return_value = {
+        "code": 0,
+        "data": SAMPLE_DEFINITION_DATA,
+    }
+    fake_orphan_client.upload_approval_file.return_value = {"code": "FILE-CODE-2"}
+    fake_orphan_client.list_approval_instances.return_value = {
+        "code": 0,
+        "data": {"instance_code_list": ["INST-ORPHAN-99"]},
+    }
+    fake_orphan_client.get_approval_instance.return_value = {
+        "code": 0,
+        "data": {
+            "instance_code": "INST-ORPHAN-99",
+            "serial_number": "202612240888",
+            "status": "PENDING",
+            "form": json.dumps(
+                [
+                    {
+                        "id": svc.WIDGET_DETAILS,
+                        "value": [[{"id": svc.WIDGET_CONTRACT_NO, "value": "ACMEIV20261224888"}]],
+                    }
+                ]
+            ),
+        },
+    }
+    fake_orphan_client.close = AsyncMock()
+
+    with (
+        patch("app.services.feishu.payment_approval.FeishuClient", return_value=fake_orphan_client),
+        patch(
+            "app.services.feishu.payment_approval.generate_payment_document",
+            new=AsyncMock(return_value=(b"fake-xlsx", "pay_form.xlsx")),
+        ),
+        patch(
+            "app.services.documents.read_document_bytes",
+            new=AsyncMock(return_value=b"%PDF-1.4 fake"),
+        ),
+    ):
+        with pytest.raises(HTTPException) as exc_orphan:
+            await svc.submit_payment_approval(
+                db,
+                buyer,
+                reason="Should be blocked by orphan guard",
+                payment_deadline=date(2026, 12, 25),
+                node_approvers={"node_team": ["ou_team_1"], "node_mgmt": ["ou_mgmt_1"]},
+                items=[
+                    {
+                        "schedule_id": str(sched2.id),
+                        "project_name": "Aliyun Cloud",
+                        "contract_entity": "示例私募基金管理有限公司",
+                        "contract_number": "ACMEIV20261224888",
+                        "amount": "500",
+                        "currency": "CNY",
+                        "contract_document_ids": [str(contract_doc.id)],
+                    }
+                ],
+            )
+    assert exc_orphan.value.status_code == 409
+    assert "remote_duplicate_pending" in str(exc_orphan.value.detail)
+    assert fake_orphan_client.create_approval_instance.await_count == 0

@@ -2214,6 +2214,7 @@ export const api = {
     scheduleId: string,
     payload: {
       confirmed_amount?: number | string | null
+      billing_period?: string | null
       bill_number?: string | null
       bill_document_id?: string | null
       note?: string | null
@@ -2221,6 +2222,27 @@ export const api = {
   ): Promise<PaymentScheduleItem> {
     const { data } = await client.post<PaymentScheduleItem>(
       `/payment-schedules/${scheduleId}/confirm-service`,
+      payload,
+    )
+    return data
+  },
+  async updateBillBillingPeriod(
+    scheduleId: string,
+    billingPeriod: string,
+  ): Promise<PaymentScheduleItem> {
+    const { data } = await client.patch<PaymentScheduleItem>(
+      `/payment-schedules/${scheduleId}/billing-period`,
+      { billing_period: billingPeriod },
+    )
+    return data
+  },
+  async batchUpdateBillingPeriods(payload: {
+    schedule_ids: string[]
+    month_offset?: number | null
+    billing_period?: string | null
+  }): Promise<PaymentScheduleItem[]> {
+    const { data } = await client.post<PaymentScheduleItem[]>(
+      '/recurring-bills/batch-billing-period',
       payload,
     )
     return data

@@ -31,7 +31,7 @@ import {
   message,
 } from 'antd'
 import dayjs from 'dayjs'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { api } from '@/api'
@@ -96,9 +96,14 @@ export function FeishuPaymentApprovalModal({
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({})
   const [uploadingKey, setUploadingKey] = useState<string | null>(null)
   const [previewDoc, setPreviewDoc] = useState<FeishuDocBrief | null>(null)
+  const idempotencyKeyRef = useRef<string>('')
 
   useEffect(() => {
     if (!open || scheduleIds.length === 0) return
+    idempotencyKeyRef.current =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `feishu-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
     let cancelled = false
     setLoading(true)
     setRowErrors({})
@@ -257,7 +262,7 @@ export function FeishuPaymentApprovalModal({
   }
 
   const handleSubmit = async () => {
-    if (!metadata) return
+    if (!metadata || submitting) return
     if (!metadata.initiator_bound) {
       void message.error(t('feishu.payment.initiator_not_bound'))
       return
@@ -322,6 +327,7 @@ export function FeishuPaymentApprovalModal({
         reason: reason.trim(),
         payment_deadline: deadline.format('YYYY-MM-DD'),
         node_approvers: nodeApprovers,
+        idempotency_key: idempotencyKeyRef.current || undefined,
         items: rows.map((r) => ({
           schedule_id: r.schedule_id,
           is_foreign: r.is_foreign,

@@ -303,6 +303,8 @@
     "initiator_not_bound": "Your account is not bound to a Feishu user ID. Sign in via Feishu SSO or ask an admin to bind it.",
     "duplicate_schedule_in_request": "Duplicate payment schedule in request.",
     "schedule_already_in_approval": "Selected payment schedule already has an active Feishu approval.",
+    "schedule_already_has_payment": "Selected payment schedule already has an active payment record.",
+    "remote_duplicate_pending": "A pending Feishu approval already exists for this bill number; link the existing instance instead of submitting again.",
     "contract_attachment_required": "Contract attachment is required by the Feishu payment workflow.",
     "invoice_attachment_required": "Invoice attachment is required when invoice is included.",
     "payment_form_attachment_required": "Payment application form attachment is required.",
@@ -764,6 +766,8 @@
   "recurring_bill": {
     "resubmit_note_required": "Provide an explanation note when resubmitting with the same amount",
     "bill_number_duplicate": "Bill number already exists",
+    "billing_period_duplicate": "Another schedule for this contract already uses that billing period",
+    "period_change_required": "Specify a target billing period or month offset",
     "return_to_procurement_not_applicable": "Recurring bill exception approvals can only be returned to the contract owner"
   }
 }

@@ -1,5 +1,7 @@
 import {
+  CalendarOutlined,
   CheckOutlined,
+  EditOutlined,
   LeftOutlined,
   MoreOutlined,
   PaperClipOutlined,
@@ -82,10 +84,16 @@ export function MonthlyBillsWorkbench({
   // Usage / Revise confirmation modal state
   const [confirmingBill, setConfirmingBill] = useState<MonthlyBill | null>(null)
   const [modalAmount, setModalAmount] = useState<number | null>(null)
+  const [modalBillingPeriod, setModalBillingPeriod] = useState('')
   const [modalBillNumber, setModalBillNumber] = useState('')
   const [modalNote, setModalNote] = useState('')
   const [modalDocId, setModalDocId] = useState<string | null>(null)
   const [modalSaving, setModalSaving] = useState(false)
+
+  // Standalone billing_period edit modal (works even after confirmation or in batch)
+  const [editingPeriodBill, setEditingPeriodBill] = useState<MonthlyBill | null>(null)
+  const [periodInput, setPeriodInput] = useState('')
+  const [periodSaving, setPeriodSaving] = useState(false)
 
   // Preview & Feishu Payment modal
   const [previewDocId, setPreviewDocId] = useState<string | null>(null)
@@ -161,9 +169,50 @@ export function MonthlyBillsWorkbench({
   const openConfirmModal = (bill: MonthlyBill) => {
     setConfirmingBill(bill)
     setModalAmount(Number(bill.confirmed_amount ?? bill.planned_amount) || null)
+    setModalBillingPeriod(bill.billing_period || '')
     setModalBillNumber(bill.bill_number || '')
     setModalNote(bill.service_confirm_note || '')
     setModalDocId(bill.bill_document_id || null)
+  }
+
+  const openPeriodModal = (bill: MonthlyBill) => {
+    setEditingPeriodBill(bill)
+    setPeriodInput(bill.billing_period || '')
+  }
+
+  const submitPeriodModal = async () => {
+    if (!editingPeriodBill) return
+    const trimmed = periodInput.trim()
+    if (!/^\d{4}(-\d{2}|-Q[1-4])?$/.test(trimmed)) {
+      void message.warning(t('recurring.period_format_hint'))
+      return
+    }
+    setPeriodSaving(true)
+    try {
+      await api.updateBillBillingPeriod(editingPeriodBill.schedule_id, trimmed)
+      void message.success(t('recurring.period_updated'))
+      setEditingPeriodBill(null)
+      await load()
+    } catch (e) {
+      void message.error(extractError(e).detail || t('error.unexpected'))
+    } finally {
+      setPeriodSaving(false)
+    }
+  }
+
+  const handleBatchShiftPeriod = async (offset: number) => {
+    const editable = rows
+      .filter((r) => selectedIds.includes(r.schedule_id) && r.status !== 'paid' && canConfirmRow(r))
+      .map((r) => r.schedule_id)
+    if (editable.length === 0) return
+    try {
+      await api.batchUpdateBillingPeriods({ schedule_ids: editable, month_offset: offset })
+      void message.success(t('recurring.batch_period_shifted', { count: editable.length }))
+      setSelectedIds([])
+      await load()
+    } catch (e) {
+      void message.error(extractError(e).detail || t('error.unexpected'))
+    }
   }
 
   const modalExceedsCap = useMemo(() => {
@@ -184,8 +233,15 @@ export function MonthlyBillsWorkbench({
     }
     setModalSaving(true)
     try {
+      const cleanPeriod = modalBillingPeriod.trim()
+      if (cleanPeriod && !/^\d{4}(-\d{2}|-Q[1-4])?$/.test(cleanPeriod)) {
+        void message.warning(t('recurring.period_format_hint'))
+        setModalSaving(false)
+        return
+      }
       await api.confirmServiceBill(confirmingBill.schedule_id, {
         confirmed_amount: modalAmount,
+        billing_period: cleanPeriod || null,
         bill_number: modalBillNumber.trim() || null,
         bill_document_id: modalDocId,
         note: modalNote.trim() || null,
@@ -354,12 +410,24 @@ export function MonthlyBillsWorkbench({
         </div>
       ),
     },
-    {
+      {
       title: t('recurring.col_period'),
-      width: 120,
+      width: 130,
       render: (_, b) => (
         <div>
-          <MonoNum>{b.billing_period || `#${b.installment_no}`}</MonoNum>
+          <Space size={4}>
+            <MonoNum>{b.billing_period || `#${b.installment_no}`}</MonoNum>
+            {canConfirmRow(b) && b.status !== 'paid' && (
+              <Button
+                type="text"
+                size="small"
+                icon={<EditOutlined style={{ fontSize: 11 }} />}
+                onClick={() => openPeriodModal(b)}
+                aria-label={t('recurring.edit_billing_period')}
+                style={{ padding: '0 4px', height: 20 }}
+              />
+            )}
+          </Space>
           {b.planned_date && (
             <div style={{ fontSize: 11, color: token.colorTextTertiary }}>
               <MonoNum>{b.planned_date.slice(5)}</MonoNum>
@@ -444,10 +512,21 @@ export function MonthlyBillsWorkbench({
           !['pending_approval', 'rejected', 'returned'].includes(b.exception_status)
 
         const moreItems = [
+          ...(rowCanConfirm && b.status !== 'paid'
+            ? [
+                {
+                  key: 'edit_period',
+                  icon: <CalendarOutlined />,
+                  label: t('recurring.edit_billing_period'),
+                  onClick: () => openPeriodModal(b),
+                },
+              ]
+            : []),
           ...(canConfirm && b.billing_mode === 'fixed'
             ? [
                 {
                   key: 'adjust',
+                  icon: <EditOutlined />,
                   label: t('recurring.adjust_and_confirm'),
                   onClick: () => openConfirmModal(b),
                 },
@@ -561,6 +640,12 @@ export function MonthlyBillsWorkbench({
             </MonoNum>
           </Text>
           {selectedIds.length > 0 &&
+            rows.some((r) => selectedIds.includes(r.schedule_id) && canConfirmRow(r) && r.status !== 'paid') && (
+              <Button size="small" icon={<CalendarOutlined />} onClick={() => void handleBatchShiftPeriod(-1)}>
+                {t('recurring.btn_shift_period_minus1')}
+              </Button>
+            )}
+          {selectedIds.length > 0 &&
             rows.some((r) => selectedIds.includes(r.schedule_id) && canConfirmRow(r)) && (
             <Button size="small" onClick={() => void handleBatchConfirm()}>
               {t('recurring.btn_batch_confirm', { count: selectedIds.length })}
@@ -630,6 +715,20 @@ export function MonthlyBillsWorkbench({
 
             <div>
               <div style={{ fontSize: 12, marginBottom: 4 }}>
+                {t('recurring.billing_period_label')}
+              </div>
+              <Input
+                value={modalBillingPeriod}
+                onChange={(e) => setModalBillingPeriod(e.target.value)}
+                placeholder="2026-11"
+              />
+              <Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 2 }}>
+                {t('recurring.billing_period_hint')}
+              </Text>
+            </div>
+
+            <div>
+              <div style={{ fontSize: 12, marginBottom: 4 }}>
                 {t('recurring.bill_number_label')}
               </div>
               <Input
@@ -675,6 +774,37 @@ export function MonthlyBillsWorkbench({
                 placeholder={t('recurring.confirm_note_placeholder')}
               />
             </div>
+          </Space>
+        )}
+      </Modal>
+
+      <Modal
+        open={editingPeriodBill !== null}
+        width={420}
+        title={
+          editingPeriodBill
+            ? `${t('recurring.edit_billing_period')} · ${editingPeriodBill.contract_title}`
+            : ''
+        }
+        onCancel={() => setEditingPeriodBill(null)}
+        onOk={() => void submitPeriodModal()}
+        confirmLoading={periodSaving}
+        okText={t('button.save')}
+        cancelText={t('button.cancel')}
+        destroyOnHidden
+      >
+        {editingPeriodBill && (
+          <Space direction="vertical" size={8} style={{ width: '100%', marginTop: 8 }}>
+            <div style={{ fontSize: 12 }}>{t('recurring.billing_period_label')}</div>
+            <Input
+              value={periodInput}
+              onChange={(e) => setPeriodInput(e.target.value)}
+              placeholder="2026-11"
+              onPressEnter={() => void submitPeriodModal()}
+            />
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              {t('recurring.billing_period_hint')}
+            </Text>
           </Space>
         )}
       </Modal>

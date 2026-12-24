@@ -303,6 +303,8 @@
     "initiator_not_bound": "当前账号尚未绑定飞书用户 ID，请通过飞书 SSO 登录或联系管理员补充",
     "duplicate_schedule_in_request": "请求中包含重复的付款计划",
     "schedule_already_in_approval": "所选付款计划已有进行中的飞书审批单，请勿重复发起",
+    "schedule_already_has_payment": "所选付款计划已有未取消的付款单记录，请勿重复发起",
+    "remote_duplicate_pending": "飞书端已存在处理中的同账单审批，请使用「关联已有飞书审批」绑定而勿重复提交",
     "contract_attachment_required": "飞书付款审批要求必须上传合同附件",
     "invoice_attachment_required": "勾选包含发票时必须上传发票附件",
     "payment_form_attachment_required": "请选择或上传付款申请表附件",
@@ -764,6 +766,8 @@
   "recurring_bill": {
     "resubmit_note_required": "金额未变动时重新提交，请填写补充或修正说明",
     "bill_number_duplicate": "该账单编号已被占用，请更换编号",
+    "billing_period_duplicate": "该合同下已存在相同账期，请更换其他账期",
+    "period_change_required": "请指定目标账期或偏移月数",
     "return_to_procurement_not_applicable": "周期服务账单例外审批仅支持退回给合同责任人修改"
   }
 }

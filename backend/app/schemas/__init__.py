@@ -1086,9 +1086,20 @@ class GenerateRecurringBillsIn(BaseModel):
 
 class ConfirmServiceBillIn(BaseModel):
     confirmed_amount: Decimal | None = Field(default=None, ge=0)
+    billing_period: str | None = Field(default=None, pattern=r"^\d{4}(-\d{2}|-Q[1-4])?$")
     bill_number: str | None = Field(default=None, max_length=64)
     bill_document_id: UUID | None = None
     note: str | None = Field(default=None, max_length=2000)
+
+
+class BatchUpdateBillingPeriodIn(BaseModel):
+    schedule_ids: list[UUID] = Field(..., min_length=1, max_length=200)
+    month_offset: int | None = Field(default=None, ge=-24, le=24)
+    billing_period: str | None = Field(default=None, pattern=r"^\d{4}(-\d{2}|-Q[1-4])?$")
+
+
+class UpdateBillingPeriodIn(BaseModel):
+    billing_period: str = Field(..., pattern=r"^\d{4}(-\d{2}|-Q[1-4])?$")
 
 
 class BatchConfirmServiceBillsIn(BaseModel):
@@ -1849,6 +1860,7 @@ class PaymentScheduleItemUpdate(BaseModel):
     label: str | None = None
     planned_amount: Decimal | None = None
     planned_date: date | None = None
+    billing_period: str | None = Field(default=None, pattern=r"^\d{4}(-\d{2}|-Q[1-4])?$")
     trigger_type: str | None = None
     trigger_description: str | None = None
     notes: str | None = None
