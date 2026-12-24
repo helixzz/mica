@@ -1594,6 +1594,16 @@ class AICallLog(Base):
     __table_args__ = (Index("ix_ai_call_logs_feature_time", "feature_code", "occurred_at"),)
 
 
+class ImpersonationSession(Base):
+    __tablename__ = "impersonation_sessions"
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=new_uuid)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    admin_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    target_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class AuditLog(Base):
     __tablename__ = "audit_logs"
 

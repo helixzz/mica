@@ -207,6 +207,9 @@ async def list_resource_activity_logs(
         if user.role == UserRole.REQUESTER.value and row.event_type in requester_hidden_events:
             continue
         meta = row.metadata_json
+        if meta and "impersonation" in meta:
+            # Internal session and operator identifiers belong in the admin audit only.
+            meta = {**meta, "impersonation": True}
         if user.role == UserRole.REQUESTER.value and isinstance(meta, dict):
             meta = {
                 k: v

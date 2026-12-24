@@ -22,6 +22,7 @@ import { useTranslation } from 'react-i18next'
 
 import { api, type ApiToken, type ApiTokenCreated, type ApiTokenScope } from '@/api'
 import { extractError } from '@/api/client'
+import { isImpersonating } from '@/auth/impersonation'
 import { EmptyState, MonoId, MonoNum, PageHeader, Section } from '@/components/ui'
 
 const { Text } = Typography
@@ -244,6 +245,7 @@ export function ApiTokensPage() {
         width: 170,
         fixed: 'right',
         render: (_: unknown, record: ApiToken) => {
+          if (isImpersonating()) return null
           const revoked = Boolean(record.revoked_at)
           return (
             <Space size={4}>
@@ -283,11 +285,11 @@ export function ApiTokensPage() {
       <PageHeader
         title={t('apiTokens.title')}
         subtitle={t('apiTokens.subtitle')}
-        actions={
+        actions={!isImpersonating() && (
           <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
             {t('apiTokens.create')}
           </Button>
-        }
+        )}
       />
 
       <Alert

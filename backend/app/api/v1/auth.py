@@ -1,5 +1,6 @@
 from datetime import UTC, datetime
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordRequestForm
@@ -7,9 +8,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
+from app.core import impersonation
 from app.core.security import (
     CurrentUser,
     create_access_token,
+    require_roles,
     verify_password,
 )
 from app.db import get_db
@@ -116,6 +119,27 @@ async def login_json(
         access_token=token,
         expires_in=access_token_ttl_minutes * 60,
     )
+
+
+@router.post(impersonation.STOP_PATH, tags=["auth"])
+async def stop_impersonation(
+    request: Request, user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]
+) -> dict[str, bool]:
+    await impersonation.stop(db, request, user)
+    return {"ok": True}
+
+
+@router.post(
+    "/auth/impersonate/{user_id}", tags=["auth"], dependencies=[Depends(require_roles("admin"))]
+)
+async def start_impersonation(
+    request: Request, user_id: UUID, user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]
+) -> TokenResponse:
+    login_exp = getattr(request.state, "login_exp", None)
+    if not login_exp:
+        raise HTTPException(403, "impersonation.forbidden")
+    token, seconds = await impersonation.start(db, user, user_id, login_exp)
+    return TokenResponse(access_token=token, expires_in=seconds)
 
 
 @router.get("/auth/me", response_model=UserOut, tags=["auth"])

@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
+from app.core import impersonation
 from app.db import get_db
 from app.models import User
 from app.services import api_tokens as api_token_svc
@@ -77,9 +78,9 @@ async def get_current_user(
     db: Annotated[AsyncSession, Depends(get_db)],
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)] = None,
 ) -> User:
-    """Resolve the request principal from a PAT or a login JWT.
+    """Resolve the request principal from a PAT, login JWT or impersonation session.
 
-    Both credential kinds end in the same ``User`` row, so every role guard,
+    All credential kinds resolve to a ``User`` row, so every role guard,
     field policy and row-level filter downstream stays untouched.
     """
     raw_token = credentials.credentials if credentials else None
@@ -99,7 +100,12 @@ async def get_current_user(
         request.state.api_token_scopes = list(token_row.scopes or [])
         return user
 
+    if raw_token.startswith(impersonation.PREFIX):
+        return await impersonation.resolve(db, request, raw_token)
+
     payload = decode_token(raw_token)
+    if payload.get("type") == "access":
+        request.state.login_exp = payload.get("exp")
     user_id = payload.get("sub")
     if not user_id:
         raise HTTPException(status_code=401, detail="auth.invalid_token_payload")

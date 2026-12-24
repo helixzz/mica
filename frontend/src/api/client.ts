@@ -2,11 +2,9 @@ import axios, { AxiosError, type AxiosInstance, type InternalAxiosRequestConfig 
 
 import i18n from '@/i18n'
 
-const TOKEN_KEY = 'mica.token'
+import { clearToken, finishImpersonation, getToken, isImpersonating } from '@/auth/impersonation'
 
-export const getToken = () => localStorage.getItem(TOKEN_KEY)
-export const setToken = (t: string) => localStorage.setItem(TOKEN_KEY, t)
-export const clearToken = () => localStorage.removeItem(TOKEN_KEY)
+export { clearToken, getToken, setToken } from '@/auth/impersonation'
 
 export const client: AxiosInstance = axios.create({
   baseURL: '/api/v1',
@@ -23,7 +21,12 @@ client.interceptors.request.use((cfg: InternalAxiosRequestConfig) => {
 client.interceptors.response.use(
   (r) => r,
   (err: AxiosError<{ detail?: string }>) => {
-    if (err.response?.status === 401) {
+    const token = getToken()
+    if (err.response?.status === 401 && token && err.config?.headers.Authorization === `Bearer ${token}`) {
+      if (isImpersonating()) {
+        finishImpersonation()
+        return Promise.reject(err)
+      }
       clearToken()
       if (window.location.pathname !== '/login') {
         window.location.href = '/login'

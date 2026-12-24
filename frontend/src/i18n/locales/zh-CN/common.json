@@ -1,4 +1,14 @@
 {
+  "impersonation": {
+    "start": "代入用户",
+    "audit": "{{admin}} 代入 {{target}}",
+    "confirm": "确认代入 {{name}}？",
+    "warning": "此标签页将使用该用户的权限。提交、审批和修改都会真实生效。其他标签页仍使用各自的身份。",
+    "accept": "确认代入",
+    "active": "正在代入 {{name}}，操作将真实生效。",
+    "stop": "退出代入",
+    "stopFailed": "退出失败，仍在代入。请重试或退出登录。"
+  },
   "export": {
     "title": "导出数据",
     "dataset_unavailable": "该数据集当前不可用",

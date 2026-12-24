@@ -1,4 +1,9 @@
 {
+  "impersonation": {
+    "invalid_target": "请选择已启用的非管理员账号。",
+    "forbidden": "当前会话不允许执行此操作。",
+    "expired": "用户身份切换已失效。"
+  },
   "import": {
     "column_contact_name": "联系人",
     "column_phone": "电话",
