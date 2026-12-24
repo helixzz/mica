@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.92.0] — 2026-12-24
+
+### 新增（管理员代入用户 / Impersonation）
+
+- **管理员「切换为此用户视角」与双身份审计（迁移 `0079_impersonation`）**：
+  - 新增 `impersonation_sessions` 表与系统参数 `auth.impersonation_minutes`（默认 15 分钟，且受管理员当前登录有效期上限约束）；
+  - 新增 `POST /api/v1/auth/impersonate/{user_id}` 与 `POST /api/v1/auth/impersonate/stop`：管理员可在「后台管理 → 用户管理」确认后以目标非管理员活跃用户视角执行真实业务操作（排查权限与数据可见性问题），严禁嵌套切换、禁止切换至管理员或停用账号，且屏蔽 `/admin/**`、`/saml/**`、`/auth/**`（`/auth/me` 除外）及个人令牌写入接口；
+  - 新增 `ImpersonationAuditMiddleware` 与 `before_flush` 审计归因：同时记录目标用户身份与发起操作的管理员身份（`admin_id` / `admin_name` / `session_id` / 响应状态码），并在管理审计日志中展示双身份轨迹（业务活动日志仅匿名标记不泄露管理员细节）；
+  - 前端新增标签页隔离的 `sessionStorage` 凭据管理、顶部粘性警示横幅 `ImpersonationBanner`（一键退出返回用户管理、拦截新标签打开保持会话一致）、401/登出自动撤销，以及管理员使用手册中英文更新。
+
 ## [v1.91.0] — 2026-12-24
 
 ### 修复与新增（飞书付款防重提 & 月度账单账期可编辑）

@@ -24,6 +24,17 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.92.0',
+    date: '2026-12-24',
+    items: [
+      {
+        kind: 'new',
+        zh: '管理员现可在「后台管理 → 用户管理」临时切换为非管理员用户视角排查权限与数据可见性问题，配备顶部警示横幅、一键退出、单标签页隔离与完整的双身份审计追溯。',
+        en: 'Administrators can now temporarily act as an active non-admin user from User Management to troubleshoot visibility and permissions, with tab-scoped isolation, a sticky exit banner, and dual-identity audit trails.',
+      },
+    ],
+  },
+  {
     version: '1.91.0',
     date: '2026-12-24',
     items: [
