@@ -26,11 +26,14 @@ import {
 } from '@ant-design/icons';
 import { Avatar, Dropdown, Layout, Menu, Space, Typography, theme, Button, Drawer } from 'antd';
 import { useTranslation } from 'react-i18next';
-import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Outlet, useLocation } from 'react-router-dom';
 
 import { LanguageSwitcher } from '../LanguageSwitcher';
 import { StatusTag } from '@/components/ui/StatusTag';
 import { useAuth } from '@/auth/useAuth';
+import { getToken } from '@/api/client';
+import { isImpersonating } from '@/auth/impersonation';
+import { ImpersonationBanner } from './ImpersonationBanner';
 import logoOtter from '@/assets/logo-otter.png';
 import logoOtter2x from '@/assets/logo-otter@2x.png';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -69,7 +72,6 @@ export function AppLayout() {
   const { t } = useTranslation();
   const { user, logout } = useAuth();
   const location = useLocation();
-  const navigate = useNavigate();
   const { token } = theme.useToken();
   const { mode, setMode } = useTheme();
   const [collapsed, setCollapsed] = useState(() => {
@@ -161,8 +163,15 @@ export function AppLayout() {
   }, [isRequester, user])
 
   const onLogout = () => {
+    const actingToken = isImpersonating() && getToken()
+    if (actingToken) {
+      // Revoke even during navigation, without delaying local sign-out on network failure.
+      void fetch('/api/v1/auth/impersonate/stop', {
+        method: 'POST', keepalive: true, headers: { Authorization: `Bearer ${actingToken}` },
+      }).catch(() => {})
+    }
     logout()
-    navigate('/login', { replace: true })
+    window.location.replace('/login')
   }
 
   const toggleTheme = () => {
@@ -347,6 +356,7 @@ export function AppLayout() {
           )}
         </Space>
       </Header>
+      {user && <ImpersonationBanner user={user} />}
 
       <Layout>
         {/* Desktop Sider — hidden for requester employee portal */}

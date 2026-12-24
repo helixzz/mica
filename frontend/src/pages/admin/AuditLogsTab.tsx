@@ -62,7 +62,9 @@ export function AuditLogsTab() {
   const [filterResourceType, setFilterResourceType] = useState<string | undefined>()
   const [filterDateRange, setFilterDateRange] = useState<[dayjs.Dayjs, dayjs.Dayjs] | null>(null)
 
-  const [eventTypes, setEventTypes] = useState<string[]>([])
+  const [eventTypes, setEventTypes] = useState<string[]>([
+    'admin.impersonation.start', 'admin.impersonation.request', 'admin.impersonation.stop',
+  ])
   const [resourceTypes, setResourceTypes] = useState<string[]>([])
 
   const fetchData = useCallback(async () => {
@@ -128,8 +130,17 @@ export function AuditLogsTab() {
       {
         title: t('audit_log.actor'),
         dataIndex: 'actor_name',
-        width: 140,
-        render: (v: string | null) => v || '-',
+        width: 200,
+        render: (name: string | null, row: AuditLogItem) => {
+          const attribution = row.metadata?.impersonation
+          const operator = attribution && typeof attribution === 'object' && 'admin_name' in attribution
+            ? attribution.admin_name : undefined
+          const target = row.event_type.startsWith('admin.impersonation.') ? row.metadata?.target_name : undefined
+          if (typeof operator === 'string' || typeof target === 'string') {
+            return t('impersonation.audit', { admin: operator ?? name, target: target ?? name })
+          }
+          return name || '-'
+        },
       },
       {
         title: t('audit_log.event_type'),

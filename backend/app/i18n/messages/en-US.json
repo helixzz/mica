@@ -1,4 +1,9 @@
 {
+  "impersonation": {
+    "invalid_target": "Choose an active non-administrator account.",
+    "forbidden": "This action is unavailable in the current session.",
+    "expired": "The impersonation session has ended."
+  },
   "import": {
     "column_contact_name": "Contact Name",
     "column_phone": "Phone",

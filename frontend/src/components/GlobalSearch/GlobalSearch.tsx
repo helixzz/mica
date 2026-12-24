@@ -3,6 +3,7 @@ import { Input, Dropdown, MenuProps, Tag, Typography, Spin, Empty, Button, Modal
 import { SearchOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
+import { isImpersonating } from '@/auth/impersonation';
 import { searchAll, SearchResponse, SearchHit } from '@/api/search';
 
 const { Text } = Typography;
@@ -95,7 +96,7 @@ export const GlobalSearch: React.FC = () => {
         handleSeeAll();
         return;
       }
-      if (e.metaKey || e.ctrlKey) {
+      if ((e.metaKey || e.ctrlKey) && !isImpersonating()) {
         window.open(target.link_url, '_blank', 'noopener,noreferrer');
       } else {
         handleSelect(target.link_url);

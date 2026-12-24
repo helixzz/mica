@@ -11,6 +11,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api import api_router
 from app.config import get_settings
+from app.core.impersonation import ImpersonationAuditMiddleware
 from app.db import AsyncSessionLocal
 from app.i18n import detect_locale, t
 from app.middleware.perf_monitor import PerfMonitorMiddleware
@@ -103,6 +104,7 @@ app = FastAPI(
 
 app.add_middleware(PerfMonitorMiddleware)
 app.add_middleware(RequestIdMiddleware)
+app.add_middleware(ImpersonationAuditMiddleware)
 
 app.add_middleware(
     CORSMiddleware,

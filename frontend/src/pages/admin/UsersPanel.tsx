@@ -15,7 +15,8 @@ import {
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { api } from '@/api'
+import { api, type User } from '@/api'
+import { isImpersonating, startImpersonation } from '@/auth/impersonation'
 import { useAuth } from '@/auth/useAuth'
 import { MonoNum } from '@/components/ui'
 
@@ -102,6 +103,25 @@ export function UsersPanel() {
     }
   }
 
+  const [modal, contextHolder] = Modal.useModal()
+  const confirmImpersonation = (user: User) => {
+    modal.confirm({
+      title: t('impersonation.confirm', { name: `${user.display_name} (${user.username})` }),
+      content: t('impersonation.warning'),
+      okText: t('impersonation.accept'),
+      cancelText: t('button.cancel'),
+      autoFocusButton: 'cancel',
+      onOk: async () => {
+        try {
+          const { access_token } = await api.impersonate(user.id)
+          startImpersonation(access_token)
+        } catch {
+          void message.error(t('admin.operation_failed'))
+        }
+      },
+    })
+  }
+
   const handleDelete = (user: any) => {
     Modal.confirm({
       title: t('admin.confirm_delete_user_title', { name: user.display_name || user.username }),
@@ -139,6 +159,7 @@ export function UsersPanel() {
         <Typography.Text type="secondary">{rows.length} {t('admin.user_count')}</Typography.Text>
         <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>{t('admin.new_user')}</Button>
       </div>
+      {contextHolder}
       <Table
         rowKey="id"
         dataSource={rows}
@@ -158,9 +179,13 @@ export function UsersPanel() {
           { title: t('admin.last_login_col'), dataIndex: 'last_login_at', width: 190, render: (v?: string) => v ? <MonoNum>{new Date(v).toLocaleString()}</MonoNum> : '-' },
           {
             title: t('common.actions'),
-            width: 340,
+            width: 440,
             render: (_: unknown, r: any) => (
               <Space>
+                {currentUser?.role === 'admin' && !isImpersonating() && r.is_active === true &&
+                  r.id !== currentUser.id && r.role && r.role !== 'admin' && (
+                    <Button size="small" onClick={() => confirmImpersonation(r)}>{t('impersonation.start')}</Button>
+                  )}
                 <Button size="small" onClick={() => openEdit(r)}>{t('button.edit')}</Button>
                 <Button size="small" onClick={() => { setResetPwdUser(r); resetForm.resetFields() }}>{t('admin.reset_password')}</Button>
                 <Button size="small" danger={r.is_active} onClick={() => toggleActive(r)}>

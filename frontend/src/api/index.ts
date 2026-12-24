@@ -1571,6 +1571,14 @@ export const api = {
     const { data } = await client.post<TokenResponse>('/auth/login/json', { username, password })
     return data
   },
+  async impersonate(userId: string) {
+    const { data } = await client.post<{ access_token: string }>(`/auth/impersonate/${userId}`)
+    return data
+  },
+  async stopImpersonation() {
+    const { data } = await client.post<{ ok: true }>('/auth/impersonate/stop')
+    return data
+  },
   async loginOptions(): Promise<LoginOptionsResponse> {
     const { data } = await client.get<LoginOptionsResponse>('/auth/login-options')
     return data
@@ -3160,7 +3168,7 @@ export const api = {
     onDone?: () => void,
     signal?: AbortSignal
   ): Promise<void> {
-    const token = localStorage.getItem('mica.token')
+    const token = getToken()
     const res = await fetch('/api/v1/ai/stream', {
       method: 'POST',
       headers: {

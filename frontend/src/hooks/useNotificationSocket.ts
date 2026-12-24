@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { getToken } from '../api/client'
+import { isImpersonating } from '../auth/impersonation'
 import { useNotificationStore } from '../stores/notification'
 
 interface WsMessage {
@@ -17,7 +18,8 @@ export function useNotificationSocket() {
 
   const connect = useCallback(() => {
     const token = getToken()
-    if (!token) return
+    // Impersonation requires per-request validation. Keep HTTP polling active.
+    if (!token || isImpersonating()) return
     if (wsRef.current) return
 
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'

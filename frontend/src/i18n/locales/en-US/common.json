@@ -1,4 +1,14 @@
 {
+  "impersonation": {
+    "start": "Impersonate",
+    "audit": "{{admin}} acting as {{target}}",
+    "confirm": "Impersonate {{name}}?",
+    "warning": "This tab will use this user’s permissions. Submissions, approvals and edits will take effect. Other tabs keep their own identities.",
+    "accept": "Start impersonating",
+    "active": "Acting as {{name}}. Your actions take effect.",
+    "stop": "Stop impersonating",
+    "stopFailed": "You are still impersonating this user. Try again or sign out."
+  },
   "export": {
     "title": "Export data",
     "dataset_unavailable": "This dataset is not available",
