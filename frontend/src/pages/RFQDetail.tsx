@@ -155,7 +155,7 @@ export default function RFQDetailPage() {
   const tabItems = [
     {
       key: 'details',
-      label: t('details', '详情'),
+      label: t('common.details'),
       children: (
         <Space direction="vertical" size="large" style={{ width: '100%' }}>
           <Card>

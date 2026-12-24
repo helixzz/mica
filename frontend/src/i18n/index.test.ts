@@ -1,3 +1,6 @@
+import fs from 'node:fs'
+import path from 'node:path'
+
 import { createInstance, type i18n } from 'i18next'
 import { beforeAll, describe, expect, it } from 'vitest'
 
@@ -89,5 +92,41 @@ describe('locale interpolation', () => {
     expect(translators['en-US'].t('approvals.waiting_hours', { hours: '3.5' })).toBe(
       'Waiting 3.5h',
     )
+  })
+
+  it('defines every static t() key referenced in frontend source files', () => {
+    const srcRoot = path.resolve(__dirname, '..')
+    const zhKeys = new Set(flattenTranslations(catalogs['zh-CN']).map(([k]) => k))
+    const enKeys = new Set(flattenTranslations(catalogs['en-US']).map(([k]) => k))
+
+    const sourceFiles: string[] = []
+    const walk = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name)
+        if (entry.isDirectory()) walk(full)
+        else if (
+          /\.(ts|tsx)$/.test(entry.name) &&
+          !entry.name.endsWith('.test.ts') &&
+          !entry.name.endsWith('.test.tsx')
+        ) {
+          sourceFiles.push(full)
+        }
+      }
+    }
+    walk(srcRoot)
+
+    const missing: string[] = []
+    const re = /(?:^|[^a-zA-Z0-9_$.])(?:i18n\.)?t\(\s*(['"])([a-zA-Z0-9_.-]+)\1/gs
+    for (const file of sourceFiles) {
+      const content = fs.readFileSync(file, 'utf8')
+      let match: RegExpExecArray | null
+      while ((match = re.exec(content)) !== null) {
+        const key = match[2]
+        if (!zhKeys.has(key) || !enKeys.has(key)) {
+          missing.push(`${path.relative(srcRoot, file)} -> ${key}`)
+        }
+      }
+    }
+    expect(missing).toEqual([])
   })
 })

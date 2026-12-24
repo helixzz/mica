@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.92.1] — 2026-12-24
+
+### 修复（全站前后端 i18n 缺失排查与自动化守卫）
+
+- **修复普通员工发起采购申请按钮显示 `button.add_item` 等全部缺失翻译键**：
+  - 补全前端 `zh-CN` / `en-US` 中 28 处未入库静态键（`button.add_item`、`button.undo`、`placeholder.select`、`error.required`、`field.spec`、`pay.attach_required` / `pay.invoice_attached` / `pay.search_placeholder`、`common.open_new_tab` / `common.preview_unsupported` / `common.copy` / `common.copied`、`contract.payments_and_invoices`、`invoice.match_saved` / `invoice.line_items` / `invoice.po_item_match`、`po.search_placeholder` / `po.quick_in_delivery`、`pr.ready_to_convert` / `pr.search_placeholder`、`message.copied`）并修复 `PRDetail`/`RFQDetail` 误用 `t('details')` 与 `InvoiceModal` 错用 `pay.attach_required` 的提示；
+  - 补全动态枚举翻译（`status.*`、`notification.categories.*`、83 个后端审计事件 `event_type.*`）及后端 `zh-CN`/`en-US` 31 个接口错误键（`activity.*`、`feishu.*`、`receipt.*`、`pr.*` 等）；
+  - 新增前后端自动化静态覆盖守卫测试（[index.test.ts](frontend/src/i18n/index.test.ts) 与 `test_i18n_parity.py`），后续 CI 直接拦截任何漏配的 i18n key。
+
 ## [v1.92.0] — 2026-12-24
 
 ### 新增（管理员代入用户 / Impersonation）

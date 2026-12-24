@@ -24,6 +24,17 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.92.1',
+    date: '2026-12-24',
+    items: [
+      {
+        kind: 'fix',
+        zh: '全面排查并补全普通员工「发起采购申请」按钮显示 `button.add_item` 及全站前后端 100+ 处遗漏的中英文 i18n 翻译键，并新增静态键覆盖测试防止再漏。',
+        en: 'Fixed missing translation keys including `button.add_item` in Employee PR Form and over 100 frontend/backend static & dynamic i18n keys, with automated CI coverage guards.',
+      },
+    ],
+  },
+  {
     version: '1.92.0',
     date: '2026-12-24',
     items: [

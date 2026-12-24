@@ -199,7 +199,7 @@ export function InvoiceModal({ open, po, onClose, onDone, busy, setBusy }: Invoi
 
   const submit = async () => {
     if (!invoiceNumber.trim()) {
-      void message.warning(t('pay.attach_required'))
+      void message.warning(t('placeholder.enter_invoice_number'))
       return
     }
     if (attachments.length === 0) {

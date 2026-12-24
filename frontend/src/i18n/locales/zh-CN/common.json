@@ -49,7 +49,11 @@
     "preview": "预览",
     "saved": "已保存",
     "details": "详情",
-    "search": "搜索"
+    "search": "搜索",
+    "open_new_tab": "新窗口打开",
+    "preview_unsupported": "此文件格式不支持页内预览，请点击下方下载查看",
+    "copy": "复制",
+    "copied": "已复制"
   },
   "breadcrumb": {
     "home": "首页"
@@ -163,7 +167,9 @@
     "enable_selected": "启用所选",
     "disable_selected": "禁用所选",
     "upload": "上传",
-    "withdraw": "撤回"
+    "withdraw": "撤回",
+    "add_item": "添加物料",
+    "undo": "撤销"
   },
   "address": {
     "select_placeholder": "从地址簿选择",
@@ -271,7 +277,8 @@
     "source_type": "来源",
     "pr_title": "采购申请标题",
     "filename": "文件名",
-    "file_size": "大小"
+    "file_size": "大小",
+    "spec": "规格型号"
   },
   "column_settings": {
     "title": "列显示设置",
@@ -320,7 +327,12 @@
     "partially_paid": "部分付款",
     "pending_it_review": "待 IT 预审",
     "pending_procurement_review": "待采购初审",
-    "fulfilled_internally": "已内部满足"
+    "fulfilled_internally": "已内部满足",
+    "none": "无异常",
+    "warn_only": "提醒通过",
+    "pending_approval": "待审批",
+    "failed": "失败",
+    "skipped": "已跳过"
   },
   "role": {
     "admin": "管理员",
@@ -373,7 +385,8 @@
     "deleted": "已删除",
     "invoice_date_not_recognised": "AI 未识别出发票日期，当前填写的是今天，请核对后再提交",
     "invoice_date_from_ai": "发票日期取自 AI 识别结果",
-    "action_success": "操作已完成"
+    "action_success": "操作已完成",
+    "copied": "已复制"
   },
   "placeholder": {
     "enter_username": "请输入用户名",
@@ -386,7 +399,8 @@
     "enter_qty": "数量",
     "enter_price": "单价",
     "enter_comment": "填写审批意见（可选）",
-    "enter_invoice_number": "供应商开具的发票号"
+    "enter_invoice_number": "供应商开具的发票号",
+    "select": "请选择"
   },
   "error": {
     "login_failed": "登录失败，请检查用户名和密码",
@@ -402,7 +416,8 @@
     "send_failed": "发送失败",
     "delete_failed": "删除失败",
     "upload_failed": "上传失败",
-    "load_failed": "加载失败"
+    "load_failed": "加载失败",
+    "required": "此项为必填"
   },
   "language": {
     "switch": "切换语言",
@@ -664,7 +679,14 @@
       "payment_pending": "待付款",
       "contract_expiring": "合同到期",
       "price_anomaly": "价格异常",
-      "system": "系统通知"
+      "system": "系统通知",
+      "triage": "IT 预审",
+      "receipt_recorded": "收货通知",
+      "feishu_pr_submitted": "飞书采购审批提交",
+      "feishu_approval_decided": "飞书审批结果",
+      "feishu_po_created": "飞书订单通知",
+      "feishu_payment_pending": "飞书付款提醒",
+      "feishu_contract_expiring": "飞书合同到期"
     },
     "filters": {
       "all": "全部",
@@ -707,7 +729,90 @@
     "approval.task_assigned": "审批任务分配",
     "approval.task_completed": "审批任务完成",
     "sku.price_recorded": "记录物料价格",
-    "system_parameter.upserted": "系统参数更新"
+    "system_parameter.upserted": "系统参数更新",
+    "admin.ai_model.created": "新增 AI 模型",
+    "admin.ai_model.updated": "更新 AI 模型",
+    "admin.ai_model.deleted": "删除 AI 模型",
+    "admin.ai_routing.upserted": "更新 AI 路由",
+    "admin.system_parameter.reset": "重置系统参数",
+    "admin.system_parameter.updated": "更新系统参数",
+    "admin.user.created": "新增用户",
+    "admin.user.updated": "更新用户",
+    "admin.user.deleted": "删除用户",
+    "admin.user.password_reset": "重置用户密码",
+    "api_token.created": "创建 API 令牌",
+    "api_token.request": "API 令牌请求",
+    "api_token.rotated": "轮换 API 令牌",
+    "auth.sso.linked": "关联 SSO 账号",
+    "auth.sso.login": "SSO 登录",
+    "auth.sso.misconfigured": "SSO 配置异常",
+    "auth.sso.provisioned": "SSO 自动建号",
+    "auth.sso.validation_failed": "SSO 校验失败",
+    "company.created": "创建公司",
+    "company.updated": "更新公司",
+    "company.deactivated": "停用公司",
+    "contract.deleted": "删除合同",
+    "contract.recurring_created": "创建周期合同",
+    "contract.recurring_amended": "变更周期合同",
+    "department.created": "创建部门",
+    "department.updated": "更新部门",
+    "department.deactivated": "停用部门",
+    "document_template.uploaded": "上传文档模板",
+    "document_template.updated": "更新文档模板",
+    "fulfillment_link.created": "创建履约关联",
+    "fulfillment_link.updated": "更新履约关联",
+    "fulfillment_link.deleted": "删除履约关联",
+    "invoice.updated": "更新发票",
+    "invoice.deleted": "删除发票",
+    "invoice.attachment_added": "添加发票附件",
+    "invoice.attachment_replaced": "替换发票附件",
+    "invoice.attachment_deleted": "删除发票附件",
+    "item.created": "新增物料",
+    "item.updated": "更新物料",
+    "item.deactivated": "停用物料",
+    "item.deleted": "删除物料",
+    "notification.email_sent": "邮件通知已发送",
+    "notification.email_failed": "邮件通知发送失败",
+    "payment.deleted": "删除付款记录",
+    "payment.invoice_attached": "补传付款发票",
+    "po.closed": "关闭 PO",
+    "po.deleted": "删除 PO",
+    "po.document.attached": "上传 PO 附件",
+    "po_contract.linked": "关联 PO 与合同",
+    "po_contract.unlinked": "解除 PO 与合同关联",
+    "po_item.updated": "更新 PO 明细",
+    "po_item.deleted": "删除 PO 明细",
+    "po_item.supplementary_added": "添加配套物料",
+    "po_item.supplementary_added_for_pr_item": "为申请行添加配套物料",
+    "pr.cancelled": "作废 PR",
+    "pr.withdrawn": "撤回 PR",
+    "pr.submitted_to_it_review": "提交 IT 预审",
+    "pr.triage_claimed": "认领 IT 预审",
+    "pr.it_approved": "IT 预审通过",
+    "pr.it_approved_fast_track": "IT 预审快审通过",
+    "pr.it_returned": "IT 预审退回",
+    "pr.fast_tracked": "采购快审直通",
+    "pr.fulfilled_internally": "内部库存满足",
+    "pr.submitted_to_procurement_review": "提交采购初审",
+    "pr.procurement_pushed_approval": "采购推送审批",
+    "pr.procurement_returned": "采购退回",
+    "pr.receipt_confirmed": "申请人确认收货",
+    "pr.reopened_from_closed_po": "关闭订单后重开 PR",
+    "receipt.created": "登记收货",
+    "receipt.deleted": "撤销收货",
+    "recurring_bill.schedules_generated": "生成周期账期",
+    "recurring_bill.billing_period_updated": "调整账期",
+    "recurring_bill.resubmitted": "重提例外账单",
+    "recurring_bill.unconfirmed": "撤销账单确认",
+    "rfq.updated": "更新询价单",
+    "serials.recorded": "登记序列号",
+    "shipment.deleted": "删除交货批次",
+    "shipment.document.attached": "上传交货附件",
+    "sku.supplier_quotes_recorded_from_pr": "从 PR 录入报价",
+    "supplier.created": "创建供应商",
+    "supplier.updated": "更新供应商",
+    "supplier.deactivated": "停用供应商",
+    "supplier.deleted": "删除供应商"
   },
   "rfq": {
     "line_no": "行号",
@@ -981,7 +1086,9 @@
     "confirm_withdraw_title": "撤回此申请至草稿？",
     "confirm_withdraw_body": "撤回后可继续修改内容并重新提交。",
     "withdraw_success": "已撤回至草稿",
-    "current_approver_label": "当前审批人"
+    "current_approver_label": "当前审批人",
+    "ready_to_convert": "待转订单",
+    "search_placeholder": "搜索 PR 单号 / 标题"
   },
   "apiTokens": {
     "title": "API 令牌",
@@ -1590,7 +1697,8 @@
     "renew_btn": "续约",
     "renew_ok": "合同续约成功",
     "confirm_delete_doc_title": "确认删除扫描件",
-    "confirm_delete_doc_body": "确定要删除扫描件「{{name}}」吗？删除后不可恢复。"
+    "confirm_delete_doc_body": "确定要删除扫描件「{{name}}」吗？删除后不可恢复。",
+    "payments_and_invoices": "付款与发票"
   },
   "invoice": {
     "attachments": "发票附件",
@@ -1626,7 +1734,10 @@
     "linked_records": "关联订单与付款核销",
     "auto_match_btn": "一键智能匹配",
     "auto_matched_ok": "已自动匹配 {{count}} 行明细",
-    "auto_matched_none": "未找到可自动匹配的订单行，请手动选择"
+    "auto_matched_none": "未找到可自动匹配的订单行，请手动选择",
+    "match_saved": "匹配已保存",
+    "line_items": "发票明细",
+    "po_item_match": "PO 匹配"
   },
   "po": {
     "company_label": "我司采购主体：{{name}}",
@@ -1681,7 +1792,9 @@
     "close_require_reapproval": "同时退回至「采购初审与核价」节点（改完主体后需重走审批）",
     "close_confirm_ok": "确认关闭订单",
     "close_success": "订单已关闭，原采购申请已重新开放补充报价",
-    "closed_by_label": "关闭人与时间"
+    "closed_by_label": "关闭人与时间",
+    "search_placeholder": "搜索 PO 号 / PR 号 / 标题 / 供应商",
+    "quick_in_delivery": "在途/部分收货"
   },
   "po_item": {
     "edit_title": "编辑物料行",
@@ -2125,7 +2238,10 @@
     "invoice_settled": "已开票",
     "invoice_due_in": "还剩 {{days}} 天",
     "invoice_overdue": "已超期 {{days}} 天",
-    "attach_invoice": "补传发票"
+    "attach_invoice": "补传发票",
+    "attach_required": "请选择发票文件并填写发票号",
+    "invoice_attached": "发票已关联到付款记录",
+    "search_placeholder": "搜索付款号 / 合同 / PO / 流水号"
   },
   "price_source": {
     "manual": "手工录入",

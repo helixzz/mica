@@ -24,7 +24,8 @@
     "insufficient_role": "权限不足",
     "rate_limited": "登录尝试过于频繁，请稍后再试",
     "invalid_token_payload": "无效的令牌载荷",
-    "user_not_found_or_inactive": "用户不存在或已停用"
+    "user_not_found_or_inactive": "用户不存在或已停用",
+    "forbidden": "无权限执行此操作"
   },
   "api_token": {
     "invalid": "API 令牌无效、已过期或已撤销",
@@ -100,7 +101,9 @@
     "cannot_withdraw_already_acted": "审批人已处理该申请，无法撤回",
     "return_to_procurement_not_applicable": "仅经采购受理的员工申请可定向退回采购修正",
     "nothing_pending_receipt": "当前没有待确认收货的明细",
-    "no_receipt_lines": "请至少选择一条待收货明细"
+    "no_receipt_lines": "请至少选择一条待收货明细",
+    "only_requester_can_add_collaborator": "仅申请人、管理员或采购人员可管理协作者",
+    "only_requester_can_remove_collaborator": "仅申请人、管理员或采购人员可移除协作者"
   },
   "po": {
     "not_found": "po不存在",
@@ -412,7 +415,18 @@
         "state": "已全部到货",
         "state_partial": "部分到货"
       }
-    }
+    },
+    "pam_gateway_url_missing": "请先填写 PAM Gateway 服务地址",
+    "pam_gateway_refresh_token_required_for_new_url": "更换 PAM Gateway 地址时必须重新导入加密凭据",
+    "pam_gateway_not_configured": "飞书 PAM Gateway 尚未配置完成",
+    "webhook_not_configured": "飞书回调验签凭据未配置",
+    "missing_signature": "缺少飞书回调签名请求头",
+    "missing_bearer_token": "缺少回调 Bearer 鉴权令牌",
+    "invalid_event_id": "回调事件 ID 无效",
+    "invalid_event_type": "回调事件类型无效",
+    "payload_too_large": "回调请求体过大",
+    "gateway_event_processing_failed": "飞书网关事件处理失败",
+    "approval_provider_invalid": "不支持的飞书审批渠道配置"
   },
   "email": {
     "not_configured": "邮件服务未配置"
@@ -625,7 +639,8 @@
     "recurring_replace_forbidden": "周期服务合同不允许覆盖式重置账单，请使用增量生成或变更月租",
     "cannot_delete_with_active_approval": "该合同存在进行中的审批或飞书付款流程，无法删除",
     "invalid_date_range": "合同结束日期不能早于开始日期",
-    "po_id_required": "订单合同必须关联采购订单"
+    "po_id_required": "订单合同必须关联采购订单",
+    "cannot_edit_terminal": "终态合同不可变更"
   },
   "template": {
     "not_found": "模板不存在",
@@ -652,7 +667,9 @@
     "contract_po_mismatch": "合同与采购订单不匹配",
     "schedule_parent_mismatch": "付款计划分期与所选合同/订单不匹配",
     "schedule_requires_primary_po": "合同付款计划的付款必须记到该合同的主采购订单下",
-    "cannot_delete_confirmed": "当前角色无权删除已确认的付款记录"
+    "cannot_delete_confirmed": "当前角色无权删除已确认的付款记录",
+    "po_required": "请关联有效的采购订单或合同",
+    "invoice_required": "先票付款必须关联发票"
   },
   "attachment": {
     "not_found": "附件不存在"
@@ -667,7 +684,8 @@
     "confirmed_amount_required": "请先确认有效的本期应付金额",
     "amount_locked_to_confirmed": "周期账单付款金额必须与 IT 确认金额一致，如需调价请先重新确认账单",
     "cannot_delete_confirmed": "已确认或存在审批记录的账单期次不可删除",
-    "payment_in_progress": "该账单已存在进行中的付款或飞书付款审批，无法修改或删除"
+    "payment_in_progress": "该账单已存在进行中的付款或飞书付款审批，无法修改或删除",
+    "missing_parent": "付款计划缺少关联合同或采购订单"
   },
   "invoice": {
     "not_found": "发票不存在",
@@ -675,7 +693,8 @@
     "attachments_required": "需要上传附件",
     "attachment_not_found": "发票附件不存在",
     "last_attachment_required": "发票至少需保留一份附件，如需更换请使用「替换原件」",
-    "number_duplicate": "该供应商已有相同发票号码"
+    "number_duplicate": "该供应商已有相同发票号码",
+    "line_not_found": "发票明细行不存在"
   },
   "user": {
     "not_found": "用户不存在",
@@ -699,7 +718,8 @@
     "not_allowed": "您无权使用该成本中心"
   },
   "document": {
-    "not_found": "document不存在"
+    "not_found": "document不存在",
+    "forbidden": "无权访问该文档"
   },
   "download": {
     "invalid_token": "无效的下载令牌"
@@ -714,7 +734,8 @@
     "has_price_records": "物料已有价格记录，不可删除",
     "has_price_benchmarks": "物料已有价格基准，不可删除",
     "has_price_anomalies": "物料已有价格异常记录，不可删除",
-    "not_in_public_catalog": "所选物料不在公开标准目录中，请改用自由文本填写需求"
+    "not_in_public_catalog": "所选物料不在公开标准目录中，请改用自由文本填写需求",
+    "inactive": "所选物料已停用"
   },
   "lookup_value": {
     "not_found": "lookup_value不存在"
@@ -736,18 +757,22 @@
     "no_items": "询价单无物料",
     "no_suppliers": "询价单无供应商",
     "not_accepting_quotes": "不接受报价",
-    "not_found": "rfq不存在"
+    "not_found": "rfq不存在",
+    "cannot_delete_non_draft": "仅草稿状态的询价单可删除",
+    "cannot_edit_finalized": "已定标或已关闭的询价单不可编辑"
   },
   "shipment": {
     "invalid_po_item": "无效的PO行项",
-    "not_found": "shipment不存在"
+    "not_found": "shipment不存在",
+    "invalid_item": "无效的发货明细行项"
   },
   "shipment_document": {
     "not_found": "shipment_document不存在"
   },
   "budget": {
     "not_found": "预算信息未找到",
-    "exceeded": "支出已超出预算"
+    "exceeded": "支出已超出预算",
+    "invalid_period": "无效的预算周期参数"
   },
   "company": {
     "not_found": "公司不存在"
@@ -774,5 +799,26 @@
     "billing_period_duplicate": "该合同下已存在相同账期，请更换其他账期",
     "period_change_required": "请指定目标账期或偏移月数",
     "return_to_procurement_not_applicable": "周期服务账单例外审批仅支持退回给合同责任人修改"
+  },
+  "activity": {
+    "resource_not_found": "未找到对应的业务资源",
+    "access_denied": "无权查看该资源的活动日志",
+    "unsupported_resource_type": "不支持的活动日志资源类型"
+  },
+  "system_parameter": {
+    "use_dedicated_settings_endpoint": "该敏感参数请通过飞书集成专用配置入口保存"
+  },
+  "receipt": {
+    "po_not_receivable": "当前状态的采购订单不可登记收货",
+    "invalid_po_item": "无效的采购订单行项",
+    "invalid_qty": "收货数量必须大于 0",
+    "invalid_shipment": "所选交货批次不属于该采购订单",
+    "not_found": "收货记录不存在"
+  },
+  "purchase_order": {
+    "not_found": "采购订单不存在"
+  },
+  "po_document": {
+    "not_found": "采购订单附件不存在"
   }
 }

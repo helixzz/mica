@@ -49,7 +49,11 @@
     "preview": "Preview",
     "saved": "Saved",
     "details": "Details",
-    "search": "Search"
+    "search": "Search",
+    "open_new_tab": "Open in New Tab",
+    "preview_unsupported": "In-page preview is not supported for this format; click Download below to view",
+    "copy": "Copy",
+    "copied": "Copied"
   },
   "breadcrumb": {
     "home": "Home"
@@ -163,7 +167,9 @@
     "enable_selected": "Enable Selected",
     "disable_selected": "Disable Selected",
     "upload": "Upload",
-    "withdraw": "Withdraw"
+    "withdraw": "Withdraw",
+    "add_item": "Add Item",
+    "undo": "Undo"
   },
   "address": {
     "select_placeholder": "Pick from address book",
@@ -271,7 +277,8 @@
     "source_type": "Source",
     "pr_title": "PR Title",
     "filename": "Filename",
-    "file_size": "Size"
+    "file_size": "Size",
+    "spec": "Specification"
   },
   "column_settings": {
     "title": "Column visibility",
@@ -320,7 +327,12 @@
     "partially_paid": "Partially Paid",
     "pending_it_review": "Pending IT Review",
     "pending_procurement_review": "Pending Procurement Review",
-    "fulfilled_internally": "Fulfilled Internally"
+    "fulfilled_internally": "Fulfilled Internally",
+    "none": "Normal",
+    "warn_only": "Warning Passed",
+    "pending_approval": "Pending Approval",
+    "failed": "Failed",
+    "skipped": "Skipped"
   },
   "role": {
     "admin": "Administrator",
@@ -373,7 +385,8 @@
     "deleted": "Deleted",
     "invoice_date_not_recognised": "The AI could not read an invoice date — today's date is filled in; please check it before saving",
     "invoice_date_from_ai": "Invoice date came from the AI result",
-    "action_success": "Action completed"
+    "action_success": "Action completed",
+    "copied": "Copied"
   },
   "placeholder": {
     "enter_username": "Username",
@@ -386,7 +399,8 @@
     "enter_qty": "Quantity",
     "enter_price": "Unit price",
     "enter_comment": "Decision comment (optional)",
-    "enter_invoice_number": "Supplier-issued invoice number"
+    "enter_invoice_number": "Supplier-issued invoice number",
+    "select": "Please select"
   },
   "error": {
     "login_failed": "Login failed. Check your username and password.",
@@ -402,7 +416,8 @@
     "send_failed": "Send failed",
     "delete_failed": "Delete failed",
     "upload_failed": "Upload failed",
-    "load_failed": "Failed to load"
+    "load_failed": "Failed to load",
+    "required": "This field is required"
   },
   "language": {
     "switch": "Language",
@@ -659,7 +674,14 @@
       "payment_pending": "Payment Pending",
       "contract_expiring": "Contract Expiring",
       "price_anomaly": "Price Anomaly",
-      "system": "System"
+      "system": "System",
+      "triage": "IT Triage",
+      "receipt_recorded": "Receipt Recorded",
+      "feishu_pr_submitted": "Feishu PR Submitted",
+      "feishu_approval_decided": "Feishu Approval Result",
+      "feishu_po_created": "Feishu PO Notice",
+      "feishu_payment_pending": "Feishu Payment Reminder",
+      "feishu_contract_expiring": "Feishu Contract Expiring"
     },
     "filters": {
       "all": "All",
@@ -702,7 +724,90 @@
     "approval.task_assigned": "Approval Task Assigned",
     "approval.task_completed": "Approval Task Completed",
     "sku.price_recorded": "Price Recorded",
-    "system_parameter.upserted": "System Parameter Updated"
+    "system_parameter.upserted": "System Parameter Updated",
+    "admin.ai_model.created": "AI Model Created",
+    "admin.ai_model.updated": "AI Model Updated",
+    "admin.ai_model.deleted": "AI Model Deleted",
+    "admin.ai_routing.upserted": "AI Routing Updated",
+    "admin.system_parameter.reset": "System Parameter Reset",
+    "admin.system_parameter.updated": "System Parameter Updated",
+    "admin.user.created": "User Created",
+    "admin.user.updated": "User Updated",
+    "admin.user.deleted": "User Deleted",
+    "admin.user.password_reset": "User Password Reset",
+    "api_token.created": "API Token Created",
+    "api_token.request": "API Token Request",
+    "api_token.rotated": "API Token Rotated",
+    "auth.sso.linked": "SSO Account Linked",
+    "auth.sso.login": "SSO Sign-in",
+    "auth.sso.misconfigured": "SSO Misconfigured",
+    "auth.sso.provisioned": "SSO User Provisioned",
+    "auth.sso.validation_failed": "SSO Validation Failed",
+    "company.created": "Company Created",
+    "company.updated": "Company Updated",
+    "company.deactivated": "Company Deactivated",
+    "contract.deleted": "Contract Deleted",
+    "contract.recurring_created": "Recurring Contract Created",
+    "contract.recurring_amended": "Recurring Contract Amended",
+    "department.created": "Department Created",
+    "department.updated": "Department Updated",
+    "department.deactivated": "Department Deactivated",
+    "document_template.uploaded": "Document Template Uploaded",
+    "document_template.updated": "Document Template Updated",
+    "fulfillment_link.created": "Fulfillment Link Created",
+    "fulfillment_link.updated": "Fulfillment Link Updated",
+    "fulfillment_link.deleted": "Fulfillment Link Deleted",
+    "invoice.updated": "Invoice Updated",
+    "invoice.deleted": "Invoice Deleted",
+    "invoice.attachment_added": "Invoice Attachment Added",
+    "invoice.attachment_replaced": "Invoice Attachment Replaced",
+    "invoice.attachment_deleted": "Invoice Attachment Deleted",
+    "item.created": "Item Created",
+    "item.updated": "Item Updated",
+    "item.deactivated": "Item Deactivated",
+    "item.deleted": "Item Deleted",
+    "notification.email_sent": "Email Notification Sent",
+    "notification.email_failed": "Email Notification Failed",
+    "payment.deleted": "Payment Record Deleted",
+    "payment.invoice_attached": "Payment Invoice Attached",
+    "po.closed": "PO Closed",
+    "po.deleted": "PO Deleted",
+    "po.document.attached": "PO Document Attached",
+    "po_contract.linked": "PO Linked to Contract",
+    "po_contract.unlinked": "PO Unlinked from Contract",
+    "po_item.updated": "PO Item Updated",
+    "po_item.deleted": "PO Item Deleted",
+    "po_item.supplementary_added": "Supplementary Item Added",
+    "po_item.supplementary_added_for_pr_item": "Supplementary Item Added for PR Line",
+    "pr.cancelled": "PR Cancelled",
+    "pr.withdrawn": "PR Withdrawn",
+    "pr.submitted_to_it_review": "Submitted to IT Triage",
+    "pr.triage_claimed": "IT Triage Claimed",
+    "pr.it_approved": "IT Triage Approved",
+    "pr.it_approved_fast_track": "IT Triage Fast-Tracked",
+    "pr.it_returned": "IT Triage Returned",
+    "pr.fast_tracked": "Procurement Fast-Tracked",
+    "pr.fulfilled_internally": "Fulfilled Internally",
+    "pr.submitted_to_procurement_review": "Submitted to Procurement Review",
+    "pr.procurement_pushed_approval": "Procurement Pushed Approval",
+    "pr.procurement_returned": "Returned by Procurement",
+    "pr.receipt_confirmed": "Receipt Confirmed by Requester",
+    "pr.reopened_from_closed_po": "PR Reopened from Closed PO",
+    "receipt.created": "Receipt Recorded",
+    "receipt.deleted": "Receipt Revoked",
+    "recurring_bill.schedules_generated": "Billing Schedules Generated",
+    "recurring_bill.billing_period_updated": "Billing Period Updated",
+    "recurring_bill.resubmitted": "Exception Bill Resubmitted",
+    "recurring_bill.unconfirmed": "Bill Confirmation Undone",
+    "rfq.updated": "RFQ Updated",
+    "serials.recorded": "Serial Numbers Recorded",
+    "shipment.deleted": "Shipment Deleted",
+    "shipment.document.attached": "Shipment Attachment Added",
+    "sku.supplier_quotes_recorded_from_pr": "Supplier Quotes Recorded from PR",
+    "supplier.created": "Supplier Created",
+    "supplier.updated": "Supplier Updated",
+    "supplier.deactivated": "Supplier Deactivated",
+    "supplier.deleted": "Supplier Deleted"
   },
   "rfq": {
     "line_no": "Line",
@@ -976,7 +1081,9 @@
     "confirm_withdraw_title": "Withdraw request back to draft?",
     "confirm_withdraw_body": "You can edit the request and submit it again.",
     "withdraw_success": "Request withdrawn to draft",
-    "current_approver_label": "Current Approver"
+    "current_approver_label": "Current Approver",
+    "ready_to_convert": "Ready for PO",
+    "search_placeholder": "Search PR number / title"
   },
   "apiTokens": {
     "title": "API Tokens",
@@ -1585,7 +1692,8 @@
     "renew_btn": "Renew",
     "renew_ok": "Contract renewed successfully",
     "confirm_delete_doc_title": "Delete Document",
-    "confirm_delete_doc_body": "Delete scanned document \"{{name}}\"? This cannot be undone."
+    "confirm_delete_doc_body": "Delete scanned document \"{{name}}\"? This cannot be undone.",
+    "payments_and_invoices": "Payments & Invoices"
   },
   "invoice": {
     "attachments": "Invoice Attachments",
@@ -1621,7 +1729,10 @@
     "linked_records": "Linked Purchase Orders & Payments",
     "auto_match_btn": "Auto-Match Unmatched",
     "auto_matched_ok": "Auto-matched {{count}} line(s)",
-    "auto_matched_none": "No automatic match found; please select manually"
+    "auto_matched_none": "No automatic match found; please select manually",
+    "match_saved": "Match saved",
+    "line_items": "Invoice Line Items",
+    "po_item_match": "PO Item Match"
   },
   "po": {
     "company_label": "Purchasing entity: {{name}}",
@@ -1676,7 +1787,9 @@
     "close_require_reapproval": "Also return PR to Procurement Review (require re-approval after edits)",
     "close_confirm_ok": "Confirm Close",
     "close_success": "Order closed and source PR reopened for quote edits",
-    "closed_by_label": "Closed By & Time"
+    "closed_by_label": "Closed By & Time",
+    "search_placeholder": "Search PO / PR / title / supplier",
+    "quick_in_delivery": "In Delivery / Partial"
   },
   "po_item": {
     "edit_title": "Edit PO line",
@@ -2125,7 +2238,10 @@
     "invoice_settled": "Invoiced",
     "invoice_due_in": "{{days}} days left",
     "invoice_overdue": "{{days}} days overdue",
-    "attach_invoice": "Attach invoice"
+    "attach_invoice": "Attach invoice",
+    "attach_required": "Please select an invoice file and enter the invoice number",
+    "invoice_attached": "Invoice attached to payment record",
+    "search_placeholder": "Search payment no. / contract / PO / ref"
   },
   "price_source": {
     "manual": "Manual",

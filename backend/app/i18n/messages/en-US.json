@@ -24,7 +24,8 @@
     "insufficient_role": "Insufficient permissions",
     "rate_limited": "Too many login attempts, please try again later",
     "invalid_token_payload": "Invalid token payload",
-    "user_not_found_or_inactive": "User not found or inactive"
+    "user_not_found_or_inactive": "User not found or inactive",
+    "forbidden": "You do not have permission to perform this action"
   },
   "api_token": {
     "invalid": "API token is invalid, expired or revoked",
@@ -100,7 +101,9 @@
     "cannot_withdraw_already_acted": "An approver has already acted on this requisition; it cannot be withdrawn",
     "return_to_procurement_not_applicable": "Only employee-track or procurement-triaged requisitions can be returned to procurement",
     "nothing_pending_receipt": "No items are currently pending receipt confirmation",
-    "no_receipt_lines": "Select at least one line to confirm receipt"
+    "no_receipt_lines": "Select at least one line to confirm receipt",
+    "only_requester_can_add_collaborator": "Only the requester, admin, or procurement staff can manage collaborators",
+    "only_requester_can_remove_collaborator": "Only the requester, admin, or procurement staff can remove collaborators"
   },
   "po": {
     "not_found": "Po not found",
@@ -412,7 +415,18 @@
         "state": "fully received",
         "state_partial": "partially received"
       }
-    }
+    },
+    "pam_gateway_url_missing": "PAM Gateway URL is required",
+    "pam_gateway_refresh_token_required_for_new_url": "Encrypted credentials must be re-imported when changing the PAM Gateway URL",
+    "pam_gateway_not_configured": "Feishu PAM Gateway is not configured",
+    "webhook_not_configured": "Feishu webhook verification secret is not configured",
+    "missing_signature": "Missing Feishu webhook signature headers",
+    "missing_bearer_token": "Missing Bearer token in callback request",
+    "invalid_event_id": "Invalid gateway event ID",
+    "invalid_event_type": "Invalid gateway event type",
+    "payload_too_large": "Callback payload exceeds maximum size",
+    "gateway_event_processing_failed": "Failed to process Feishu gateway event",
+    "approval_provider_invalid": "Invalid Feishu approval provider value"
   },
   "email": {
     "not_configured": "Email service not configured"
@@ -625,7 +639,8 @@
     "recurring_replace_forbidden": "Bulk schedule replacement is disabled for recurring contracts; use incremental generation or amendment",
     "cannot_delete_with_active_approval": "Cannot delete contract with active approvals or Feishu payment workflows",
     "invalid_date_range": "Contract end date cannot precede start date",
-    "po_id_required": "PO-linked contracts require a purchase order"
+    "po_id_required": "PO-linked contracts require a purchase order",
+    "cannot_edit_terminal": "Terminal contracts cannot be amended"
   },
   "template": {
     "not_found": "Template not found",
@@ -652,7 +667,9 @@
     "contract_po_mismatch": "Selected contract does not belong to this purchase order",
     "schedule_parent_mismatch": "Schedule item does not belong to the selected contract/PO",
     "schedule_requires_primary_po": "Contract schedule payments must be recorded against the contract's primary PO",
-    "cannot_delete_confirmed": "Your role cannot delete confirmed payment records"
+    "cannot_delete_confirmed": "Your role cannot delete confirmed payment records",
+    "po_required": "A purchase order or contract is required",
+    "invoice_required": "Prepaid execution requires a linked invoice"
   },
   "attachment": {
     "not_found": "Attachment not found"
@@ -667,7 +684,8 @@
     "confirmed_amount_required": "A positive confirmed amount is required",
     "amount_locked_to_confirmed": "Payment amount must match the confirmed bill amount",
     "cannot_delete_confirmed": "Cannot delete a confirmed or approval-linked billing period",
-    "payment_in_progress": "Cannot modify or delete a bill with an active payment or Feishu approval"
+    "payment_in_progress": "Cannot modify or delete a bill with an active payment or Feishu approval",
+    "missing_parent": "Payment schedule is missing a parent contract or purchase order"
   },
   "invoice": {
     "not_found": "Invoice not found",
@@ -675,7 +693,8 @@
     "attachments_required": "Attachments required",
     "attachment_not_found": "Invoice attachment not found",
     "last_attachment_required": "An invoice must keep at least one attachment; use Replace instead",
-    "number_duplicate": "This supplier already has an invoice with the same number"
+    "number_duplicate": "This supplier already has an invoice with the same number",
+    "line_not_found": "Invoice line not found"
   },
   "user": {
     "not_found": "User not found",
@@ -699,7 +718,8 @@
     "not_allowed": "You are not authorized to use this cost center"
   },
   "document": {
-    "not_found": "Document not found"
+    "not_found": "Document not found",
+    "forbidden": "Access to this document is forbidden"
   },
   "download": {
     "invalid_token": "download invalid token"
@@ -714,7 +734,8 @@
     "has_price_records": "Item has price records, cannot delete",
     "has_price_benchmarks": "Item has price benchmarks, cannot delete",
     "has_price_anomalies": "Item has price anomaly records, cannot delete",
-    "not_in_public_catalog": "Selected item is not in the public catalog; please describe it as a free-text item"
+    "not_in_public_catalog": "Selected item is not in the public catalog; please describe it as a free-text item",
+    "inactive": "Selected item is inactive"
   },
   "lookup_value": {
     "not_found": "Lookup Value not found"
@@ -736,18 +757,22 @@
     "no_items": "RFQ has no items",
     "no_suppliers": "RFQ has no suppliers",
     "not_accepting_quotes": "Not accepting quotes",
-    "not_found": "Rfq not found"
+    "not_found": "Rfq not found",
+    "cannot_delete_non_draft": "Only draft RFQs can be deleted",
+    "cannot_edit_finalized": "Awarded or closed RFQs cannot be edited"
   },
   "shipment": {
     "invalid_po_item": "Invalid PO line item",
-    "not_found": "Shipment not found"
+    "not_found": "Shipment not found",
+    "invalid_item": "Invalid shipment line item"
   },
   "shipment_document": {
     "not_found": "Shipment Document not found"
   },
   "budget": {
     "not_found": "Budget information not found",
-    "exceeded": "Spending has exceeded budget"
+    "exceeded": "Spending has exceeded budget",
+    "invalid_period": "Invalid budget period"
   },
   "company": {
     "not_found": "Company not found"
@@ -774,5 +799,26 @@
     "billing_period_duplicate": "Another schedule for this contract already uses that billing period",
     "period_change_required": "Specify a target billing period or month offset",
     "return_to_procurement_not_applicable": "Recurring bill exception approvals can only be returned to the contract owner"
+  },
+  "activity": {
+    "resource_not_found": "Target resource not found",
+    "access_denied": "You do not have access to this resource activity log",
+    "unsupported_resource_type": "Unsupported activity log resource type"
+  },
+  "system_parameter": {
+    "use_dedicated_settings_endpoint": "Use the dedicated Feishu integration settings endpoint to update this parameter"
+  },
+  "receipt": {
+    "po_not_receivable": "Purchase order is not in a receivable status",
+    "invalid_po_item": "Invalid purchase order line item",
+    "invalid_qty": "Receipt quantity must be greater than zero",
+    "invalid_shipment": "Selected shipment does not belong to this purchase order",
+    "not_found": "Receipt record not found"
+  },
+  "purchase_order": {
+    "not_found": "Purchase order not found"
+  },
+  "po_document": {
+    "not_found": "Purchase order document not found"
   }
 }
