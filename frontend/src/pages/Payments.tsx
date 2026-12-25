@@ -1,5 +1,6 @@
 import {
   DownloadOutlined,
+  FileExcelOutlined,
   LinkOutlined,
   SyncOutlined,
   ThunderboltOutlined,
@@ -52,6 +53,7 @@ import { MonoId } from '@/components/ui/Mono'
 import { StatusTag } from '@/components/ui/StatusTag'
 import { useTablePagination } from '@/hooks/useTablePagination'
 import { fmtAmountNode, fmtDateNode } from '@/utils/format'
+import { canGeneratePaymentForm, downloadFinancePaymentForm } from '@/utils/paymentForm'
 
 export function PaymentsPage() {
   const { t } = useTranslation()
@@ -111,6 +113,7 @@ export function PaymentsPage() {
   const [eligible, setEligible] = useState<EligibleScheduleItem[]>([])
   const [eligibleLoading, setEligibleLoading] = useState(false)
   const [selectedScheduleIds, setSelectedScheduleIds] = useState<string[]>([])
+  const [generatingScheduleId, setGeneratingScheduleId] = useState<string | null>(null)
   const [launchScheduleIds, setLaunchScheduleIds] = useState<string[]>([])
   const [linkScheduleIds, setLinkScheduleIds] = useState<string[]>([])
 
@@ -124,6 +127,7 @@ export function PaymentsPage() {
     'dept_manager',
   ].includes(role)
   const canManageFeishuPayment = ['admin', 'procurement_mgr', 'it_buyer'].includes(role)
+  const canGenPaymentForm = canGeneratePaymentForm(role)
   const canAttachInvoice = ['admin', 'procurement_mgr', 'it_buyer', 'finance_auditor'].includes(role)
 
   const loadRecords = () => {
@@ -531,6 +535,15 @@ export function PaymentsPage() {
     },
   ]
 
+  const handleGeneratePaymentForm = async (scheduleId: string) => {
+    setGeneratingScheduleId(scheduleId)
+    try {
+      await downloadFinancePaymentForm(scheduleId, t)
+    } finally {
+      setGeneratingScheduleId(null)
+    }
+  }
+
   const eligibleColumns: ColumnsType<EligibleScheduleItem> = [
     {
       title: t('feishu.payment.col_contract_or_po'),
@@ -574,6 +587,28 @@ export function PaymentsPage() {
       width: 120,
       render: (v?: string | null) => (v ? fmtDateNode(v) : '—'),
     },
+    ...(canGenPaymentForm
+      ? [
+          {
+            title: t('field.actions'),
+            key: 'actions',
+            width: 120,
+            render: (_: unknown, r: EligibleScheduleItem) => (
+              <Button
+                size="small"
+                type="link"
+                style={{ padding: 0 }}
+                icon={<FileExcelOutlined />}
+                loading={generatingScheduleId === r.schedule_id}
+                title={t('contract.generate_payment_form')}
+                onClick={() => void handleGeneratePaymentForm(r.schedule_id)}
+              >
+                {t('contract.generate_payment_form_short')}
+              </Button>
+            ),
+          },
+        ]
+      : []),
   ]
 
   const tabItems = [

@@ -112,4 +112,52 @@ describe('MonthlyBillsWorkbench', () => {
       expect(periodSpy).toHaveBeenCalledWith('sched-1', '2026-11')
     })
   })
+
+  it('exposes Generate Finance Payment Form in the row menu for permitted roles', async () => {
+    useAuth.setState({
+      user: {
+        id: 'u-buyer',
+        username: 'buyer',
+        email: 'buyer@mica.local',
+        display_name: '采购',
+        role: 'it_buyer',
+        company_id: 'co-1',
+        department_id: 'd-1',
+        preferred_locale: 'zh-CN',
+        is_active: true,
+      },
+      initialized: true,
+    })
+    vi.spyOn(api, 'listRecurringBills').mockResolvedValue([sampleFixedBill])
+    const genSpy = vi.spyOn(api, 'generateScheduleDocument').mockResolvedValue({
+      blob: new Blob(['xlsx']),
+      filename: '财务付款表.xlsx',
+    })
+    Object.defineProperty(URL, 'createObjectURL', {
+      writable: true,
+      value: vi.fn(() => 'blob:mock-url'),
+    })
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      writable: true,
+      value: vi.fn(),
+    })
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+
+    renderWithProviders(<MonthlyBillsWorkbench />)
+    expect(await screen.findByText('张江 IDC 机柜月租')).toBeInTheDocument()
+
+    const moreButtons = screen.getAllByRole('button')
+    const moreBtn = moreButtons.find((btn) => btn.querySelector('.anticon-more'))
+    expect(moreBtn).toBeDefined()
+    fireEvent.click(moreBtn!)
+
+    const menuItem = await screen.findByText(
+      /生成财务付款表|Generate Finance Payment Form|contract\.generate_payment_form/i,
+    )
+    fireEvent.click(menuItem)
+
+    await waitFor(() => {
+      expect(genSpy).toHaveBeenCalledWith('sched-1', 'finance_payment_form')
+    })
+  })
 })

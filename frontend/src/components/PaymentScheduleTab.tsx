@@ -2,7 +2,7 @@ import {
   CheckCircleOutlined,
   DeleteOutlined,
   EditOutlined,
-  FileWordOutlined,
+  FileExcelOutlined,
   LinkOutlined,
   MoreOutlined,
   PlusOutlined,
@@ -39,6 +39,7 @@ import dayjs from 'dayjs'
 
 import { api, type PaymentScheduleItem, type PaymentScheduleSummary } from '@/api'
 import { feishuPaymentApi, type FeishuPaymentApproval } from '@/api/feishuPayment'
+import { useAuth } from '@/auth/useAuth'
 import {
   FeishuApprovalDetailDrawer,
   FeishuApprovalStageTag,
@@ -50,6 +51,7 @@ import { MonoId } from '@/components/ui/Mono'
 import { StatusTag as UnifiedStatusTag } from '@/components/ui/StatusTag'
 import { extractError } from '@/api/client'
 import { fmtAmount, fmtAmountNode, fmtDateNode, getCurrencySymbol } from '@/utils/format'
+import { canGeneratePaymentForm, downloadFinancePaymentForm } from '@/utils/paymentForm'
 
 function StatusTag({ status }: { status: string }) {
   return <UnifiedStatusTag status={status} variant="dot" />
@@ -109,8 +111,11 @@ export function PaymentScheduleTab({
   onExecutePayment,
 }: PaymentScheduleTabProps) {
   const { t } = useTranslation()
+  const user = useAuth((s) => s.user)
+  const canGenForm = canGeneratePaymentForm(user?.role)
   const [schedule, setSchedule] = useState<PaymentScheduleSummary | null>(null)
   const [loading, setLoading] = useState(false)
+  const [generatingId, setGeneratingId] = useState<string | null>(null)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [editingItem, setEditingItem] = useState<PaymentScheduleItem | null>(null)
   const [form] = Form.useForm()
@@ -368,25 +373,11 @@ export function PaymentScheduleTab({
   }
 
   const handleGeneratePaymentForm = async (item: PaymentScheduleItem) => {
-    const hide = message.loading(t('contract.generating_payment_form'), 0)
+    setGeneratingId(item.id)
     try {
-      const { blob, filename } = await api.generateScheduleDocument(
-        item.id,
-        'finance_payment_form',
-      )
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = filename
-      document.body.appendChild(a)
-      a.click()
-      a.remove()
-      URL.revokeObjectURL(url)
-      void message.success(t('contract.payment_form_generated'))
-    } catch (e) {
-      void message.error(extractError(e).detail)
+      await downloadFinancePaymentForm(item.id, t)
     } finally {
-      hide()
+      setGeneratingId(null)
     }
   }
 
@@ -450,7 +441,7 @@ export function PaymentScheduleTab({
     {
       title: t('field.actions'),
       key: 'actions',
-      width: 210,
+      width: 280,
       render: (_, r) => {
         const appr = approvalByScheduleId.get(r.id)
         const hasActiveApproval =
@@ -463,14 +454,6 @@ export function PaymentScheduleTab({
 
         const showFeishuPrimary = canWrite && r.status !== 'paid' && !hasActiveApproval
         const menuItems: MenuProps['items'] = []
-        if (showFeishuPrimary) {
-          menuItems.push({
-            key: 'payment_form',
-            icon: <FileWordOutlined />,
-            label: t('contract.generate_payment_form'),
-            onClick: () => void handleGeneratePaymentForm(r),
-          })
-        }
 
         if (canWrite && r.status !== 'paid') {
           if (!hasActiveApproval) {
@@ -514,7 +497,7 @@ export function PaymentScheduleTab({
 
         return (
           <Space size={6}>
-            {showFeishuPrimary ? (
+            {showFeishuPrimary && (
               <Button
                 size="small"
                 icon={<ThunderboltOutlined />}
@@ -522,10 +505,13 @@ export function PaymentScheduleTab({
               >
                 {t('feishu.payment.launch_single')}
               </Button>
-            ) : (
+            )}
+            {canGenForm && (
               <Button
                 size="small"
-                icon={<FileWordOutlined />}
+                icon={<FileExcelOutlined />}
+                loading={generatingId === r.id}
+                title={t('contract.generate_payment_form')}
                 onClick={() => void handleGeneratePaymentForm(r)}
               >
                 {t('contract.generate_payment_form_short')}

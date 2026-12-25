@@ -2,6 +2,7 @@ import {
   CalendarOutlined,
   CheckOutlined,
   EditOutlined,
+  FileExcelOutlined,
   LeftOutlined,
   MoreOutlined,
   PaperClipOutlined,
@@ -37,6 +38,7 @@ import { ResourcePreviewLink } from '@/components/ResourcePreview'
 import { MonoId, MonoNum } from '@/components/ui/Mono'
 import { StatusTag } from '@/components/ui/StatusTag'
 import { fmtAmount, fmtAmountNode } from '@/utils/format'
+import { canGeneratePaymentForm, downloadFinancePaymentForm } from '@/utils/paymentForm'
 import { showUndoToast } from '@/utils/undo'
 
 const { Text } = Typography
@@ -64,6 +66,7 @@ export function MonthlyBillsWorkbench({
   const { token } = theme.useToken()
   const { user } = useAuth()
   const isProcurement = ['admin', 'it_buyer', 'procurement_mgr'].includes(user?.role ?? '')
+  const canGenPaymentForm = canGeneratePaymentForm(user?.role)
   const canConfirmRow = useCallback(
     (b: MonthlyBill) =>
       isProcurement ||
@@ -512,6 +515,16 @@ export function MonthlyBillsWorkbench({
           !['pending_approval', 'rejected', 'returned'].includes(b.exception_status)
 
         const moreItems = [
+          ...(canGenPaymentForm
+            ? [
+                {
+                  key: 'payment_form',
+                  icon: <FileExcelOutlined />,
+                  label: t('contract.generate_payment_form'),
+                  onClick: () => void downloadFinancePaymentForm(b.schedule_id, t),
+                },
+              ]
+            : []),
           ...(rowCanConfirm && b.status !== 'paid'
             ? [
                 {
