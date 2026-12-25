@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.92.2] — 2026-12-25
+
+### 改进（恢复并补齐「生成财务付款表」入口）
+
+- **恢复「生成财务付款表」直达入口并统一多视图权限对齐**：
+  - 合同 / PO 详情页付款计划表（[PaymentScheduleTab.tsx](frontend/src/components/PaymentScheduleTab.tsx)）：有权限角色在每行直接显示「生成付款表」次级按钮（不再藏入「更多」菜单），待发起飞书审批时与「发起飞书审批」并排展示；图标由 Word 改为 Excel（`FileExcelOutlined`），增加生成中 `loading` 防连点，并将操作列宽调至 `280` 避免换行；同时补齐角色校验，避免 `requester` 等无权角色误见按钮导致 403；
+  - 付款管理页「待发起付款」Tab（[Payments.tsx](frontend/src/pages/Payments.tsx)）：新增操作列，支持按行一键生成财务付款表；
+  - 周期性月度账单工作台（[MonthlyBillsWorkbench.tsx](frontend/src/components/Contract/MonthlyBillsWorkbench.tsx)）：在行「更多」菜单中补齐「生成财务付款表」入口；
+  - 新增共享工具 [paymentForm.ts](frontend/src/utils/paymentForm.ts)（复用既有中英文 i18n key，角色列表对齐 `POST /api/v1/payment-schedule-items/{id}/generate-document`）及对应单元测试。
+
 ## [v1.92.1] — 2026-12-24
 
 ### 修复（全站前后端 i18n 缺失排查与自动化守卫）

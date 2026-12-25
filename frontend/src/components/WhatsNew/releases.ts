@@ -24,6 +24,17 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.92.2',
+    date: '2026-12-25',
+    items: [
+      {
+        kind: 'improvement',
+        zh: '恢复「生成财务付款表」直达按钮：合同/PO 付款计划行不再将其藏在「更多」菜单中，付款管理「待发起付款」与月度账单工作台也已补齐入口，方便线下流程导出 Excel 付款表，并对齐角色权限。',
+        en: 'Restored the direct "Generate Finance Payment Form" button on contract/PO payment schedules (no longer tucked into the overflow menu), added entries to the Payments eligible-schedules tab and Monthly Bills row menu for offline workflows, and aligned button visibility with backend permissions.',
+      },
+    ],
+  },
+  {
     version: '1.92.1',
     date: '2026-12-24',
     items: [
