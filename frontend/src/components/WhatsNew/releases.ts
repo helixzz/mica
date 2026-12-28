@@ -24,6 +24,22 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.93.0',
+    date: '2026-12-28',
+    items: [
+      {
+        kind: 'fix',
+        zh: '修复关闭采购订单后在采购申请编辑页变更「我司采购主体」或修改报价时触发 500 报错的问题：保存明细现在原地更新并保留行关联，同时防止已作废订单影响收货进度展示。',
+        en: 'Fixed a 500 error when changing the purchasing entity or modifying quotes on a requisition after closing a PO: line items are now updated in place to preserve links, and cancelled POs are excluded from fulfillment and receipt tracking.',
+      },
+      {
+        kind: 'new',
+        zh: '采购申请详情页新增「变更采购主体」快捷按钮，无需进入完整编辑表单即可单独切换主体；「生成采购订单」弹窗也支持为本次新订单临时指定采购主体。',
+        en: 'Added a quick "Change entity" action on PR details to switch the purchasing entity without touching line items, and an optional entity override selector in the Convert to PO modal.',
+      },
+    ],
+  },
+  {
     version: '1.92.2',
     date: '2026-12-25',
     items: [

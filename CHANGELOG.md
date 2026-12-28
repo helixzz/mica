@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.93.0] — 2026-12-28
+
+### 修复（变更采购主体报 500 与作废 PO 残留污染）
+
+- **修复关闭采购订单后编辑采购申请变更采购主体报 500（`ForeignKeyViolationError`）**：
+  - `update_pr`（[purchase.py](backend/app/services/purchase.py)）由「全删重建 `pr_items`」改为按 `id` **原地增量 diff/upsert**，保留既有明细 UUID 与关联记录（同时消除 `pr_fulfillment_links` `ON DELETE CASCADE` 静默丢数据的隐患）；
+  - 重排 `line_no` 时先临时移至负数避免触发 `UniqueConstraint("pr_id", "line_no")`，`_load_pr` 补充 `populate_existing=True` 保证返回最新行序；
+  - 删除旧行前检查引用：若仍被有效（非 `cancelled`）`POItem` 或 `PRFulfillmentLink` 引用则返回 `409 pr.cannot_delete_linked_item`；若仅被 `cancelled` 订单的 `po_items` 引用，则自动解绑 `pr_item_id=NULL` 后再删除；
+  - 新增 `PRItemUpdateIn`（[schemas/__init__.py](backend/app/schemas/__init__.py)），`PRUpdateIn.items` 兼容 `PRItemUpdateIn | PRItemIn`；前端 [PREdit.tsx](frontend/src/pages/PurchaseRequisitions/PREdit.tsx) 与 [PRLineItemsEditor.tsx](frontend/src/components/PR/PRLineItemsEditor.tsx) 保存时保留行 `id`；
+  - 变更 `company_id` 时校验公司存在（404 `company.not_found`）并记录 `company_id_old/new` 审计元数据。
+- **过滤已作废采购订单对员工履约与收货的污染**：
+  - [pr_triage.py](backend/app/services/pr_triage.py) 的 `get_employee_fulfillment` 与 `confirm_pr_receipt` 在通过 `POItem.pr_item_id` 及 `PRFulfillmentLink` 检索关联订单行时统一排除 `PurchaseOrder.status == 'cancelled'`。
+
+### 新增（快捷变更采购主体与转单覆盖主体）
+
+- **PR 详情页新增「变更采购主体」快捷操作**（[PRDetail.tsx](frontend/src/pages/PurchaseRequisitions/PRDetail.tsx)）：有权限角色在 `draft` / `returned`（非申请人）或 `approved`（采购角色）状态下可直接弹窗更新 `company_id`，不触碰任何明细行与现有关联；
+- **转单向导支持本次下单采购主体覆盖**（[ConvertToPOModal.tsx](frontend/src/components/PR/ConvertToPOModal.tsx)）：`POST /purchase-requisitions/{id}/convert-to-po` 与 `/convert-to-po/partial` 均新增可选 `company_id` 参数，支持仅对本次新生成的 PO 切换主体而不改写原 PR 主体，并在 `po.created_from_pr` 审计日志中记录 `company_id` 与 `company_overridden`；
+- 补齐前后端中英文 i18n 文案与单元测试（`test_purchase.py` 新增 6 条回归测试，`PRDetail.test.tsx` 新增 2 条测试）。
+
+---
+
 ## [v1.92.2] — 2026-12-25
 
 ### 改进（恢复并补齐「生成财务付款表」入口）
