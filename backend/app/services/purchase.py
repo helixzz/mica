@@ -9,13 +9,14 @@ from typing import Final
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.money import fmt_amount
 from app.models import (
     AuditLog,
+    Company,
     Contract,
     FulfillmentType,
     JSONValue,
@@ -321,6 +322,125 @@ async def create_pr(db: AsyncSession, actor: User, payload: PRCreateIn) -> Purch
     return result
 
 
+async def _ensure_company_exists(db: AsyncSession, company_id: UUID) -> Company:
+    company = (
+        await db.execute(select(Company).where(Company.id == company_id))
+    ).scalar_one_or_none()
+    if company is None:
+        raise HTTPException(404, "company.not_found")
+    return company
+
+
+async def _sync_pr_items(db: AsyncSession, pr: PurchaseRequisition, incoming_items: list) -> None:
+    """Reconcile PR line items in place by ID to preserve FK references.
+
+    Rows matching an existing ID are updated in place (retaining UUIDs and any
+    linked PO/fulfillment records). Removed rows are blocked with 409 if still
+    referenced by a PRFulfillmentLink or a non-cancelled POItem; rows referenced
+    only by cancelled POItems are unlinked cleanly before deletion.
+    """
+    existing_by_id = {old.id: old for old in pr.items}
+    seen_ids: set[UUID] = set()
+    for item_in in incoming_items:
+        item_id = getattr(item_in, "id", None)
+        if item_id is None:
+            continue
+        if item_id in seen_ids:
+            raise HTTPException(422, "pr.duplicate_item_id")
+        if item_id not in existing_by_id:
+            raise HTTPException(422, "pr.partial_unknown_item")
+        seen_ids.add(item_id)
+
+    to_delete = [old for old_id, old in existing_by_id.items() if old_id not in seen_ids]
+    if to_delete:
+        delete_ids = [old.id for old in to_delete]
+        has_links = (
+            await db.execute(
+                select(PRFulfillmentLink.id)
+                .where(PRFulfillmentLink.pr_item_id.in_(delete_ids))
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if has_links is not None:
+            raise HTTPException(409, "pr.cannot_delete_linked_item")
+
+        po_item_refs = (
+            await db.execute(
+                select(POItem.id, PurchaseOrder.status)
+                .join(PurchaseOrder, PurchaseOrder.id == POItem.po_id)
+                .where(POItem.pr_item_id.in_(delete_ids))
+            )
+        ).all()
+        if any(status != POStatus.CANCELLED.value for _pid, status in po_item_refs):
+            raise HTTPException(409, "pr.cannot_delete_linked_item")
+
+        cancelled_po_item_ids = [
+            pid for pid, status in po_item_refs if status == POStatus.CANCELLED.value
+        ]
+        if cancelled_po_item_ids:
+            await db.execute(
+                update(POItem).where(POItem.id.in_(cancelled_po_item_ids)).values(pr_item_id=None)
+            )
+
+        for old in to_delete:
+            await db.delete(old)
+        await db.flush()
+
+    # Temporarily shift kept rows to negative line_no values when any line_no
+    # would collide with the UniqueConstraint("pr_id", "line_no") during reorder.
+    kept_pairs: list[tuple[PRItem, int, object]] = []
+    new_items: list[tuple[int, object]] = []
+    for i, item_in in enumerate(incoming_items, start=1):
+        target_line_no = item_in.line_no or i
+        item_id = getattr(item_in, "id", None)
+        if item_id is not None:
+            kept_pairs.append((existing_by_id[item_id], target_line_no, item_in))
+        else:
+            new_items.append((target_line_no, item_in))
+
+    needs_shift = any(old.line_no != target_line_no for old, target_line_no, _ in kept_pairs)
+    if needs_shift and kept_pairs:
+        for idx, (old, _target_line_no, _item_in) in enumerate(kept_pairs, start=1):
+            old.line_no = -idx
+        await db.flush()
+
+    total = Decimal("0")
+    for old, target_line_no, item_in in kept_pairs:
+        amount = _compute_line_amount(item_in.qty, item_in.unit_price)
+        total += amount
+        old.line_no = target_line_no
+        old.item_id = item_in.item_id
+        old.item_name = item_in.item_name
+        old.specification = item_in.specification
+        old.supplier_id = item_in.supplier_id
+        old.qty = _as_decimal(item_in.qty)
+        old.uom = item_in.uom
+        old.unit_price = _as_decimal(item_in.unit_price) if item_in.unit_price is not None else None
+        old.amount = amount
+
+    for target_line_no, item_in in new_items:
+        amount = _compute_line_amount(item_in.qty, item_in.unit_price)
+        total += amount
+        db.add(
+            PRItem(
+                pr_id=pr.id,
+                line_no=target_line_no,
+                item_id=item_in.item_id,
+                item_name=item_in.item_name,
+                specification=item_in.specification,
+                supplier_id=item_in.supplier_id,
+                qty=_as_decimal(item_in.qty),
+                uom=item_in.uom,
+                unit_price=(
+                    _as_decimal(item_in.unit_price) if item_in.unit_price is not None else None
+                ),
+                amount=amount,
+            )
+        )
+
+    pr.total_amount = total
+
+
 async def update_pr(
     db: AsyncSession, actor: User, pr_id: UUID, payload: PRUpdateIn
 ) -> PurchaseRequisition:
@@ -365,6 +485,7 @@ async def update_pr(
         if payload.department_id is not None:
             pr.department_id = payload.department_id
         if payload.company_id is not None:
+            await _ensure_company_exists(db, payload.company_id)
             pr.company_id = payload.company_id
         if payload.cost_center_id is not None:
             pr.cost_center_id = payload.cost_center_id
@@ -399,33 +520,17 @@ async def update_pr(
     if payload.expected_delivery_date is not None:
         pr.expected_delivery_date = payload.expected_delivery_date
 
+    _before["company_id"] = pr.company_id
     if payload.items is not None:
-        for old in list(pr.items):
-            await db.delete(old)
-        await db.flush()
-        total = Decimal("0")
-        for i, item_in in enumerate(payload.items, start=1):
-            amount = _compute_line_amount(item_in.qty, item_in.unit_price)
-            total += amount
-            db.add(
-                PRItem(
-                    pr_id=pr.id,
-                    line_no=item_in.line_no or i,
-                    item_id=item_in.item_id,
-                    item_name=item_in.item_name,
-                    specification=item_in.specification,
-                    supplier_id=item_in.supplier_id,
-                    qty=_as_decimal(item_in.qty),
-                    uom=item_in.uom,
-                    unit_price=(
-                        _as_decimal(item_in.unit_price) if item_in.unit_price is not None else None
-                    ),
-                    amount=amount,
-                )
-            )
-        pr.total_amount = total
+        await _sync_pr_items(db, pr, payload.items)
 
-    await _audit(db, actor, "pr.updated", "purchase_requisition", str(pr.id))
+    update_meta: dict[str, JSONValue] | None = None
+    if _before["company_id"] != pr.company_id:
+        update_meta = {
+            "company_id_old": str(_before["company_id"]) if _before["company_id"] else None,
+            "company_id_new": str(pr.company_id) if pr.company_id else None,
+        }
+    await _audit(db, actor, "pr.updated", "purchase_requisition", str(pr.id), metadata=update_meta)
     await db.commit()
 
     try:
@@ -765,7 +870,9 @@ async def _compute_pr_status_after_link_change(db: AsyncSession, pr: PurchaseReq
     return PRStatus.CONVERTED.value
 
 
-async def convert_pr_to_po(db: AsyncSession, actor: User, pr_id: UUID) -> list[PurchaseOrder]:
+async def convert_pr_to_po(
+    db: AsyncSession, actor: User, pr_id: UUID, *, company_id: UUID | None = None
+) -> list[PurchaseOrder]:
     pr = await _load_pr(db, pr_id)
     if pr is None:
         raise HTTPException(404, "pr.not_found")
@@ -782,11 +889,16 @@ async def convert_pr_to_po(db: AsyncSession, actor: User, pr_id: UUID) -> list[P
     if not unconverted:
         raise HTTPException(409, "pr.already_fully_converted")
 
-    return await _create_pos_for_pr_items(db, actor, pr, unconverted)
+    return await _create_pos_for_pr_items(db, actor, pr, unconverted, company_id=company_id)
 
 
 async def convert_pr_to_po_partial(
-    db: AsyncSession, actor: User, pr_id: UUID, pr_item_ids: list[UUID]
+    db: AsyncSession,
+    actor: User,
+    pr_id: UUID,
+    pr_item_ids: list[UUID],
+    *,
+    company_id: UUID | None = None,
 ) -> list[PurchaseOrder]:
     if not pr_item_ids:
         raise HTTPException(422, "pr.partial_no_items")
@@ -818,7 +930,7 @@ async def convert_pr_to_po_partial(
         raise HTTPException(409, "pr.partial_already_converted")
 
     selected = [pr_items_by_id[pid] for pid in requested_ids]
-    return await _create_pos_for_pr_items(db, actor, pr, selected)
+    return await _create_pos_for_pr_items(db, actor, pr, selected, company_id=company_id)
 
 
 @dataclass(frozen=True)
@@ -840,6 +952,8 @@ async def convert_pr_to_po_with_specs(
     actor: User,
     pr_id: UUID,
     specs: list[PRConvertSpec],
+    *,
+    company_id: UUID | None = None,
 ) -> list[PurchaseOrder]:
     if not specs:
         raise HTTPException(422, "pr.partial_no_items")
@@ -904,7 +1018,7 @@ async def convert_pr_to_po_with_specs(
         if projected > soft_limit:
             raise HTTPException(422, "fulfillment.qty_exceeds_soft_limit")
 
-    return await _create_pos_for_specs(db, actor, pr, specs, pr_items_by_id)
+    return await _create_pos_for_specs(db, actor, pr, specs, pr_items_by_id, company_id=company_id)
 
 
 async def _create_pos_for_specs(
@@ -913,7 +1027,15 @@ async def _create_pos_for_specs(
     pr: PurchaseRequisition,
     specs: list[PRConvertSpec],
     pr_items_by_id: dict[UUID, PRItem],
+    *,
+    company_id: UUID | None = None,
 ) -> list[PurchaseOrder]:
+    target_company_id = pr.company_id
+    if company_id is not None:
+        await _ensure_company_exists(db, company_id)
+        target_company_id = company_id
+    company_overridden = target_company_id != pr.company_id
+
     def _resolve_supplier(spec: PRConvertSpec) -> UUID | None:
         if spec.supplier_id is not None:
             return spec.supplier_id
@@ -947,7 +1069,7 @@ async def _create_pos_for_specs(
             pr_id=pr.id,
             pr_title=pr.title,
             supplier_id=supplier_id,
-            company_id=pr.company_id,
+            company_id=target_company_id,
             status=POStatus.CONFIRMED.value,
             currency=pr.currency,
             total_amount=subtotal,
@@ -1039,6 +1161,8 @@ async def _create_pos_for_specs(
                 "split_count": len(groups),
                 "lines_in_this_po": len(group_specs),
                 "with_specs": True,
+                "company_id": str(target_company_id),
+                "company_overridden": company_overridden,
             },
         )
         created_pos.append(po)
@@ -1076,9 +1200,17 @@ async def _create_pos_for_pr_items(
     actor: User,
     pr: PurchaseRequisition,
     pr_items: list[PRItem],
+    *,
+    company_id: UUID | None = None,
 ) -> list[PurchaseOrder]:
     if not pr_items:
         raise HTTPException(422, "pr.no_items")
+
+    target_company_id = pr.company_id
+    if company_id is not None:
+        await _ensure_company_exists(db, company_id)
+        target_company_id = company_id
+    company_overridden = target_company_id != pr.company_id
 
     missing = [i for i in pr_items if not i.supplier_id]
     if missing:
@@ -1097,7 +1229,7 @@ async def _create_pos_for_pr_items(
             pr_id=pr.id,
             pr_title=pr.title,
             supplier_id=supplier_id,
-            company_id=pr.company_id,
+            company_id=target_company_id,
             status=POStatus.CONFIRMED.value,
             currency=pr.currency,
             total_amount=subtotal,
@@ -1165,6 +1297,8 @@ async def _create_pos_for_pr_items(
                 "supplier_id": str(supplier_id),
                 "split_count": len(groups),
                 "pr_items_in_this_po": len(items),
+                "company_id": str(target_company_id),
+                "company_overridden": company_overridden,
             },
         )
         created_pos.append(po)
@@ -1963,6 +2097,7 @@ async def _load_pr(db: AsyncSession, pr_id: UUID) -> PurchaseRequisition | None:
             selectinload(PurchaseRequisition.procurement_reviewed_by),
             selectinload(PurchaseRequisition.collaborators),
         )
+        .execution_options(populate_existing=True)
     )
     return result.scalar_one_or_none()
 

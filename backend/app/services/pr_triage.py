@@ -27,11 +27,13 @@ from app.models import (
     Item,
     NotificationCategory,
     POItem,
+    POStatus,
     PRFulfillmentLink,
     PRIntakeTrack,
     PRItem,
     PRRequestCategory,
     PRStatus,
+    PurchaseOrder,
     PurchaseRequisition,
     Receipt,
     Shipment,
@@ -1121,17 +1123,26 @@ async def get_employee_fulfillment(
         )
 
     pr_item_ids = [it.id for it in pr.items]
-    # Find linked POItems either via PRFulfillmentLink or direct po_items.pr_item_id
+    # Find linked non-cancelled POItems either via PRFulfillmentLink or direct po_items.pr_item_id
     link_rows = (
         await db.execute(
-            select(PRFulfillmentLink.pr_item_id, PRFulfillmentLink.po_item_id).where(
-                PRFulfillmentLink.pr_item_id.in_(pr_item_ids)
+            select(PRFulfillmentLink.pr_item_id, PRFulfillmentLink.po_item_id)
+            .join(POItem, POItem.id == PRFulfillmentLink.po_item_id)
+            .join(PurchaseOrder, PurchaseOrder.id == POItem.po_id)
+            .where(
+                PRFulfillmentLink.pr_item_id.in_(pr_item_ids),
+                PurchaseOrder.status != POStatus.CANCELLED.value,
             )
         )
     ).all()
     direct_po_items = (
         await db.execute(
-            select(POItem.pr_item_id, POItem.id).where(POItem.pr_item_id.in_(pr_item_ids))
+            select(POItem.pr_item_id, POItem.id)
+            .join(PurchaseOrder, PurchaseOrder.id == POItem.po_id)
+            .where(
+                POItem.pr_item_id.in_(pr_item_ids),
+                PurchaseOrder.status != POStatus.CANCELLED.value,
+            )
         )
     ).all()
 
@@ -1299,8 +1310,12 @@ async def confirm_pr_receipt(
         link_po_item_ids = list(
             (
                 await db.execute(
-                    select(PRFulfillmentLink.po_item_id).where(
-                        PRFulfillmentLink.pr_item_id == pr_item_id
+                    select(PRFulfillmentLink.po_item_id)
+                    .join(POItem, POItem.id == PRFulfillmentLink.po_item_id)
+                    .join(PurchaseOrder, PurchaseOrder.id == POItem.po_id)
+                    .where(
+                        PRFulfillmentLink.pr_item_id == pr_item_id,
+                        PurchaseOrder.status != POStatus.CANCELLED.value,
                     )
                 )
             )
@@ -1308,7 +1323,16 @@ async def confirm_pr_receipt(
             .all()
         )
         direct_ids = list(
-            (await db.execute(select(POItem.id).where(POItem.pr_item_id == pr_item_id)))
+            (
+                await db.execute(
+                    select(POItem.id)
+                    .join(PurchaseOrder, PurchaseOrder.id == POItem.po_id)
+                    .where(
+                        POItem.pr_item_id == pr_item_id,
+                        PurchaseOrder.status != POStatus.CANCELLED.value,
+                    )
+                )
+            )
             .scalars()
             .all()
         )

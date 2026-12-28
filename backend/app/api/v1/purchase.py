@@ -2,7 +2,7 @@ from datetime import date
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy import func, select
@@ -28,6 +28,7 @@ from app.schemas import (
     PRCancelIn,
     PRConfirmReceiptIn,
     PRConversionPreviewGroup,
+    PRConvertIn,
     PRCreateIn,
     PRDecisionIn,
     PREmployeeFulfillmentOut,
@@ -339,8 +340,11 @@ async def convert_pr_to_po(
     user: CurrentUser,
     db: Annotated[AsyncSession, Depends(get_db)],
     _role: Annotated[None, Depends(require_roles("admin", "it_buyer", "procurement_mgr"))],
+    payload: PRConvertIn | None = Body(default=None),
 ):
-    pos = await svc.convert_pr_to_po(db, user, pr_id)
+    pos = await svc.convert_pr_to_po(
+        db, user, pr_id, company_id=payload.company_id if payload else None
+    )
     return [POOut.model_validate(po) for po in pos]
 
 
@@ -375,9 +379,13 @@ async def convert_pr_to_po_partial(
             )
             for item in payload.items
         ]
-        pos = await svc.convert_pr_to_po_with_specs(db, user, pr_id, specs)
+        pos = await svc.convert_pr_to_po_with_specs(
+            db, user, pr_id, specs, company_id=payload.company_id
+        )
     else:
-        pos = await svc.convert_pr_to_po_partial(db, user, pr_id, payload.pr_item_ids or [])
+        pos = await svc.convert_pr_to_po_partial(
+            db, user, pr_id, payload.pr_item_ids or [], company_id=payload.company_id
+        )
     return [POOut.model_validate(po) for po in pos]
 
 

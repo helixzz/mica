@@ -149,6 +149,7 @@ function StaffPREditPage() {
         preferred_first_approver_id: pr.preferred_first_approver_id || undefined,
       })
       const loadedLines: PRLineForm[] = (pr.items || []).map((item, idx) => ({
+        id: item.id,
         key: idx + 1,
         line_no: item.line_no || idx + 1,
         item_id: item.item_id,
@@ -327,6 +328,7 @@ function StaffPREditPage() {
         procurement_category_id: values.procurement_category_id || null,
         preferred_first_approver_id: values.preferred_first_approver_id || null,
         items: lines.map((l) => ({
+          id: l.id ?? null,
           line_no: l.line_no,
           item_id: l.item_id,
           item_name: l.item_name,

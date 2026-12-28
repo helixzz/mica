@@ -374,6 +374,10 @@ class PRCreateIn(BaseModel):
     items: list[PRItemIn] = Field(default_factory=list)
 
 
+class PRItemUpdateIn(PRItemIn):
+    id: UUID | None = None
+
+
 class PRUpdateIn(BaseModel):
     title: str | None = None
     business_reason: str | None = None
@@ -391,7 +395,7 @@ class PRUpdateIn(BaseModel):
     delivery_address_id: UUID | None = None
     expected_delivery_date: date | None = None
     preferred_first_approver_id: UUID | None = None
-    items: list[PRItemIn] | None = None
+    items: list[PRItemUpdateIn | PRItemIn] | None = None
 
 
 class PRDecisionIn(BaseModel):
@@ -859,9 +863,14 @@ class PRSaveQuotesOut(BaseModel):
     skipped_unchanged_count: int
 
 
+class PRConvertIn(BaseModel):
+    company_id: UUID | None = None
+
+
 class PRPartialConvertIn(BaseModel):
     pr_item_ids: list[UUID] | None = None
     items: list[PRConvertSpecIn] | None = None
+    company_id: UUID | None = None
 
     @model_validator(mode="after")
     def _exactly_one_payload(self):

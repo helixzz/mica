@@ -81,6 +81,8 @@
     "partial_no_items": "Select at least one item line to convert",
     "partial_unknown_item": "Selected item line does not belong to this PR",
     "partial_already_converted": "Selected item lines have already been converted to a PO",
+    "cannot_delete_linked_item": "This line item is linked to an active purchase order or fulfillment record and cannot be removed; close the linked PO first or keep the line",
+    "duplicate_item_id": "Duplicate line item ID in request",
     "already_fully_converted": "All items in this PR are already converted to POs",
     "proxy_not_allowed": "You don't have permission to submit PRs on behalf of others",
     "requester_not_found": "Specified requester not found or inactive",
