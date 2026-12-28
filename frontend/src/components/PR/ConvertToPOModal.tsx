@@ -68,6 +68,8 @@ export function ConvertToPOModal({
   const [preview, setPreview] = useState<PRConversionPreviewGroup[] | null>(null)
   const [rowsSelected, setRowsSelected] = useState<string[]>([])
   const [splitRows, setSplitRows] = useState<SplitRow[]>([])
+  const [companies, setCompanies] = useState<{ id: string; name_zh: string; name_en?: string | null }[]>([])
+  const [targetCompanyId, setTargetCompanyId] = useState<string | null>(pr.company_id ?? null)
 
   const unconvertedItems = useMemo(() => {
     return (pr.items || []).filter((it: any) => {
@@ -90,6 +92,11 @@ export function ConvertToPOModal({
   useEffect(() => {
     if (!open) return
     setActiveTab('all')
+    setTargetCompanyId(pr.company_id ?? null)
+    void api
+      .companies()
+      .then((list) => setCompanies(list))
+      .catch(() => setCompanies([]))
     setRowsSelected(unconvertedItems.map((it: any) => it.id).filter(Boolean) as string[])
     setSplitRows(
       unconvertedItems
@@ -131,10 +138,13 @@ export function ConvertToPOModal({
     setSplitRows((prev) => prev.map((r) => (r.key === key ? { ...r, ...patch } : r)))
   }
 
+  const effectiveCompanyId =
+    targetCompanyId && targetCompanyId !== pr.company_id ? targetCompanyId : null
+
   const submitAll = async () => {
     setBusy(true)
     try {
-      const pos = await api.convertToPO(pr.id)
+      const pos = await api.convertToPO(pr.id, effectiveCompanyId)
       void message.success(
         pos.length === 1
           ? t('message.convert_success', { po_number: pos[0].po_number })
@@ -159,7 +169,7 @@ export function ConvertToPOModal({
     }
     setBusy(true)
     try {
-      const pos = await api.convertToPOPartial(pr.id, rowsSelected)
+      const pos = await api.convertToPOPartial(pr.id, rowsSelected, effectiveCompanyId)
       void message.success(
         t('message.convert_success_multi', {
           count: pos.length,
@@ -233,6 +243,7 @@ export function ConvertToPOModal({
             uom: isSupp ? r.this_uom ?? null : null,
           }
         }),
+        effectiveCompanyId,
       )
       void message.success(
         t('message.convert_success_multi', {
@@ -269,6 +280,39 @@ export function ConvertToPOModal({
       width={1280}
       destroyOnHidden
     >
+      <div
+        style={{
+          marginBottom: 16,
+          padding: '10px 14px',
+          borderRadius: 'var(--radius-md)',
+          background: 'var(--color-bg-subtle, rgba(139, 94, 60, 0.04))',
+          display: 'flex',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: 12,
+        }}
+      >
+        <Typography.Text strong style={{ whiteSpace: 'nowrap' }}>
+          {t('pr.convert_company_label')}
+        </Typography.Text>
+        <Select
+          style={{ minWidth: 280 }}
+          value={targetCompanyId ?? undefined}
+          onChange={(v: string) => setTargetCompanyId(v)}
+          showSearch
+          optionFilterProp="label"
+          options={companies.map((c) => ({
+            value: c.id,
+            label: c.name_zh || c.name_en || c.id,
+          }))}
+          placeholder={pr.company_name || t('pr.select_company')}
+        />
+        {effectiveCompanyId && (
+          <Typography.Text type="warning" style={{ fontSize: 12 }}>
+            {t('pr.convert_company_override_hint')}
+          </Typography.Text>
+        )}
+      </div>
       <Tabs
         activeKey={activeTab}
         onChange={(k) => setActiveTab(k as any)}

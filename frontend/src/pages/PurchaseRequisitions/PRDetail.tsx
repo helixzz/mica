@@ -126,6 +126,10 @@ export function PRDetailPage() {
   const [convertOpen, setConvertOpen] = useState(false)
   const [suppOpen, setSuppOpen] = useState(false)
   const [suppItem, setSuppItem] = useState<{ id: string; line_no: number; item_name: string; qty: string | number; uom: string } | null>(null)
+  const [companyModalOpen, setCompanyModalOpen] = useState(false)
+  const [companyOptions, setCompanyOptions] = useState<{ id: string; name_zh: string; name_en?: string | null }[]>([])
+  const [companyDraftId, setCompanyDraftId] = useState<string | null>(null)
+  const [companySaving, setCompanySaving] = useState(false)
 
   const load = async () => {
     if (!id) return
@@ -275,6 +279,7 @@ export function PRDetailPage() {
   const canDecide = pr.status === 'submitted' && canDecideNow
   const isBuyer = user?.role === 'it_buyer' || user?.role === 'procurement_mgr' || user?.role === 'admin'
   const canSupplementQuote = pr.status === 'approved' && isBuyer
+  const canChangeCompany = (canEdit && !isRequester) || canSupplementQuote
   const hasIncompleteItems = (pr.items || []).some((item: any) => !item.fulfilled_internally && (!item.unit_price || Number(item.unit_price) === 0 || !item.supplier_id))
   const canConvert =
     (pr.status === 'approved' || pr.status === 'partially_converted') &&
@@ -449,7 +454,26 @@ export function PRDetailPage() {
                 {pr.requester_name || '-'}
               </Descriptions.Item>
               <Descriptions.Item label={t('field.company')}>
-                {pr.company_name || '-'}
+                <Space size={8} wrap>
+                  <span>{pr.company_name || '-'}</span>
+                  {canChangeCompany && (
+                    <Button
+                      type="link"
+                      size="small"
+                      style={{ padding: 0, height: 'auto' }}
+                      onClick={() => {
+                        setCompanyDraftId(pr.company_id)
+                        setCompanyModalOpen(true)
+                        void api
+                          .companies()
+                          .then((list) => setCompanyOptions(list))
+                          .catch(() => setCompanyOptions([]))
+                      }}
+                    >
+                      {t('pr.change_company')}
+                    </Button>
+                  )}
+                </Space>
               </Descriptions.Item>
               <Descriptions.Item label={t('field.department')}>
                 {pr.department_name || '-'}
@@ -992,6 +1016,50 @@ export function PRDetailPage() {
         onClose={() => setConvertOpen(false)}
         onSuccess={handleConvertSuccess}
       />
+      <Modal
+        open={companyModalOpen}
+        title={t('pr.change_company_title')}
+        onCancel={() => {
+          if (!companySaving) setCompanyModalOpen(false)
+        }}
+        okText={t('button.save')}
+        cancelText={t('button.cancel')}
+        confirmLoading={companySaving}
+        okButtonProps={{ disabled: !companyDraftId || companyDraftId === pr.company_id }}
+        destroyOnHidden
+        onOk={async () => {
+          if (!companyDraftId || companyDraftId === pr.company_id) return
+          setCompanySaving(true)
+          try {
+            const updated = await api.updatePRCompany(pr.id, companyDraftId)
+            setPr(updated)
+            setCompanyModalOpen(false)
+            void message.success(t('pr.change_company_success'))
+          } catch (e) {
+            void message.error(extractError(e).detail || t('error.save_failed'))
+          } finally {
+            setCompanySaving(false)
+          }
+        }}
+      >
+        <Space direction="vertical" size={12} style={{ width: '100%' }}>
+          <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+            {t('pr.change_company_hint')}
+          </Typography.Text>
+          <Select
+            style={{ width: '100%' }}
+            value={companyDraftId ?? undefined}
+            onChange={(v: string) => setCompanyDraftId(v)}
+            showSearch
+            optionFilterProp="label"
+            placeholder={t('pr.select_company')}
+            options={companyOptions.map((c) => ({
+              value: c.id,
+              label: c.name_zh || c.name_en || c.id,
+            }))}
+          />
+        </Space>
+      </Modal>
       <AddSupplementaryFromPRModal
         open={suppOpen}
         prId={pr.id}

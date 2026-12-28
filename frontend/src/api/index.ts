@@ -1943,16 +1943,28 @@ export const api = {
     )
     return data
   },
-  async convertToPO(id: string): Promise<PurchaseOrder[]> {
-    const { data } = await client.post<PurchaseOrder[]>(
-      `/purchase-requisitions/${id}/convert-to-po`
+  async updatePRCompany(id: string, companyId: string): Promise<PurchaseRequisition> {
+    const { data } = await client.patch<PurchaseRequisition>(
+      `/purchase-requisitions/${id}`,
+      { company_id: companyId },
     )
     return data
   },
-  async convertToPOPartial(id: string, prItemIds: string[]): Promise<PurchaseOrder[]> {
+  async convertToPO(id: string, companyId?: string | null): Promise<PurchaseOrder[]> {
+    const { data } = await client.post<PurchaseOrder[]>(
+      `/purchase-requisitions/${id}/convert-to-po`,
+      companyId ? { company_id: companyId } : undefined,
+    )
+    return data
+  },
+  async convertToPOPartial(
+    id: string,
+    prItemIds: string[],
+    companyId?: string | null,
+  ): Promise<PurchaseOrder[]> {
     const { data } = await client.post<PurchaseOrder[]>(
       `/purchase-requisitions/${id}/convert-to-po/partial`,
-      { pr_item_ids: prItemIds }
+      { pr_item_ids: prItemIds, ...(companyId ? { company_id: companyId } : {}) }
     )
     return data
   },
@@ -1969,11 +1981,12 @@ export const api = {
       item_name?: string | null
       specification?: string | null
       uom?: string | null
-    }[]
+    }[],
+    companyId?: string | null,
   ): Promise<PurchaseOrder[]> {
     const { data } = await client.post<PurchaseOrder[]>(
       `/purchase-requisitions/${id}/convert-to-po/partial`,
-      { items }
+      { items, ...(companyId ? { company_id: companyId } : {}) }
     )
     return data
   },

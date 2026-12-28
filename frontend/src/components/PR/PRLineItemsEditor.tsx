@@ -9,6 +9,7 @@ import { MonoNum } from '@/components/ui/Mono'
 import { fmtAmount, fmtAmountNode } from '@/utils/format'
 
 export interface PRLineForm {
+  id?: string | null
   key: number
   line_no: number
   item_id: string | null

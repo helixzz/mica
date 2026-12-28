@@ -17,6 +17,8 @@ vi.mock('@/api', async () => {
       suppliers: vi.fn(),
       listCollaboratorCandidates: vi.fn(),
       listProxyCandidates: vi.fn(),
+      companies: vi.fn(),
+      updatePRCompany: vi.fn(),
     },
   }
 })
@@ -132,5 +134,47 @@ describe('PR detail collaborators', () => {
 
     expect(container.querySelector('.ant-select-selector')).toBeNull()
     expect(api.listCollaboratorCandidates).not.toHaveBeenCalled()
+  })
+})
+
+describe('PR quick company change', () => {
+  it('lets procurement managers change the purchasing entity without touching items', async () => {
+    const approved = makePR({ status: 'approved', company_id: 'c-1', company_name: 'General' })
+    const updated = makePR({ status: 'approved', company_id: 'c-2', company_name: 'Private Fund' })
+    vi.mocked(api.getPR).mockResolvedValue(approved)
+    vi.mocked(api.companies).mockResolvedValue([
+      { id: 'c-1', code: 'GEN', name_zh: 'General' },
+      { id: 'c-2', code: 'PF', name_zh: 'Private Fund' },
+    ] as never)
+    vi.mocked(api.updatePRCompany).mockResolvedValue(updated)
+
+    signIn('procurement_mgr', 'u-elvis')
+    renderDetail()
+
+    const trigger = await screen.findByRole('button', { name: /变更采购主体|Change entity/i })
+    fireEvent.click(trigger)
+
+    await waitFor(() => expect(api.companies).toHaveBeenCalledTimes(1))
+    const dialog = await screen.findByRole('dialog')
+    const select = dialog.querySelector('.ant-select-selector') as HTMLElement
+    fireEvent.mouseDown(select)
+
+    const option = await screen.findByText('Private Fund')
+    fireEvent.click(option)
+
+    const saveBtn = await screen.findByRole('button', { name: /保\s*存|Save/i })
+    fireEvent.click(saveBtn)
+
+    await waitFor(() => expect(api.updatePRCompany).toHaveBeenCalledWith(PR_ID, 'c-2'))
+    await waitFor(() => expect(screen.getAllByText('Private Fund').length).toBeGreaterThan(0))
+  })
+
+  it('hides the company change action from requesters on approved PRs', async () => {
+    vi.mocked(api.getPR).mockResolvedValue(makePR({ status: 'approved' }))
+    signIn('requester')
+    renderDetail()
+
+    await waitFor(() => expect(api.getPR).toHaveBeenCalledWith(PR_ID))
+    expect(screen.queryByRole('button', { name: /变更采购主体|Change entity/i })).toBeNull()
   })
 })

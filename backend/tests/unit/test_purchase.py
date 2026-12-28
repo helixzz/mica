@@ -2683,3 +2683,257 @@ async def test_resource_activity_logs_rejects_unsupported_type(seeded_db_session
     assert "purchase_requisition" in _ALLOWED_RESOURCE_TYPES
     assert "purchase_order" in _ALLOWED_RESOURCE_TYPES
     assert "contract" in _ALLOWED_RESOURCE_TYPES
+
+
+async def _create_second_company(db, suffix: str | None = None) -> Company:
+    tag = suffix or uuid4().hex[:6].upper()
+    company = Company(code=f"SUB-{tag}", name_zh=f"子公司-{tag}", name_en=f"Sub-{tag}")
+    db.add(company)
+    await db.flush()
+    return company
+
+
+async def test_update_pr_after_close_po_preserves_item_ids_and_updates_company(seeded_db_session):
+    """Reproduces PR-2026-0120: closing a PO leaves po_items.pr_item_id referencing pr_items."""
+    from app.models import POItem
+    from app.schemas import PRItemUpdateIn
+
+    db = seeded_db_session
+    admin = await _get_user(db, "admin")
+    supplier = await _get_supplier(db)
+    alt_company = await _create_second_company(db)
+
+    pr = await _create_pr(db, admin, supplier.id)
+    original_items = list(pr.items)
+    original_item_ids = [i.id for i in original_items]
+    await _mark_pr_approved(db, pr)
+
+    pos = await purchase_svc.convert_pr_to_po(db, admin, pr.id)
+    assert len(pos) == 1
+    po = pos[0]
+    await purchase_svc.close_po(db, admin, po.id, reason="订单主体需变更为子公司")
+
+    # Full edit save carrying item IDs (PREdit behavior) must succeed and preserve UUIDs
+    updated = await purchase_svc.update_pr(
+        db,
+        admin,
+        pr.id,
+        PRUpdateIn(
+            company_id=alt_company.id,
+            items=[
+                PRItemUpdateIn(
+                    id=item.id,
+                    line_no=item.line_no,
+                    item_id=item.item_id,
+                    item_name=item.item_name,
+                    specification=item.specification,
+                    supplier_id=item.supplier_id,
+                    qty=item.qty,
+                    uom=item.uom,
+                    unit_price=item.unit_price,
+                )
+                for item in original_items
+            ],
+        ),
+    )
+
+    assert updated.company_id == alt_company.id
+    assert [i.id for i in updated.items] == original_item_ids
+
+    # Cancelled PO item keeps historical provenance pointer to the PR line
+    po_item = (await db.execute(select(POItem).where(POItem.po_id == po.id))).scalars().first()
+    assert po_item is not None
+    assert po_item.pr_item_id in original_item_ids
+
+
+async def test_update_pr_blocks_deleting_linked_item_and_unlinks_cancelled_po_item(
+    seeded_db_session,
+):
+    from app.models import POItem
+    from app.schemas import PRItemUpdateIn
+
+    db = seeded_db_session
+    admin = await _get_user(db, "admin")
+    supplier = await _get_supplier(db)
+
+    pr = await _create_pr(db, admin, supplier.id)
+    await _mark_pr_approved(db, pr)
+    pos = await purchase_svc.convert_pr_to_po(db, admin, pr.id)
+    po = pos[0]
+
+    # Simulate an approved PR whose line items are still referenced by an active PO
+    # (e.g. partial conversion / legacy data) — deleting the line must fail with 409.
+    pr.status = PRStatus.APPROVED.value
+    await db.commit()
+
+    with pytest.raises(HTTPException) as exc:
+        await purchase_svc.update_pr(
+            db,
+            admin,
+            pr.id,
+            PRUpdateIn(
+                items=[
+                    PRItemUpdateIn(
+                        line_no=1,
+                        item_name="Replacement Line",
+                        qty=Decimal("1"),
+                        uom="EA",
+                        unit_price=Decimal("100"),
+                        supplier_id=supplier.id,
+                    )
+                ]
+            ),
+        )
+    assert exc.value.status_code == 409
+    assert exc.value.detail == "pr.cannot_delete_linked_item"
+
+    # After closing the PO, deleting the old PR line cleanly unlinks cancelled po_item.pr_item_id
+    await purchase_svc.close_po(db, admin, po.id, reason="close before replacing line")
+    updated = await purchase_svc.update_pr(
+        db,
+        admin,
+        pr.id,
+        PRUpdateIn(
+            items=[
+                PRItemUpdateIn(
+                    line_no=1,
+                    item_name="Replacement Line",
+                    qty=Decimal("2"),
+                    uom="EA",
+                    unit_price=Decimal("150"),
+                    supplier_id=supplier.id,
+                )
+            ]
+        ),
+    )
+    assert len(updated.items) == 1
+    assert updated.items[0].item_name == "Replacement Line"
+    assert updated.total_amount == Decimal("300")
+
+    po_items = (await db.execute(select(POItem).where(POItem.po_id == po.id))).scalars().all()
+    assert po_items
+    assert all(pi.pr_item_id is None for pi in po_items)
+
+
+async def test_update_pr_reorders_lines_without_unique_violation(seeded_db_session):
+    from app.schemas import PRItemUpdateIn
+
+    db = seeded_db_session
+    admin = await _get_user(db, "admin")
+    supplier = await _get_supplier(db)
+
+    pr = await _create_pr(
+        db,
+        admin,
+        supplier.id,
+        items=[
+            _pr_item(1, "Alpha", "1", "10", supplier.id),
+            _pr_item(2, "Beta", "2", "20", supplier.id),
+        ],
+    )
+    id_a, id_b = pr.items[0].id, pr.items[1].id
+
+    updated = await purchase_svc.update_pr(
+        db,
+        admin,
+        pr.id,
+        PRUpdateIn(
+            items=[
+                PRItemUpdateIn(
+                    id=id_b,
+                    line_no=1,
+                    item_name="Beta",
+                    qty=Decimal("2"),
+                    uom="EA",
+                    unit_price=Decimal("25"),
+                    supplier_id=supplier.id,
+                ),
+                PRItemUpdateIn(
+                    id=id_a,
+                    line_no=2,
+                    item_name="Alpha",
+                    qty=Decimal("1"),
+                    uom="EA",
+                    unit_price=Decimal("10"),
+                    supplier_id=supplier.id,
+                ),
+            ]
+        ),
+    )
+    assert [(i.line_no, i.id, i.unit_price) for i in updated.items] == [
+        (1, id_b, Decimal("25.0000")),
+        (2, id_a, Decimal("10.0000")),
+    ]
+    assert updated.total_amount == Decimal("60")
+
+
+async def test_employee_fulfillment_ignores_cancelled_po_items(seeded_db_session):
+    from app.services import pr_triage as triage_svc
+
+    db = seeded_db_session
+    admin = await _get_user(db, "admin")
+    supplier = await _get_supplier(db)
+
+    pr = await _create_pr(db, admin, supplier.id)
+    await _mark_pr_approved(db, pr)
+    pos = await purchase_svc.convert_pr_to_po(db, admin, pr.id)
+    await purchase_svc.close_po(db, admin, pos[0].id, reason="change entity")
+
+    fulfillment = await triage_svc.get_employee_fulfillment(db, admin, pr.id)
+    assert fulfillment.stage == "sourcing"
+    assert fulfillment.pending_receipt_count == 0
+    assert all(it.qty_pending_receipt == Decimal("0") for it in fulfillment.items)
+    assert fulfillment.can_confirm_receipt is False
+
+
+async def test_convert_pr_to_po_with_company_override(seeded_db_session):
+    db = seeded_db_session
+    admin = await _get_user(db, "admin")
+    supplier = await _get_supplier(db)
+    alt_company = await _create_second_company(db)
+
+    pr = await _create_pr(db, admin, supplier.id)
+    original_company_id = pr.company_id
+    await _mark_pr_approved(db, pr)
+
+    with pytest.raises(HTTPException) as exc:
+        await purchase_svc.convert_pr_to_po(db, admin, pr.id, company_id=uuid4())
+    assert exc.value.status_code == 404
+    assert exc.value.detail == "company.not_found"
+
+    pos = await purchase_svc.convert_pr_to_po(db, admin, pr.id, company_id=alt_company.id)
+    assert len(pos) == 1
+    assert pos[0].company_id == alt_company.id
+
+    refreshed_pr = (
+        await db.execute(select(PurchaseRequisition).where(PurchaseRequisition.id == pr.id))
+    ).scalar_one()
+    assert refreshed_pr.company_id == original_company_id
+
+    audit = (
+        await db.execute(
+            select(AuditLog)
+            .where(AuditLog.event_type == "po.created_from_pr", AuditLog.resource_id == str(pos[0].id))
+            .limit(1)
+        )
+    ).scalar_one()
+    assert audit.metadata_json is not None
+    assert audit.metadata_json["company_id"] == str(alt_company.id)
+    assert audit.metadata_json["company_overridden"] is True
+
+
+async def test_update_pr_company_only_without_items(seeded_db_session):
+    db = seeded_db_session
+    admin = await _get_user(db, "admin")
+    supplier = await _get_supplier(db)
+    alt_company = await _create_second_company(db)
+
+    pr = await _create_pr(db, admin, supplier.id)
+    item_ids = [i.id for i in pr.items]
+    await _mark_pr_approved(db, pr)
+
+    updated = await purchase_svc.update_pr(
+        db, admin, pr.id, PRUpdateIn(company_id=alt_company.id)
+    )
+    assert updated.company_id == alt_company.id
+    assert [i.id for i in updated.items] == item_ids
