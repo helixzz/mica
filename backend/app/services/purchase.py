@@ -825,6 +825,10 @@ async def preview_pr_conversion(db: AsyncSession, actor: User, pr_id: UUID) -> l
 
 
 async def _compute_pr_status_after_link_change(db: AsyncSession, pr: PurchaseRequisition) -> str:
+    # Sessions run with ``autoflush=False``: without this, links the caller has just
+    # added are missing from the sums below and the PR never reaches ``converted``.
+    await db.flush()
+
     all_fulfilling_types = (
         FulfillmentType.EQUIVALENT.value,
         FulfillmentType.DOWNGRADED.value,
