@@ -537,6 +537,9 @@ async def test_generate_payment_document_uses_single_linked_contract_for_po_sche
         label="First",
         planned_amount=Decimal("50"),
         planned_date=None,
+        bill_number=None,
+        billing_period=None,
+        confirmed_amount=None,
         actual_amount=None,
         actual_date=None,
         status="planned",
@@ -606,6 +609,9 @@ async def test_generate_payment_document_rejects_ambiguous_multiple_linked_contr
         label="First",
         planned_amount=Decimal("50"),
         planned_date=None,
+        bill_number=None,
+        billing_period=None,
+        confirmed_amount=None,
         actual_amount=None,
         actual_date=None,
         status="planned",
@@ -687,6 +693,9 @@ async def test_generate_payment_document_returns_xlsx_when_template_is_xlsx(monk
         label="First",
         planned_amount=Decimal("50"),
         planned_date=None,
+        bill_number=None,
+        billing_period=None,
+        confirmed_amount=None,
         actual_amount=None,
         actual_date=None,
         status="planned",
@@ -739,7 +748,7 @@ def _company(name_zh, short_name=None, name_en=None):
     return SimpleNamespace(name_zh=name_zh, name_en=name_en, short_name=short_name)
 
 
-def _company_context(company):
+def _company_context(company, *, confirmed_amount=None, actual_amount=None):
     supplier = SimpleNamespace(
         name="某供应商",
         code="SUP-1",
@@ -756,7 +765,10 @@ def _company_context(company):
         label="货款",
         planned_amount=Decimal("1000"),
         planned_date=None,
-        actual_amount=None,
+        bill_number=None,
+        billing_period=None,
+        confirmed_amount=confirmed_amount,
+        actual_amount=actual_amount,
         actual_date=None,
         status="planned",
         trigger_type="fixed_date",
@@ -779,6 +791,24 @@ def _company_context(company):
         status="signed",
     )
     return svc.build_context(po, contract, supplier, schedule, company=company)
+
+
+@pytest.mark.parametrize(
+    ("confirmed_amount", "actual_amount", "expected"),
+    [
+        (None, None, "1000"),
+        (Decimal("950"), None, "950"),
+        (Decimal("950"), Decimal("900"), "900"),
+    ],
+)
+def test_build_context_amount_is_actual_then_confirmed_then_planned(
+    confirmed_amount, actual_amount, expected
+):
+    context = _company_context(
+        _company("觅采演示公司"), confirmed_amount=confirmed_amount, actual_amount=actual_amount
+    )
+
+    assert context["schedule"]["effective_amount_raw"] == expected
 
 
 def test_build_context_prefers_the_configured_short_name():
