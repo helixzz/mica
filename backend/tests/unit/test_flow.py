@@ -1564,6 +1564,57 @@ async def test_delete_invoice_ignores_linked_lines_creation_never_counted(seeded
     assert await _invoiced(db, po) == ([Decimal("2"), Decimal("0")], Decimal("200"))
 
 
+@pytest.mark.parametrize(
+    ("deleted_lines", "expected"),
+    [
+        ([("2", "freight")], Decimal("5")),
+        ([("2", "freight"), ("3", "product")], Decimal("5")),
+    ],
+)
+async def test_delete_invoice_keeps_what_a_surviving_matched_line_counted(
+    seeded_db_session, deleted_lines, expected
+):
+    """A line linked on creation never counted, so deleting it takes nothing away."""
+    db = seeded_db_session
+    user, supplier, _pr, po = await _create_confirmed_po(db)
+    widget = po.items[0]
+    kept, _ = await _invoice(
+        db, user, supplier, "INV-MATCHED", [_invoice_line(None, "5", line_type="freight")]
+    )
+    await flow_svc.match_invoice_line(db, user, kept.id, kept.lines[0].id, widget.id)
+    doomed, _ = await _invoice(
+        db,
+        user,
+        supplier,
+        "INV-LINKED-ON-CREATION",
+        [_invoice_line(widget, qty, line_type=kind) for qty, kind in deleted_lines],
+    )
+
+    await flow_svc.delete_invoice(db, user, doomed.id)
+
+    assert await _invoiced(db, po) == ([expected, Decimal("0")], expected * 100)
+
+
+async def test_delete_invoice_never_guesses_when_line_history_is_ambiguous(seeded_db_session):
+    """The matched line is deleted and an uncounted one remains: do not go too low."""
+    db = seeded_db_session
+    user, supplier, _pr, po = await _create_confirmed_po(db)
+    widget = po.items[0]
+    await _invoice(
+        db, user, supplier, "INV-UNCOUNTED", [_invoice_line(widget, "2", line_type="freight")]
+    )
+    matched, _ = await _invoice(
+        db, user, supplier, "INV-COUNTED", [_invoice_line(None, "5", line_type="freight")]
+    )
+    await flow_svc.match_invoice_line(db, user, matched.id, matched.lines[0].id, widget.id)
+
+    await flow_svc.delete_invoice(db, user, matched.id)
+
+    # Nothing records that the remaining line never counted. Its quantity is the most
+    # that can be left over, where before this fix all 5 would have stayed.
+    assert await _invoiced(db, po) == ([Decimal("2"), Decimal("0")], Decimal("200"))
+
+
 async def test_delete_invoice_clears_quantity_leaked_by_an_earlier_deletion(seeded_db_session):
     db = seeded_db_session
     user, supplier, _pr, po = await _create_confirmed_po(db)

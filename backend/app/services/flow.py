@@ -2845,13 +2845,16 @@ async def po_progress(db: AsyncSession, po_id: UUID) -> dict:
 async def _give_back_invoiced(db: AsyncSession, removed: dict[UUID, Decimal]) -> None:
     """Bring PO invoiced totals in line after an invoice's lines were deleted.
 
-    ``removed`` maps each PO item to the quantity the deleted lines linked to it.
-    The totals are re-derived from the lines that remain, whatever the invoice's
-    status, as far as those lines decide them. Product lines always count. Other
-    line types count when they were matched by hand but not when they were linked
-    on creation, and the row does not record which. So the remaining lines give a
-    range, and the running total less ``removed`` settles where in it we are.
-    Without such lines the range is a single value: a plain re-derivation.
+    ``removed`` maps each PO item the invoice was linked to, to the quantity of its
+    deleted product lines. Those always counted. Other line types count when they
+    were matched by hand but not when they were linked on creation, and the row does
+    not record which, so a deleted one is never subtracted: that could take away a
+    quantity a surviving line contributed.
+
+    The lines that remain, whatever their invoice's status, then bound the total.
+    That gives back everything a deleted non-product line counted, unless uncounted
+    non-product lines remain on the same item. Only then may the total stay too high.
+    Without remaining non-product lines the bounds meet: a plain re-derivation.
     """
     if not removed:
         return
@@ -2907,9 +2910,13 @@ async def delete_invoice(db: AsyncSession, actor: User, invoice_id: UUID) -> Non
             "total_amount": str(inv.total_amount),
         },
     )
+    is_product = InvoiceLine.line_type == InvoiceLineType.PRODUCT.value
     linked = (
         await db.execute(
-            select(InvoiceLine.po_item_id, func.sum(InvoiceLine.qty))
+            select(
+                InvoiceLine.po_item_id,
+                func.coalesce(func.sum(InvoiceLine.qty).filter(is_product), 0),
+            )
             .where(InvoiceLine.invoice_id == invoice_id, InvoiceLine.po_item_id.is_not(None))
             .group_by(InvoiceLine.po_item_id)
         )
