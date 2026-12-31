@@ -1721,6 +1721,96 @@ async def test_batch_cache_shows_what_that_batch_contributed(seeded_db_session):
     assert (await purchase_svc.get_po(db, po.id)).items[0].qty_received == Decimal("3")
 
 
+async def _received_by_line(db, shipment_id) -> dict[int, Decimal]:
+    shipment = (
+        await db.execute(
+            select(Shipment).where(Shipment.id == shipment_id).options(selectinload(Shipment.items))
+        )
+    ).scalar_one()
+    return {item.line_no: item.qty_received for item in shipment.items}
+
+
+async def test_batch_lines_only_count_receipts_for_their_own_po_item(seeded_db_session):
+    """A multi-line batch must not show the whole batch's total on every line."""
+    db = seeded_db_session
+    user, _supplier, _pr, po = await _create_confirmed_po(db)
+    widget, cable = po.items
+
+    batch = await flow_svc.create_shipment(
+        db,
+        user,
+        po.id,
+        items_in=[
+            {"po_item_id": widget.id, "qty_shipped": Decimal("6")},
+            {"po_item_id": cable.id, "qty_shipped": Decimal("4")},
+        ],
+    )
+    other = await flow_svc.create_shipment(
+        db, user, po.id, items_in=[{"po_item_id": widget.id, "qty_shipped": Decimal("1")}]
+    )
+
+    receipts = await flow_svc.create_receipts(
+        db,
+        user,
+        po.id,
+        [
+            {"po_item_id": widget.id, "qty": Decimal("5"), "shipment_id": batch.id},
+            {"po_item_id": cable.id, "qty": Decimal("2"), "shipment_id": batch.id},
+            # Not tied to a batch: counts for the order, not for any batch line.
+            {"po_item_id": cable.id, "qty": Decimal("1")},
+        ],
+    )
+
+    assert await _received_by_line(db, batch.id) == {1: Decimal("5"), 2: Decimal("2")}
+    assert await _received_by_line(db, other.id) == {1: Decimal("0")}
+    after = await purchase_svc.get_po(db, po.id)
+    assert [i.qty_received for i in after.items] == [Decimal("5"), Decimal("3")]
+    assert after.qty_received == Decimal("8")
+    assert after.status == "partially_received"
+
+    cable_receipt = next(r for r in receipts if r.po_item_id == cable.id and r.shipment_id)
+    await flow_svc.delete_receipt(db, user, cable_receipt.id)
+
+    assert await _received_by_line(db, batch.id) == {1: Decimal("5"), 2: Decimal("0")}
+
+
+@pytest.mark.parametrize(
+    ("received", "expected"),
+    [
+        ("1", {1: Decimal("1"), 2: Decimal("0"), 3: Decimal("0")}),
+        ("3", {1: Decimal("2"), 2: Decimal("0"), 3: Decimal("1")}),
+        # More than the batch shipped: the excess stays visible on the last line.
+        ("6", {1: Decimal("2"), 2: Decimal("0"), 3: Decimal("4")}),
+    ],
+)
+async def test_batch_lines_sharing_a_po_item_split_its_receipts(
+    seeded_db_session, received, expected
+):
+    """Nothing stops a batch listing one PO item twice; receipts are not counted twice."""
+    db = seeded_db_session
+    user, _supplier, _pr, po = await _create_confirmed_po(db)
+    widget, cable = po.items
+
+    batch = await flow_svc.create_shipment(
+        db,
+        user,
+        po.id,
+        items_in=[
+            {"po_item_id": widget.id, "qty_shipped": Decimal("2")},
+            {"po_item_id": cable.id, "qty_shipped": Decimal("4")},
+            {"po_item_id": widget.id, "qty_shipped": Decimal("3")},
+        ],
+    )
+    await flow_svc.create_receipts(
+        db,
+        user,
+        po.id,
+        [{"po_item_id": widget.id, "qty": Decimal(received), "shipment_id": batch.id}],
+    )
+
+    assert await _received_by_line(db, batch.id) == expected
+
+
 async def test_create_receipt_rejects_over_receipt(seeded_db_session):
     """Receiving into a line may not exceed ordered qty x tolerance."""
     db = seeded_db_session

@@ -961,7 +961,7 @@ async def recompute_po_receipt(db: AsyncSession, po_id: UUID) -> None:
     deleted quantity behind.
 
     ``ShipmentItem.qty_received`` is kept as a derived cache of what each batch
-    contributed, so batch views stay meaningful without being the source.
+    line contributed, so batch views stay meaningful without being the source.
 
     Status follows D2 of the receipt-decoupling design: received quantities win,
     then "a batch exists" means shipped, then back to confirmed. Terminal states
@@ -996,20 +996,24 @@ async def recompute_po_receipt(db: AsyncSession, po_id: UUID) -> None:
     )
     batch_rows = (
         await db.execute(
-            select(ShipmentItem.id, func.coalesce(func.sum(Receipt.qty), 0))
-            .select_from(ShipmentItem)
-            # A receipt points at the *batch*, not at a batch line, so it joins
-            # on the batch id that the batch's lines share.
-            .outerjoin(Receipt, Receipt.shipment_id == ShipmentItem.shipment_id)
-            .join(Shipment, ShipmentItem.shipment_id == Shipment.id)
-            .where(Shipment.po_id == po_id)
-            .group_by(ShipmentItem.id)
+            select(Receipt.shipment_id, Receipt.po_item_id, func.sum(Receipt.qty))
+            .where(Receipt.po_id == po_id, Receipt.shipment_id.is_not(None))
+            .group_by(Receipt.shipment_id, Receipt.po_item_id)
         )
     ).all()
-    received_by_batch = {row[0]: _as_decimal(row[1]) for row in batch_rows}
+    received_in_batch = {(row[0], row[1]): _as_decimal(row[2]) for row in batch_rows}
     for shipment in shipments:
+        # A receipt names a batch and a PO item, not a batch line. The same PO item
+        # may appear on several lines of one batch, so fill those lines in line_no
+        # order up to what each shipped; the last one also takes any excess.
+        last_line = {si.po_item_id: si.id for si in shipment.items}
         for shipment_item in shipment.items:
-            shipment_item.qty_received = received_by_batch.get(shipment_item.id, Decimal("0"))
+            key = (shipment.id, shipment_item.po_item_id)
+            left = received_in_batch.get(key, Decimal("0"))
+            is_last = last_line[shipment_item.po_item_id] == shipment_item.id
+            taken = left if is_last else min(left, _as_decimal(shipment_item.qty_shipped))
+            shipment_item.qty_received = taken
+            received_in_batch[key] = left - taken
 
     total_received = sum((_as_decimal(i.qty_received or 0) for i in po.items), start=Decimal("0"))
     total_qty = sum((_as_decimal(i.qty or 0) for i in po.items), start=Decimal("0"))
