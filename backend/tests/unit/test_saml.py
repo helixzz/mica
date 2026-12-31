@@ -142,6 +142,59 @@ async def test_upsert_saml_user_creates_new_user_with_default_role(seeded_db_ses
     assert {audit.event_type for audit in audits} >= {"auth.sso.login", "auth.sso.provisioned"}
 
 
+FEISHU_CLAIMS = "/lark/2025/07/identity/claims/"
+
+
+@pytest.mark.parametrize("host", ["http://schemas.example.com", "https://schemas.acme.test:8443"])
+async def test_upsert_saml_user_reads_feishu_ids_from_any_claim_host(seeded_db_session, host):
+    await _enable_saml(seeded_db_session)
+    config = await get_saml_config(
+        seeded_db_session, cast(Request, cast(object, _FakeRequest())), "en-US"
+    )
+
+    user = await upsert_saml_user(
+        seeded_db_session,
+        config=config,
+        external_id="ext-feishu",
+        attributes={
+            config.email_attribute: ["feishu.user@example.com"],
+            f"{host}{FEISHU_CLAIMS}union_id": [" on_union "],
+            f"{host}{FEISHU_CLAIMS}user_id": ["ou_user"],
+        },
+        locale="en-US",
+    )
+
+    assert (user.feishu_union_id, user.feishu_user_id) == ("on_union", "ou_user")
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "union_id",
+        f"{FEISHU_CLAIMS}union_id",
+        f"ftp://schemas.example.com{FEISHU_CLAIMS}union_id",
+        f"http://schemas.example.com/other{FEISHU_CLAIMS}union_id",
+        f"http://schemas.example.com{FEISHU_CLAIMS}union_id/extra",
+        "http://[broken",
+    ],
+)
+async def test_upsert_saml_user_ignores_other_claims_as_feishu_id(seeded_db_session, name):
+    await _enable_saml(seeded_db_session)
+    config = await get_saml_config(
+        seeded_db_session, cast(Request, cast(object, _FakeRequest())), "en-US"
+    )
+
+    user = await upsert_saml_user(
+        seeded_db_session,
+        config=config,
+        external_id="ext-other",
+        attributes={config.email_attribute: ["other.user@example.com"], name: ["on_union"]},
+        locale="en-US",
+    )
+
+    assert user.feishu_union_id is None
+
+
 async def test_upsert_saml_user_is_idempotent_for_same_external_id(seeded_db_session):
     await _enable_saml(seeded_db_session)
     config = await get_saml_config(
