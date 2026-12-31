@@ -2913,7 +2913,9 @@ async def test_convert_pr_to_po_with_company_override(seeded_db_session):
     audit = (
         await db.execute(
             select(AuditLog)
-            .where(AuditLog.event_type == "po.created_from_pr", AuditLog.resource_id == str(pos[0].id))
+            .where(
+                AuditLog.event_type == "po.created_from_pr", AuditLog.resource_id == str(pos[0].id)
+            )
             .limit(1)
         )
     ).scalar_one()
@@ -2932,8 +2934,6 @@ async def test_update_pr_company_only_without_items(seeded_db_session):
     item_ids = [i.id for i in pr.items]
     await _mark_pr_approved(db, pr)
 
-    updated = await purchase_svc.update_pr(
-        db, admin, pr.id, PRUpdateIn(company_id=alt_company.id)
-    )
+    updated = await purchase_svc.update_pr(db, admin, pr.id, PRUpdateIn(company_id=alt_company.id))
     assert updated.company_id == alt_company.id
     assert [i.id for i in updated.items] == item_ids
