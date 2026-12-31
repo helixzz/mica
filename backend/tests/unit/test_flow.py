@@ -1434,6 +1434,149 @@ async def test_delete_invoice_removes_record(seeded_db_session):
     assert result is None
 
 
+def _invoice_line(po_item, qty: str, unit_price: str = "100", line_type: str = "product") -> dict:
+    return {
+        "po_item_id": po_item.id if po_item is not None else None,
+        "line_type": line_type,
+        "item_name": po_item.item_name if po_item is not None else "Unlinked",
+        "qty": Decimal(qty),
+        "unit_price": Decimal(unit_price),
+    }
+
+
+async def _invoice(db, user, supplier, number: str, lines: list[dict]):
+    document = await _create_document(db, user, number)
+    return await flow_svc.create_invoice(
+        db,
+        user,
+        supplier_id=supplier.id,
+        invoice_number=number,
+        invoice_date=date(2026, 5, 3),
+        lines_in=lines,
+        attachment_document_ids=[document.id],
+    )
+
+
+async def _invoiced(db, po) -> tuple[list[Decimal], Decimal]:
+    """Stored totals, read past the identity map so only flushed values count."""
+    quantities = (
+        await db.execute(
+            select(POItem.qty_invoiced).where(POItem.po_id == po.id).order_by(POItem.line_no)
+        )
+    ).scalars()
+    amount = (
+        await db.execute(select(PurchaseOrder.amount_invoiced).where(PurchaseOrder.id == po.id))
+    ).scalar_one()
+    return list(quantities), amount
+
+
+async def test_delete_invoice_gives_back_quantities_across_items_and_pos(seeded_db_session):
+    db = seeded_db_session
+    user, supplier, _pr, po = await _create_confirmed_po(db)
+    _user, _supplier, _pr2, other_po = await _create_confirmed_po(db, title="Second PR")
+
+    # Invoiced at a price other than the ordered one: PO totals use the PO price.
+    await _invoice(db, user, supplier, "INV-KEEP", [_invoice_line(po.items[0], "2", "90")])
+    doomed, _ = await _invoice(
+        db,
+        user,
+        supplier,
+        "INV-DOOMED",
+        [
+            _invoice_line(po.items[0], "3"),
+            _invoice_line(po.items[0], "1"),
+            _invoice_line(po.items[1], "4", "50"),
+            _invoice_line(other_po.items[1], "2", "50"),
+            _invoice_line(None, "7"),
+        ],
+    )
+    assert await _invoiced(db, po) == ([Decimal("6"), Decimal("4")], Decimal("800"))
+    assert await _invoiced(db, other_po) == ([Decimal("0"), Decimal("2")], Decimal("100"))
+
+    await flow_svc.delete_invoice(db, user, doomed.id)
+
+    assert await _invoiced(db, po) == ([Decimal("2"), Decimal("0")], Decimal("200"))
+    assert await _invoiced(db, other_po) == ([Decimal("0"), Decimal("0")], Decimal("0"))
+
+
+async def test_reissued_invoice_is_not_flagged_after_deletion(seeded_db_session):
+    db = seeded_db_session
+    user, supplier, _pr, po = await _create_confirmed_po(db)
+    first, _ = await _invoice(db, user, supplier, "INV-REISSUE", [_invoice_line(po.items[0], "6")])
+
+    await flow_svc.delete_invoice(db, user, first.id)
+    again, validations = await _invoice(
+        db, user, supplier, "INV-REISSUE", [_invoice_line(po.items[0], "6")]
+    )
+
+    assert validations[0]["severity"] == "ok"
+    assert again.status == "matched"
+    assert await _invoiced(db, po) == ([Decimal("6"), Decimal("0")], Decimal("600"))
+
+
+async def test_delete_invoice_without_linked_lines_leaves_po_totals(seeded_db_session):
+    db = seeded_db_session
+    user, supplier, _pr, po = await _create_confirmed_po(db)
+    await _invoice(db, user, supplier, "INV-LINKED", [_invoice_line(po.items[0], "2")])
+    unlinked, _ = await _invoice(db, user, supplier, "INV-UNLINKED", [_invoice_line(None, "5")])
+
+    await flow_svc.delete_invoice(db, user, unlinked.id)
+
+    assert await _invoiced(db, po) == ([Decimal("2"), Decimal("0")], Decimal("200"))
+
+
+async def test_delete_invoice_follows_manual_matching(seeded_db_session):
+    """Matching a line by hand counts it whatever its type, and so must deletion."""
+    db = seeded_db_session
+    user, supplier, _pr, po = await _create_confirmed_po(db)
+    widget = po.items[0]
+    kept, _ = await _invoice(
+        db, user, supplier, "INV-NOTE-KEPT", [_invoice_line(None, "1", line_type="note")]
+    )
+    matched, _ = await _invoice(
+        db, user, supplier, "INV-NOTE-GONE", [_invoice_line(None, "2", line_type="note")]
+    )
+    product, _ = await _invoice(db, user, supplier, "INV-PRODUCT", [_invoice_line(widget, "3")])
+    for invoice in (kept, matched):
+        await flow_svc.match_invoice_line(db, user, invoice.id, invoice.lines[0].id, widget.id)
+    assert (await _invoiced(db, po))[0][0] == Decimal("6")
+
+    await flow_svc.delete_invoice(db, user, product.id)
+    assert await _invoiced(db, po) == ([Decimal("3"), Decimal("0")], Decimal("300"))
+
+    await flow_svc.delete_invoice(db, user, matched.id)
+    assert await _invoiced(db, po) == ([Decimal("1"), Decimal("0")], Decimal("100"))
+
+
+async def test_delete_invoice_ignores_linked_lines_creation_never_counted(seeded_db_session):
+    """Creation links a freight line to its PO item without adding to qty_invoiced."""
+    db = seeded_db_session
+    user, supplier, _pr, po = await _create_confirmed_po(db)
+    widget = po.items[0]
+    await _invoice(db, user, supplier, "INV-GOODS", [_invoice_line(widget, "2")])
+    freight, _ = await _invoice(
+        db, user, supplier, "INV-FREIGHT", [_invoice_line(widget, "1", line_type="freight")]
+    )
+    assert (await _invoiced(db, po))[0][0] == Decimal("2")
+
+    await flow_svc.delete_invoice(db, user, freight.id)
+
+    assert await _invoiced(db, po) == ([Decimal("2"), Decimal("0")], Decimal("200"))
+
+
+async def test_delete_invoice_clears_quantity_leaked_by_an_earlier_deletion(seeded_db_session):
+    db = seeded_db_session
+    user, supplier, _pr, po = await _create_confirmed_po(db)
+    await _invoice(db, user, supplier, "INV-STAYS", [_invoice_line(po.items[0], "1")])
+    doomed, _ = await _invoice(db, user, supplier, "INV-GOES", [_invoice_line(po.items[0], "2")])
+    po.items[0].qty_invoiced += Decimal("3")
+    await db.commit()
+
+    await flow_svc.delete_invoice(db, user, doomed.id)
+
+    assert await _invoiced(db, po) == ([Decimal("1"), Decimal("0")], Decimal("100"))
+
+
 async def test_create_shipment_success(seeded_db_session):
     db = seeded_db_session
     user, _supplier, _pr, po = await _create_confirmed_po(db)

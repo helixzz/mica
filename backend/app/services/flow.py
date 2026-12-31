@@ -20,6 +20,7 @@ from app.models import (
     Invoice,
     InvoiceDocument,
     InvoiceLine,
+    InvoiceLineType,
     InvoiceStatus,
     PaymentRecord,
     PaymentSchedule,
@@ -2841,6 +2842,56 @@ async def po_progress(db: AsyncSession, po_id: UUID) -> dict:
     }
 
 
+async def _give_back_invoiced(db: AsyncSession, removed: dict[UUID, Decimal]) -> None:
+    """Bring PO invoiced totals in line after an invoice's lines were deleted.
+
+    ``removed`` maps each PO item to the quantity the deleted lines linked to it.
+    The totals are re-derived from the lines that remain, whatever the invoice's
+    status, as far as those lines decide them. Product lines always count. Other
+    line types count when they were matched by hand but not when they were linked
+    on creation, and the row does not record which. So the remaining lines give a
+    range, and the running total less ``removed`` settles where in it we are.
+    Without such lines the range is a single value: a plain re-derivation.
+    """
+    if not removed:
+        return
+    is_product = InvoiceLine.line_type == InvoiceLineType.PRODUCT.value
+    rows = (
+        await db.execute(
+            select(
+                InvoiceLine.po_item_id,
+                func.coalesce(func.sum(InvoiceLine.qty).filter(is_product), 0),
+                func.sum(InvoiceLine.qty),
+            )
+            .where(InvoiceLine.po_item_id.in_(removed))
+            .group_by(InvoiceLine.po_item_id)
+        )
+    ).all()
+    remaining = {row[0]: (_as_decimal(row[1]), _as_decimal(row[2])) for row in rows}
+
+    pos = (
+        (
+            await db.execute(
+                select(PurchaseOrder)
+                .where(PurchaseOrder.id.in_(select(POItem.po_id).where(POItem.id.in_(removed))))
+                .options(selectinload(PurchaseOrder.items))
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for po in pos:
+        for item in po.items:
+            if item.id in removed:
+                low, high = remaining.get(item.id, (Decimal("0"), Decimal("0")))
+                current = _as_decimal(item.qty_invoiced or 0)
+                item.qty_invoiced = min(max(current - removed[item.id], low), high)
+        po.amount_invoiced = sum(
+            ((i.qty_invoiced or Decimal("0")) * i.unit_price for i in po.items),
+            start=Decimal("0"),
+        ).quantize(Decimal("0.0001"))
+
+
 async def delete_invoice(db: AsyncSession, actor: User, invoice_id: UUID) -> None:
     inv = await db.get(Invoice, invoice_id)
     if inv is None:
@@ -2856,7 +2907,16 @@ async def delete_invoice(db: AsyncSession, actor: User, invoice_id: UUID) -> Non
             "total_amount": str(inv.total_amount),
         },
     )
+    linked = (
+        await db.execute(
+            select(InvoiceLine.po_item_id, func.sum(InvoiceLine.qty))
+            .where(InvoiceLine.invoice_id == invoice_id, InvoiceLine.po_item_id.is_not(None))
+            .group_by(InvoiceLine.po_item_id)
+        )
+    ).all()
     await db.delete(inv)
+    await db.flush()
+    await _give_back_invoiced(db, {row[0]: _as_decimal(row[1]) for row in linked})
     await db.commit()
 
 
