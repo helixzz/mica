@@ -23,6 +23,7 @@ import {
   Modal,
   Row,
   Select,
+  Skeleton,
   Space,
   Statistic,
   Table,
@@ -33,7 +34,7 @@ import {
 } from 'antd'
 import type { MenuProps } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import dayjs from 'dayjs'
 
@@ -125,6 +126,7 @@ export function PaymentScheduleTab({
   const user = useAuth((s) => s.user)
   const canGenForm = canGeneratePaymentForm(user?.role)
   const [schedule, setSchedule] = useState<PaymentScheduleSummary | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [generatingId, setGeneratingId] = useState<string | null>(null)
   const [drawerOpen, setDrawerOpen] = useState(false)
@@ -197,7 +199,9 @@ export function PaymentScheduleTab({
     throw new Error('PaymentScheduleTab requires exactly one of contractId or poId')
   }
 
+  const loadSeq = useRef(0)
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current
     setLoading(true)
     try {
       const [data, approvals] = await Promise.all([
@@ -206,12 +210,16 @@ export function PaymentScheduleTab({
           .listApprovals(contractId ? { contract_id: contractId } : { po_id: poId })
           .catch(() => [] as FeishuPaymentApproval[]),
       ])
+      if (loadSeq.current !== seq) return
+      setLoadError(null)
       setSchedule(data)
       setFeishuApprovals(approvals)
-    } catch {
+    } catch (e) {
+      if (loadSeq.current !== seq) return
       setSchedule(null)
+      setLoadError(extractError(e).detail)
     } finally {
-      setLoading(false)
+      if (loadSeq.current === seq) setLoading(false)
     }
   }, [contractId, poId])
 
@@ -537,6 +545,11 @@ export function PaymentScheduleTab({
     },
   ]
 
+  const retryButton = (
+    <Button size="small" loading={loading} onClick={() => void load()}>
+      {t('error.retry')}
+    </Button>
+  )
   const hasItems = Boolean(schedule && schedule.items.length > 0)
 
   return (
@@ -624,6 +637,9 @@ export function PaymentScheduleTab({
               <Button
                 type="primary"
                 icon={<PlusOutlined />}
+                // Saving a plan deletes the planned rows it replaces, so the buyer must
+                // be able to see them first.
+                disabled={schedule === null}
                 onClick={() => {
                   setEditingItem(null)
                   form.resetFields()
@@ -636,7 +652,17 @@ export function PaymentScheduleTab({
           )
         }
       >
-        {hasItems ? (
+        {loadError !== null ? (
+          <Alert
+            type="error"
+            showIcon
+            message={t('pay.schedule_load_failed')}
+            description={loadError}
+            action={retryButton}
+          />
+        ) : schedule === null ? (
+          <Skeleton active />
+        ) : hasItems ? (
           <Table
             rowKey="id"
             dataSource={schedule?.items}

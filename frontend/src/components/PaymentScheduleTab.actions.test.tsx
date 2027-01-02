@@ -162,6 +162,26 @@ describe('PaymentScheduleTab: planning', () => {
     ])
   })
 
+  it('reports a failed load, and allows no new plan until it is repaired', async () => {
+    const load = vi
+      .spyOn(api, 'getPaymentSchedule')
+      .mockRejectedValueOnce(apiError(500, 'Database is away'))
+      .mockResolvedValue(summary([]))
+    renderWithProviders(<PaymentScheduleTab contractId="c-1" currency="CNY" canWrite />)
+
+    expect(await screen.findByText('pay.schedule_load_failed')).toBeInTheDocument()
+    expect(screen.getByText('Database is away')).toBeInTheDocument()
+    expect(screen.queryByText('contract.no_schedule_hint')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /contract\.new_schedule/ })).toBeDisabled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'error.retry' }))
+
+    expect(await screen.findByText('contract.no_schedule_hint')).toBeInTheDocument()
+    expect(screen.queryByText('pay.schedule_load_failed')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /contract\.new_schedule/ })).toBeEnabled()
+    expect(load).toHaveBeenCalledTimes(2)
+  })
+
   it('does not save an instalment without a name and an amount', async () => {
     const restore = ignoreUnhandledFormValidation()
     try {
