@@ -2,6 +2,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { api, type DeliveryAddress, type PurchaseRequisition } from '@/api'
+import { setupStaticPopups } from '@/test/antd'
 import { renderWithProviders, screen, waitFor } from '@/test/utils'
 
 import { EmployeePRForm } from './EmployeePRForm'
@@ -17,6 +18,11 @@ vi.mock('@/api', () => ({
     submitPR: vi.fn(),
   },
 }))
+
+setupStaticPopups()
+
+/** The message renders in a React root of its own, so it can outlive the test. */
+const saved = () => screen.findByText('保存成功')
 
 const SAVED_ADDRESS: DeliveryAddress = {
   id: 'addr-1',
@@ -145,6 +151,7 @@ describe('<EmployeePRForm /> delivery address collapse & save', () => {
         cost_center_id: 'cc-1',
       }),
     )
+    expect(await saved()).toBeInTheDocument()
   })
 
   it('does not mutate null delivery_contact_name when saving untouched edit form', async () => {
@@ -166,6 +173,7 @@ describe('<EmployeePRForm /> delivery address collapse & save', () => {
         delivery_address_id: null,
       }),
     )
+    expect(await saved()).toBeInTheDocument()
   })
 
   it('shows and saves contact info even when detailed street address is left blank', async () => {
@@ -192,6 +200,7 @@ describe('<EmployeePRForm /> delivery address collapse & save', () => {
         delivery_contact_phone: '13700137000',
       }),
     )
+    expect(await saved()).toBeInTheDocument()
   })
 
   it('keeps existing delivery address and cost center when saving without expanding', async () => {
@@ -225,6 +234,7 @@ describe('<EmployeePRForm /> delivery address collapse & save', () => {
         cost_center_id: 'cc-1',
       }),
     )
+    expect(await saved()).toBeInTheDocument()
   })
 
   it('detaches delivery_address_id when manually editing address text', async () => {
@@ -255,6 +265,7 @@ describe('<EmployeePRForm /> delivery address collapse & save', () => {
         delivery_address_id: null,
       }),
     )
+    expect(await saved()).toBeInTheDocument()
   })
 
   it('preserves auto-filled default delivery address without double-fetching addresses while collapsed', async () => {
@@ -290,6 +301,7 @@ describe('<EmployeePRForm /> delivery address collapse & save', () => {
         delivery_address_id: SAVED_ADDRESS.id,
       }),
     )
+    expect(await saved()).toBeInTheDocument()
   })
 
   it('preserves copied PR delivery address when saved collapsed in copyFromId mode', async () => {
@@ -326,5 +338,6 @@ describe('<EmployeePRForm /> delivery address collapse & save', () => {
         delivery_address_id: SAVED_ADDRESS.id,
       }),
     )
+    expect(await saved()).toBeInTheDocument()
   })
 })
