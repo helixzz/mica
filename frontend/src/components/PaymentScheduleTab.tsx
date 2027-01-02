@@ -48,7 +48,7 @@ import {
   LinkFeishuApprovalModal,
 } from '@/components/FeishuPayment'
 import { PaymentExecuteModal, type InvoiceTiming } from '@/components/PaymentExecuteModal'
-import type { CapturedInvoice } from '@/components/PaymentInvoiceFields'
+import type { CapturedInvoice, FiledInvoice } from '@/components/PaymentInvoiceFields'
 import { MonoId } from '@/components/ui/Mono'
 import { StatusTag as UnifiedStatusTag } from '@/components/ui/StatusTag'
 import { extractError, type ApiError } from '@/api/client'
@@ -209,13 +209,17 @@ export function PaymentScheduleTab({
     throw new Error('PaymentScheduleTab requires exactly one of contractId or poId')
   }
 
+  const fetchSchedule = useCallback(
+    () => (contractId ? api.getPaymentSchedule(contractId) : api.getPOPaymentSchedule(poId!)),
+    [contractId, poId],
+  )
   const loadSeq = useRef(0)
   const load = useCallback(async () => {
     const seq = ++loadSeq.current
     setLoading(true)
     try {
       const [data, approvals] = await Promise.all([
-        contractId ? api.getPaymentSchedule(contractId) : api.getPOPaymentSchedule(poId!),
+        fetchSchedule(),
         feishuPaymentApi
           .listApprovals(contractId ? { contract_id: contractId } : { po_id: poId })
           .catch((e: unknown) => extractError(e)),
@@ -233,7 +237,7 @@ export function PaymentScheduleTab({
     } finally {
       if (loadSeq.current === seq) setLoading(false)
     }
-  }, [contractId, poId])
+  }, [contractId, poId, fetchSchedule])
 
   useEffect(() => {
     void load()
@@ -324,6 +328,23 @@ export function PaymentScheduleTab({
     setExecuting(item)
   }
 
+  // By instalment, so that closing the dialog does not lose an invoice without a payment.
+  const [filedInvoices, setFiledInvoices] = useState<Record<string, FiledInvoice | null>>({})
+  const rememberFiled = (scheduleId: string, filed: FiledInvoice | null) =>
+    setFiledInvoices((known) => ({ ...known, [scheduleId]: filed }))
+
+  const discardFiled = async (item: PaymentScheduleItem, filed: FiledInvoice) => {
+    // The payment may have gone through although its answer never arrived. Then this
+    // invoice belongs to it and must stay.
+    const current = (await fetchSchedule()).items.find((row) => row.id === item.id)
+    if (!current || current.status === 'paid' || current.invoice_id === filed.id) {
+      void load()
+      throw new Error(t('pay.invoice_in_use'))
+    }
+    await api.deleteInvoice(filed.id)
+    rememberFiled(item.id, null)
+  }
+
   const submitExecution = async ({
     invoice_timing,
     invoice,
@@ -334,8 +355,8 @@ export function PaymentScheduleTab({
     if (!executing) return
     const parent = parentOf(executing)
 
-    let invoiceId: string | undefined
-    if (invoice) {
+    let invoiceId = invoice_timing === 'prepaid' ? filedInvoices[executing.id]?.id : undefined
+    if (invoice && !invoiceId) {
       const owner =
         'contractId' in parent
           ? await api.getContract(parent.contractId)
@@ -362,6 +383,7 @@ export function PaymentScheduleTab({
         ],
       })
       invoiceId = created.invoice.id
+      rememberFiled(executing.id, { id: invoiceId, invoice })
     }
 
     const payload = {
@@ -374,6 +396,7 @@ export function PaymentScheduleTab({
     } else {
       await api.executePOScheduleItem(parent.poId, executing.installment_no, payload)
     }
+    rememberFiled(executing.id, null)
     void message.success(t('contract.payment_executed'))
     setExecuting(null)
     void load()
@@ -782,6 +805,11 @@ export function PaymentScheduleTab({
         item={executing}
         currency={currency}
         defaultTiming="postpaid"
+        filed={executing && filedInvoices[executing.id]}
+        onDiscardFiled={async () => {
+          const filed = executing && filedInvoices[executing.id]
+          if (filed) await discardFiled(executing, filed)
+        }}
         onCancel={() => setExecuting(null)}
         onSubmit={submitExecution}
       />

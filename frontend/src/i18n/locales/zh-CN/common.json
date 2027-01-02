@@ -2258,7 +2258,10 @@
     "invoice_tax_required": "请填写税额；没有税额请填 0",
     "invoice_amount_invalid": "请填写有效金额，最多两位小数",
     "invoice_amounts_disagree": "不含税金额 + 税额 = {{sum}}，与价税合计不一致",
-    "invoice_total_rounded": "发票将按不含税金额 + 税额登记，价税合计为 {{sum}}"
+    "invoice_total_rounded": "发票将按不含税金额 + 税额登记，价税合计为 {{sum}}",
+    "invoice_already_filed": "发票 {{number}} 已登记，但付款未完成。再次确认将直接使用这张发票。如需修改，请先删除它。",
+    "invoice_discard": "删除这张发票并修改",
+    "invoice_in_use": "付款可能已经成功，这张发票不能删除。请关闭窗口核对付款记录。"
   },
   "price_source": {
     "manual": "手工录入",

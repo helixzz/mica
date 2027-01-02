@@ -488,6 +488,82 @@ describe('PaymentScheduleTab: paying', () => {
     expect(execute).not.toHaveBeenCalled()
   })
 
+  describe('when the invoice was recorded but the payment failed', () => {
+    async function failFirstPayment() {
+      await setup([instalment()])
+      const invoice = vi
+        .spyOn(api, 'createInvoice')
+        .mockResolvedValueOnce({ invoice: { id: 'inv-1' } } as never)
+        .mockResolvedValueOnce({ invoice: { id: 'inv-2' } } as never)
+      const execute = vi
+        .spyOn(api, 'executeScheduleItem')
+        .mockRejectedValueOnce(apiError(500, 'Payment failed'))
+        .mockResolvedValue({} as never)
+      const remove = vi.spyOn(api, 'deleteInvoice').mockResolvedValue(undefined)
+      await fillPrepaid()
+      confirmPayment()
+      await screen.findByText('pay.invoice_already_filed')
+      return { invoice, execute, remove }
+    }
+
+    it('pays with the same invoice on a retry, which cannot be changed silently', async () => {
+      const { invoice, execute } = await failFirstPayment()
+
+      expect(screen.getByLabelText('field.invoice_number')).toBeDisabled()
+      expect(screen.getByLabelText('pay.invoice_subtotal')).toBeDisabled()
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'button.cancel' })).toBeEnabled(),
+      )
+      confirmPayment()
+
+      await waitFor(() => expect(execute).toHaveBeenCalledTimes(2))
+      expect(execute.mock.calls[1]).toEqual(execute.mock.calls[0])
+      expect(invoice).toHaveBeenCalledTimes(1)
+    })
+
+    it('still knows the invoice after the dialog was closed', async () => {
+      const { invoice, execute } = await failFirstPayment()
+      const cancel = screen.getByRole('button', { name: 'button.cancel' })
+      await waitFor(() => expect(cancel).toBeEnabled())
+      fireEvent.click(cancel)
+      await openExecute()
+
+      expect(await screen.findByLabelText('field.invoice_number')).toHaveValue('INV-77')
+      expect(screen.getByLabelText('pay.invoice_total')).toHaveValue('3000.00')
+      confirmPayment()
+
+      await waitFor(() => expect(execute).toHaveBeenCalledTimes(2))
+      expect(execute.mock.calls[1][2]).toMatchObject({ invoice_id: 'inv-1' })
+      expect(invoice).toHaveBeenCalledTimes(1)
+    })
+
+    it('replaces the invoice only after deleting it on request', async () => {
+      const { invoice, execute, remove } = await failFirstPayment()
+      fireEvent.click(screen.getByRole('button', { name: 'pay.invoice_discard' }))
+      await waitFor(() => expect(screen.getByLabelText('field.invoice_number')).toBeEnabled())
+      expect(remove).toHaveBeenCalledWith('inv-1')
+
+      type(screen.getByLabelText('field.invoice_number'), 'INV-78')
+      confirmPayment()
+
+      await waitFor(() => expect(execute).toHaveBeenCalledTimes(2))
+      expect(invoice.mock.calls[1][0]).toMatchObject({ invoice_number: 'INV-78' })
+      expect(execute.mock.calls[1][2]).toMatchObject({ invoice_id: 'inv-2' })
+    })
+
+    it('keeps the invoice when the payment turns out to be recorded', async () => {
+      const { remove } = await failFirstPayment()
+      vi.mocked(api.getPaymentSchedule).mockResolvedValue(
+        summary([instalment({ status: 'paid', invoice_id: 'inv-1' })]),
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: 'pay.invoice_discard' }))
+
+      expect(await screen.findByText(/pay\.invoice_in_use/)).toBeInTheDocument()
+      expect(remove).not.toHaveBeenCalled()
+    })
+  })
+
   it('does not pay invoice-first when the order has no supplier', async () => {
     await setup([instalment({ contract_id: null, po_id: 'po-1' })], { poId: 'po-1' })
     vi.mocked(api.getPO).mockResolvedValue({ id: 'po-1', supplier_id: null } as never)

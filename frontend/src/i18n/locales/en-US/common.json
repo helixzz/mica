@@ -2258,7 +2258,10 @@
     "invoice_tax_required": "Enter the tax, or 0 if there is none",
     "invoice_amount_invalid": "Enter a valid amount with at most two decimals",
     "invoice_amounts_disagree": "Amount excl. tax + tax = {{sum}}, which is not the total",
-    "invoice_total_rounded": "The invoice is recorded as amount excl. tax + tax, a total of {{sum}}"
+    "invoice_total_rounded": "The invoice is recorded as amount excl. tax + tax, a total of {{sum}}",
+    "invoice_already_filed": "Invoice {{number}} is recorded, but the payment did not complete. Confirming again uses this invoice. To change it, delete it first.",
+    "invoice_discard": "Delete this invoice and edit",
+    "invoice_in_use": "The payment may have gone through, so this invoice cannot be deleted. Close this window and check the payment records."
   },
   "price_source": {
     "manual": "Manual",

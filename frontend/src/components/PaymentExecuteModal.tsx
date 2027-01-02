@@ -8,6 +8,7 @@ import {
   InvoiceFields,
   useInvoiceCapture,
   type CapturedInvoice,
+  type FiledInvoice,
 } from '@/components/PaymentInvoiceFields'
 import { fmtAmount } from '@/utils/format'
 
@@ -19,8 +20,11 @@ interface Props {
   currency: string
   /** The supplier's usual arrangement; the default the buyer can override. */
   defaultTiming: InvoiceTiming
+  /** Recorded by an earlier attempt to pay this instalment; the retry uses it. */
+  filed?: FiledInvoice | null
+  onDiscardFiled?: () => Promise<void>
   onCancel: () => void
-  /** `invoice` is set exactly when the timing is prepaid. */
+  /** `invoice` is set when the timing is prepaid, unless it is `filed` already. */
   onSubmit: (payload: {
     invoice_timing: InvoiceTiming
     invoice: CapturedInvoice | null
@@ -40,6 +44,8 @@ export function PaymentExecuteModal({
   item,
   currency,
   defaultTiming,
+  filed = null,
+  onDiscardFiled,
   onCancel,
   onSubmit,
 }: Props) {
@@ -52,29 +58,41 @@ export function PaymentExecuteModal({
   const submittingRef = useRef(false)
   const [submitting, setSubmitting] = useState(false)
 
+  // Filing happens while the dialog is open and must not reset it.
+  const filedRef = useRef(filed)
+  filedRef.current = filed
   useEffect(() => {
     if (!open) return
-    setTiming(defaultTiming)
-    reset()
+    setTiming(filedRef.current ? 'prepaid' : defaultTiming)
+    reset(filedRef.current)
     // A reading that is still on its way belongs to this instalment, not to the next.
     return stopReading
   }, [open, defaultTiming, item, reset, stopReading])
 
-  const submit = async () => {
+  // One thing at a time: deleting the recorded invoice while it is being paid, or the
+  // other way round, would leave a payment without its invoice.
+  const exclusively = async (run: () => Promise<void>) => {
     if (submittingRef.current) return
     submittingRef.current = true
     setSubmitting(true)
     try {
-      const invoice = timing === 'prepaid' ? await capture.collect() : null
-      if (timing === 'prepaid' && !invoice) return
+      await run()
+    } finally {
+      submittingRef.current = false
+      setSubmitting(false)
+    }
+  }
+
+  const submit = async () => {
+    try {
+      const needsInvoice = timing === 'prepaid' && !filed
+      const invoice = needsInvoice ? await capture.collect() : null
+      if (needsInvoice && !invoice) return
       // Filing the invoice needs the supplier, which only the parent knows (the
       // schedule may belong to an order or to a contract), so hand the pieces up.
       await onSubmit({ invoice_timing: timing, invoice })
     } catch (e) {
       void message.error(extractError(e).detail)
-    } finally {
-      submittingRef.current = false
-      setSubmitting(false)
     }
   }
 
@@ -87,7 +105,7 @@ export function PaymentExecuteModal({
         if (!submittingRef.current) onCancel()
       }}
       cancelButtonProps={{ disabled: submitting }}
-      onOk={submit}
+      onOk={() => void exclusively(submit)}
       confirmLoading={submitting}
       okText={t('pay.execute_ok')}
       cancelText={t('button.cancel')}
@@ -105,6 +123,7 @@ export function PaymentExecuteModal({
           <Form.Item label={t('pay.invoice_timing')} required>
             <Radio.Group
               value={timing}
+              disabled={filed !== null}
               onChange={(event) => setTiming(event.target.value as InvoiceTiming)}
             >
               <Radio.Button value="prepaid">{t('pay.timing_prepaid')}</Radio.Button>
@@ -120,7 +139,13 @@ export function PaymentExecuteModal({
                 style={{ marginBottom: 12 }}
                 message={t('pay.prepaid_help')}
               />
-              <InvoiceFields capture={capture} currency={currency} />
+              <InvoiceFields
+                capture={capture}
+                currency={currency}
+                filed={filed}
+                busy={submitting}
+                onDiscardFiled={() => exclusively(async () => onDiscardFiled?.())}
+              />
             </>
           ) : (
             <Alert type="warning" showIcon message={t('pay.postpaid_help')} />

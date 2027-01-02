@@ -1,11 +1,12 @@
 import { InboxOutlined } from '@ant-design/icons'
-import { Alert, Col, DatePicker, Form, Input, InputNumber, Row, Typography, Upload, message } from 'antd'
+import { Alert, Button, Col, DatePicker, Form, Input, InputNumber, Row, Typography, Upload, message } from 'antd'
 import type { FormInstance } from 'antd'
 import dayjs, { type Dayjs } from 'dayjs'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { api, type InvoiceExtractResult } from '@/api'
+import { extractError } from '@/api/client'
 import { fmtAmount, getCurrencySymbol } from '@/utils/format'
 import { CENT, fromUnits, isWholeCents, toUnits } from '@/utils/money'
 
@@ -16,6 +17,15 @@ export interface CapturedInvoice {
   invoice_date: string
   subtotal: string
   tax_amount: string
+}
+
+/**
+ * An invoice this dialog already recorded, although the step after it failed. A retry
+ * must use it: recording it again is refused as a duplicate number.
+ */
+export interface FiledInvoice {
+  id: string
+  invoice: CapturedInvoice
 }
 
 export interface InvoiceFormValues {
@@ -32,6 +42,14 @@ const emptyValues = (): InvoiceFormValues => ({
   subtotal: null,
   tax_amount: null,
   total: null,
+})
+
+const valuesOf = (invoice: CapturedInvoice): InvoiceFormValues => ({
+  invoice_number: invoice.invoice_number,
+  invoice_date: dayjs(invoice.invoice_date),
+  subtotal: invoice.subtotal,
+  tax_amount: invoice.tax_amount,
+  total: fromUnits(toUnits(invoice.subtotal)! + toUnits(invoice.tax_amount)!),
 })
 
 function readInvoiceNumber(ex: InvoiceExtractResult, fileName: string): string | null {
@@ -101,10 +119,14 @@ export function useInvoiceCapture(form: FormInstance) {
     fillUntouched(emptyValues())
   }, [stopReading, fillUntouched])
 
-  const reset = useCallback(() => {
-    edited.current.clear()
-    removeFile()
-  }, [removeFile])
+  const reset = useCallback(
+    (filed?: FiledInvoice | null) => {
+      edited.current.clear()
+      removeFile()
+      if (filed) form.setFieldsValue(valuesOf(filed.invoice))
+    },
+    [form, removeFile],
+  )
 
   const startUpload = useCallback((selected: File) => {
     const started = api.uploadDocument(selected, 'invoice').then((doc) => doc.id)
@@ -163,8 +185,8 @@ export function useInvoiceCapture(form: FormInstance) {
   }, [file, form, startUpload, stopReading, t])
 
   return useMemo(
-    () => ({ reading, reset, stopReading, selectFile, removeFile, onValuesChange, collect }),
-    [reading, reset, stopReading, selectFile, removeFile, onValuesChange, collect],
+    () => ({ hasFile: file !== null, reading, reset, stopReading, selectFile, removeFile, onValuesChange, collect }),
+    [file, reading, reset, stopReading, selectFile, removeFile, onValuesChange, collect],
   )
 }
 
@@ -172,11 +194,35 @@ export function useInvoiceCapture(form: FormInstance) {
 export function InvoiceFields({
   capture,
   currency,
+  filed = null,
+  onDiscardFiled,
+  busy = false,
 }: {
   capture: ReturnType<typeof useInvoiceCapture>
   currency: string
+  /** Locks the fields: what is shown is what is recorded. */
+  filed?: FiledInvoice | null
+  /** Delete the recorded invoice, so another one can be entered. */
+  onDiscardFiled?: () => Promise<void>
+  /** A payment is on its way with the recorded invoice. */
+  busy?: boolean
 }) {
   const { t } = useTranslation()
+  const [discarding, setDiscarding] = useState(false)
+  const locked = filed !== null
+
+  const discard = async () => {
+    setDiscarding(true)
+    try {
+      await onDiscardFiled?.()
+      // With the file still chosen, correcting what was typed is enough.
+      if (!capture.hasFile) capture.reset()
+    } catch (e) {
+      void message.error(extractError(e).detail)
+    } finally {
+      setDiscarding(false)
+    }
+  }
 
   const amountRule = (allowZero: boolean) => ({
     validator: async (_: unknown, value: unknown) => {
@@ -193,6 +239,7 @@ export function InvoiceFields({
       min="0"
       precision={2}
       controls={false}
+      disabled={locked}
       prefix={getCurrencySymbol(currency)}
       style={{ width: '100%' }}
     />
@@ -200,7 +247,26 @@ export function InvoiceFields({
 
   return (
     <>
-      <Form.Item label={t('pay.invoice_file')} required>
+      {filed && (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message={t('pay.invoice_already_filed', { number: filed.invoice.invoice_number })}
+          description={
+            <Button
+              size="small"
+              danger
+              disabled={busy}
+              loading={discarding}
+              onClick={() => void discard()}
+            >
+              {t('pay.invoice_discard')}
+            </Button>
+          }
+        />
+      )}
+      <Form.Item label={t('pay.invoice_file')} required hidden={locked}>
         <Upload
           maxCount={1}
           beforeUpload={(selected) => {
@@ -223,7 +289,7 @@ export function InvoiceFields({
             label={t('field.invoice_number')}
             rules={[{ required: true, whitespace: true, message: t('error.required') }]}
           >
-            <Input maxLength={64} />
+            <Input maxLength={64} disabled={locked} />
           </Form.Item>
         </Col>
         <Col xs={24} sm={10}>
@@ -232,7 +298,7 @@ export function InvoiceFields({
             label={t('field.invoice_date')}
             rules={[{ required: true, message: t('error.required') }]}
           >
-            <DatePicker style={{ width: '100%' }} />
+            <DatePicker style={{ width: '100%' }} disabled={locked} />
           </Form.Item>
         </Col>
       </Row>
