@@ -825,6 +825,10 @@ async def preview_pr_conversion(db: AsyncSession, actor: User, pr_id: UUID) -> l
 
 
 async def _compute_pr_status_after_link_change(db: AsyncSession, pr: PurchaseRequisition) -> str:
+    # Sessions run with ``autoflush=False``: without this, links the caller has just
+    # added are missing from the sums below and the PR never reaches ``converted``.
+    await db.flush()
+
     all_fulfilling_types = (
         FulfillmentType.EQUIVALENT.value,
         FulfillmentType.DOWNGRADED.value,
@@ -2103,6 +2107,13 @@ async def _load_pr(db: AsyncSession, pr_id: UUID) -> PurchaseRequisition | None:
 
 
 async def _load_po(db: AsyncSession, po_id: UUID) -> PurchaseOrder | None:
+    """Load a PO with the relations ``POOut`` serializes.
+
+    Never add ``populate_existing`` here. Sessions run with ``autoflush=False``, so
+    it would overwrite a caller's unflushed changes to the order or its lines with
+    the stored values, and it unloads the relations of a source PR already in the
+    session. A caller that made a loaded relation stale expires that relation.
+    """
     result = await db.execute(
         select(PurchaseOrder)
         .where(PurchaseOrder.id == po_id)
@@ -2113,7 +2124,6 @@ async def _load_po(db: AsyncSession, po_id: UUID) -> PurchaseOrder | None:
             selectinload(PurchaseOrder.pr),
             selectinload(PurchaseOrder.closed_by),
         )
-        .execution_options(populate_existing=True)
     )
     return result.scalar_one_or_none()
 
@@ -2553,6 +2563,11 @@ async def close_po(
     )
     await db.commit()
 
+    # Neither the bulk DELETE of links nor assigning ``closed_by_id`` updates the
+    # relations loaded above, so drop those for the reload to fetch them again.
+    db.expire(po, ["closed_by"])
+    for item in po.items:
+        db.expire(item, ["fulfillment_links"])
     refreshed = await _load_po(db, po.id)
     if refreshed is None:
         raise HTTPException(404, "po.not_found")
