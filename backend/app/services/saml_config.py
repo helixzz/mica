@@ -39,12 +39,10 @@ GROUP_FALLBACKS = [
     "role",
 ]
 
-FEISHU_UNION_ID_FALLBACKS = [
-    "http://schemas.\x6a\x71\x64\x6f\x6d\x61\x69\x6e.com/lark/2025/07/identity/claims/union_id",
-]
-FEISHU_USER_ID_FALLBACKS = [
-    "http://schemas.\x6a\x71\x64\x6f\x6d\x61\x69\x6e.com/lark/2025/07/identity/claims/user_id",
-]
+# The IdP names these claims with a URI on a host of its own, so only the path is
+# fixed. Matching on the path keeps tenant hosts out of the code.
+FEISHU_UNION_ID_CLAIM_PATH = "/lark/2025/07/identity/claims/union_id"
+FEISHU_USER_ID_CLAIM_PATH = "/lark/2025/07/identity/claims/user_id"
 
 
 @dataclass(slots=True)
@@ -81,12 +79,6 @@ class SamlConfig:
 
     def group_attribute_candidates(self) -> list[str]:
         return _unique_candidates(self.groups_attribute, GROUP_FALLBACKS)
-
-    def feishu_union_id_candidates(self) -> list[str]:
-        return FEISHU_UNION_ID_FALLBACKS
-
-    def feishu_user_id_candidates(self) -> list[str]:
-        return FEISHU_USER_ID_FALLBACKS
 
     def to_onelogin_settings(self) -> dict[str, object]:
         allow_single_label_domains = _host_is_single_label(
