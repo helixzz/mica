@@ -1001,14 +1001,17 @@ async def _auto_ingest_invoice_documents(
     *,
     supplier_id: UUID,
     currency: str,
-    fallback_amount: Decimal,
     project_name: str,
     doc_ids: list[UUID],
     po_id: UUID | None = None,
     contract_id: UUID | None = None,
     notes_hint: str | None = None,
 ) -> Invoice | None:
-    """Auto-extract uploaded invoice PDF/image into a formal Mica Invoice record (idempotent)."""
+    """Auto-extract uploaded invoice PDF/image into a formal Mica Invoice record (idempotent).
+
+    Returns None when the amounts or the date cannot be read reliably. The payment then
+    stays listed as waiting for its invoice, and a person records it from the document.
+    """
     from app.services import flow as flow_svc
     from app.services.invoice_extract import extract_invoice
 
@@ -1089,7 +1092,7 @@ async def _auto_ingest_invoice_documents(
         await db.commit()
         return existing
 
-    inv_date = _parse_iso_date(extracted.invoice_date if extracted else None) or date.today()
+    inv_date = _parse_iso_date(extracted.invoice_date if extracted else None)
     tax_number = (
         extracted.seller_tax_id.strip()
         if extracted and extracted.seller_tax_id and extracted.seller_tax_id.strip()
@@ -1100,38 +1103,41 @@ async def _auto_ingest_invoice_documents(
     ext_tax = _parse_positive_decimal(extracted.tax_amount if extracted else None)
     ext_total = _parse_positive_decimal(extracted.total_amount if extracted else None)
 
+    # Never record a tax-inclusive total as the amount before tax, or the payment as the
+    # invoice. A tax of 0 may be real or unread, so that needs a person too.
     if (
-        ext_sub is not None
-        and ext_tax is not None
-        and (ext_total is None or abs((ext_sub + ext_tax) - ext_total) <= Decimal("0.05"))
+        inv_date is None
+        or ext_sub is None
+        or ext_tax is None
+        or (ext_total is not None and abs((ext_sub + ext_tax) - ext_total) > Decimal("0.05"))
     ):
-        line_unit_price = ext_sub
-        line_tax = ext_tax
-    elif ext_total is not None:
-        line_unit_price = ext_total
-        line_tax = Decimal("0")
-    else:
-        line_unit_price = fallback_amount
-        line_tax = Decimal("0")
+        logger.info("feishu: invoice doc=%s left for manual entry", first_doc.id)
+        return None
+    line_unit_price = ext_sub
+    line_tax = ext_tax
 
     clean_item_name = (project_name or first_doc.original_filename or inv_number)[:250]
     line_qty = Decimal("1")
+    line_type = "service" if po_id is None else "product"
     matched_po_item_id: UUID | None = None
 
-    # When the linked PO has a single line item, auto-link po_item_id and carry its
-    # quantity if the unit price divides cleanly (<= 0.01 rounding delta) so 3-way
-    # matching succeeds automatically.
+    # When the linked PO has a single line item, link it. Its quantity is known only if
+    # the invoice is for the whole line. A deposit or final payment covers an unknown
+    # quantity, so it is a note, which does not count as invoiced goods.
     if po_id is not None:
         po_items = (await db.execute(select(POItem).where(POItem.po_id == po_id))).scalars().all()
         if len(po_items) == 1:
             single = po_items[0]
             matched_po_item_id = single.id
             clean_item_name = (single.item_name or clean_item_name)[:250]
-            if single.qty > 0:
-                per_unit = (line_unit_price / single.qty).quantize(Decimal("0.0001"))
-                if abs((per_unit * single.qty) - line_unit_price) <= Decimal("0.01"):
-                    line_qty = single.qty
-                    line_unit_price = per_unit
+            ordered = single.qty * single.unit_price
+            if single.qty > 0 and any(
+                abs(amount - ordered) <= Decimal("0.05") for amount in (ext_sub, ext_sub + ext_tax)
+            ):
+                line_qty = single.qty
+                line_unit_price = (ext_sub / single.qty).quantize(Decimal("1e-12"))
+            else:
+                line_type = "note"
 
     invoice, _validations = await flow_svc.create_invoice(
         db,
@@ -1141,7 +1147,7 @@ async def _auto_ingest_invoice_documents(
         invoice_date=inv_date,
         lines_in=[
             {
-                "line_type": "service" if po_id is None else "product",
+                "line_type": line_type,
                 "po_item_id": matched_po_item_id,
                 "item_name": clean_item_name,
                 "qty": line_qty,
@@ -1785,7 +1791,6 @@ async def submit_payment_approval(
                         actor,
                         supplier_id=row["supplier_id"],
                         currency=row["currency"],
-                        fallback_amount=row["amount"],
                         project_name=row["project_name"],
                         doc_ids=row["invoice_document_ids"],
                         po_id=row["po"].id if row["po"] is not None else None,
