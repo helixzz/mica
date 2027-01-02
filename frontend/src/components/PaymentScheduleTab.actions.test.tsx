@@ -204,6 +204,30 @@ describe('PaymentScheduleTab: planning', () => {
     expect(create).toHaveBeenCalledTimes(1)
   })
 
+  it.each([
+    ['prepay_100', [100.01]],
+    ['acceptance_100', [100.01]],
+    ['prepay_30_70', [30, 70.01]],
+    ['prepay_50_50', [50.01, 50]],
+  ])('splits 100.01 with template %s to the exact total', async (template, amounts) => {
+    vi.mocked(api.getPO).mockResolvedValue({
+      id: 'po-1',
+      total_amount: '100.0100',
+      qty_received: '0',
+      items: [{ qty: '1' }],
+    } as never)
+    await setup([], { poId: 'po-1' })
+    const create = vi.spyOn(api, 'createPOPaymentSchedule').mockResolvedValue([])
+    await screen.findByText('contract.receipt_progress')
+    await openNew()
+
+    fireEvent.click(screen.getByRole('button', { name: `contract.tpl_${template}` }))
+    save()
+
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1))
+    expect(create.mock.calls[0][1].map((it) => it.planned_amount)).toEqual(amounts)
+  })
+
   it('does not save an instalment without a name and an amount', async () => {
     const restore = ignoreUnhandledFormValidation()
     try {

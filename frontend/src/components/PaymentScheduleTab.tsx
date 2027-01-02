@@ -52,6 +52,7 @@ import { MonoId } from '@/components/ui/Mono'
 import { StatusTag as UnifiedStatusTag } from '@/components/ui/StatusTag'
 import { extractError, type ApiError } from '@/api/client'
 import { fmtAmount, fmtAmountNode, fmtDateNode, getCurrencySymbol } from '@/utils/format'
+import { fromUnits, isWholeCents, splitByPercent, toUnits } from '@/utils/money'
 import { canGeneratePaymentForm, downloadFinancePaymentForm } from '@/utils/paymentForm'
 
 function StatusTag({ status }: { status: string }) {
@@ -61,7 +62,7 @@ function StatusTag({ status }: { status: string }) {
 interface ScheduleTemplate {
   key: string
   labelKey: string
-  rows: { labelKey: string; ratio: number; trigger: string }[]
+  rows: { labelKey: string; percent: number; trigger: string }[]
 }
 
 // The splits the procurement team actually uses, so a schedule is one click
@@ -71,27 +72,27 @@ const SCHEDULE_TEMPLATES: ScheduleTemplate[] = [
   {
     key: 'prepay_100',
     labelKey: 'contract.tpl_prepay_100',
-    rows: [{ labelKey: 'contract.tpl_prepay', ratio: 1, trigger: 'fixed_date' }],
+    rows: [{ labelKey: 'contract.tpl_prepay', percent: 100, trigger: 'fixed_date' }],
   },
   {
     key: 'acceptance_100',
     labelKey: 'contract.tpl_acceptance_100',
-    rows: [{ labelKey: 'contract.tpl_acceptance', ratio: 1, trigger: 'acceptance' }],
+    rows: [{ labelKey: 'contract.tpl_acceptance', percent: 100, trigger: 'acceptance' }],
   },
   {
     key: 'prepay_30_70',
     labelKey: 'contract.tpl_prepay_30_70',
     rows: [
-      { labelKey: 'contract.tpl_prepay', ratio: 0.3, trigger: 'fixed_date' },
-      { labelKey: 'contract.tpl_acceptance', ratio: 0.7, trigger: 'acceptance' },
+      { labelKey: 'contract.tpl_prepay', percent: 30, trigger: 'fixed_date' },
+      { labelKey: 'contract.tpl_acceptance', percent: 70, trigger: 'acceptance' },
     ],
   },
   {
     key: 'prepay_50_50',
     labelKey: 'contract.tpl_prepay_50_50',
     rows: [
-      { labelKey: 'contract.tpl_prepay', ratio: 0.5, trigger: 'fixed_date' },
-      { labelKey: 'contract.tpl_acceptance', ratio: 0.5, trigger: 'acceptance' },
+      { labelKey: 'contract.tpl_prepay', percent: 50, trigger: 'fixed_date' },
+      { labelKey: 'contract.tpl_acceptance', percent: 50, trigger: 'acceptance' },
     ],
   },
 ]
@@ -135,7 +136,7 @@ export function PaymentScheduleTab({
 
   // What the buyer needs in front of them when deciding how to split payments:
   // how far the order has been received, and the amount a template applies to.
-  const [baseAmount, setBaseAmount] = useState<number | null>(null)
+  const [baseAmount, setBaseAmount] = useState<bigint | null>(null)
   const [receiptProgress, setReceiptProgress] = useState<{
     received: number
     ordered: number
@@ -169,13 +170,13 @@ export function PaymentScheduleTab({
         if (poId) {
           const po = await api.getPO(poId)
           if (cancelled) return
-          setBaseAmount(Number(po.total_amount || 0))
+          setBaseAmount(toUnits(po.total_amount || 0))
           const ordered = (po.items || []).reduce((sum, item) => sum + Number(item.qty || 0), 0)
           setReceiptProgress({ received: Number(po.qty_received || 0), ordered })
         } else if (contractId) {
           const contract = await api.getContract(contractId)
           if (cancelled) return
-          setBaseAmount(Number(contract.total_amount || 0))
+          setBaseAmount(toUnits(contract.total_amount || 0))
         }
       } catch {
         // Context only: the form still works without it.
@@ -188,11 +189,16 @@ export function PaymentScheduleTab({
   }, [poId, contractId])
 
   const applyTemplate = (template: ScheduleTemplate) => {
+    const amounts =
+      baseAmount !== null &&
+      splitByPercent(
+        baseAmount,
+        template.rows.map((row) => row.percent),
+      )
     form.setFieldsValue({
-      items: template.rows.map((row) => ({
+      items: template.rows.map((row, index) => ({
         label: t(row.labelKey),
-        planned_amount:
-          baseAmount != null ? Number((baseAmount * row.ratio).toFixed(2)) : undefined,
+        planned_amount: amounts ? Number(fromUnits(amounts[index])) : undefined,
         trigger_type: row.trigger,
       })),
     })
@@ -865,7 +871,8 @@ export function PaymentScheduleTab({
                           <InputNumber
                             style={{ width: '100%' }}
                             min={0}
-                            precision={2}
+                            // Order totals may carry fractions of a cent.
+                            precision={baseAmount === null || isWholeCents(baseAmount) ? 2 : 4}
                             prefix={getCurrencySymbol(currency)}
                           />
                         </Form.Item>
