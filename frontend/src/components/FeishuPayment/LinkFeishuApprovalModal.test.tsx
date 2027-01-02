@@ -44,16 +44,23 @@ const remote: UnlinkedRemoteApproval[] = [
   },
 ]
 
-const same: FeishuApprovalLinkCheck = {
+const differs: FeishuApprovalLinkCheck = {
   serial_number: '202605200001',
-  needs_confirmation: false,
-  amount_differs: false,
+  needs_confirmation: true,
+  amount_differs: true,
   approval_totals: { CNY: '1200.5' },
-  schedule_totals: { CNY: '1200.5' },
+  schedule_totals: { CNY: '3000' },
   recorded_totals: { CNY: '1200.5' },
-  payee_differs: false,
-  approval_payees: [],
-  schedule_payees: [],
+  payee_differs: true,
+  approval_payees: ['ACME Other Ltd'],
+  schedule_payees: ['ACME Hosting'],
+}
+
+/** The refusal that asks for the differences to be confirmed. */
+function confirmationRequired() {
+  const error = apiError(409, 'Check the differences')
+  Object.assign(error.response!.data as object, { code: 'feishu.link_confirmation_required' })
+  return error
 }
 
 setupStaticPopups()
@@ -61,7 +68,7 @@ setupStaticPopups()
 beforeEach(() => {
   vi.restoreAllMocks()
   vi.spyOn(feishuPaymentApi, 'listUnlinkedRemote').mockResolvedValue(remote)
-  vi.spyOn(feishuPaymentApi, 'checkLink').mockResolvedValue(same)
+  vi.spyOn(feishuPaymentApi, 'checkLink').mockResolvedValue(differs)
 })
 
 function setup() {
@@ -116,7 +123,7 @@ describe('LinkFeishuApprovalModal', () => {
     fireEvent.click(linkButton())
 
     await waitFor(() => expect(onLinked).toHaveBeenCalledWith(approval()))
-    expect(link).toHaveBeenCalledWith('INST-AAA-0000001', ['s-1', 's-2'], false)
+    expect(link).toHaveBeenCalledWith('INST-AAA-0000001', ['s-1', 's-2'])
   })
 
   it('marks an approval that pays more than one line', async () => {
@@ -139,7 +146,7 @@ describe('LinkFeishuApprovalModal', () => {
 
     await waitFor(() => expect(onLinked).toHaveBeenCalledTimes(1))
     expect(link).toHaveBeenCalledTimes(1)
-    expect(link).toHaveBeenCalledWith('INST-CCC', ['s-1', 's-2'], false)
+    expect(link).toHaveBeenCalledWith('INST-CCC', ['s-1', 's-2'])
   })
 
   it('does nothing without a choice, and keeps the choice when linking fails', async () => {
@@ -228,36 +235,26 @@ describe('LinkFeishuApprovalModal: opened again', () => {
   it('ignores a comparison made for another instalment', async () => {
     const late = deferred<FeishuApprovalLinkCheck>()
     vi.mocked(feishuPaymentApi.checkLink).mockReturnValueOnce(late.promise)
-    const link = vi.spyOn(feishuPaymentApi, 'linkExisting').mockResolvedValue(approval())
+    vi.spyOn(feishuPaymentApi, 'linkExisting').mockRejectedValue(confirmationRequired())
     setupTwoTargets()
     type(codeInput(), 'INST-CCC')
     fireEvent.click(linkButton())
     await waitFor(() => expect(feishuPaymentApi.checkLink).toHaveBeenCalledTimes(1))
 
     fireEvent.click(screen.getByText('open s-2'))
-    await act(async () => late.resolve(same))
+    await act(async () => late.resolve(differs))
 
-    expect(link).not.toHaveBeenCalled()
+    expect(screen.queryByText('feishu.payment.link_diff_title')).not.toBeInTheDocument()
     expect(linkButton()).toBeEnabled()
   })
 })
 
 describe('LinkFeishuApprovalModal: an approval that differs', () => {
-  const differs: FeishuApprovalLinkCheck = {
-    ...same,
-    needs_confirmation: true,
-    amount_differs: true,
-    payee_differs: true,
-    approval_totals: { CNY: '1200.5' },
-    schedule_totals: { CNY: '3000' },
-    recorded_totals: { CNY: '1200.5' },
-    approval_payees: ['ACME Other Ltd'],
-    schedule_payees: ['ACME Hosting'],
-  }
-
   it('shows both amounts and payees, and links only after a second confirmation', async () => {
-    vi.mocked(feishuPaymentApi.checkLink).mockResolvedValue(differs)
-    const link = vi.spyOn(feishuPaymentApi, 'linkExisting').mockResolvedValue(approval())
+    const link = vi
+      .spyOn(feishuPaymentApi, 'linkExisting')
+      .mockRejectedValueOnce(confirmationRequired())
+      .mockResolvedValue(approval())
     const { onLinked } = setup()
     type(codeInput(), 'INST-CCC')
     fireEvent.click(linkButton())
@@ -269,18 +266,23 @@ describe('LinkFeishuApprovalModal: an approval that differs', () => {
     expect(alert).toHaveTextContent('¥3,000.00')
     expect(alert).toHaveTextContent('ACME Other Ltd')
     expect(alert).toHaveTextContent('ACME Hosting')
-    expect(link).not.toHaveBeenCalled()
+    expect(onLinked).not.toHaveBeenCalled()
 
     const confirm = screen.getByRole('button', { name: /link_diff_confirm/ })
     await waitFor(() => expect(confirm).not.toHaveClass('ant-btn-loading'))
     fireEvent.click(confirm)
     await waitFor(() => expect(onLinked).toHaveBeenCalledTimes(1))
-    expect(link).toHaveBeenCalledWith('INST-CCC', ['s-1', 's-2'], true)
+    expect(link.mock.calls).toEqual([
+      ['INST-CCC', ['s-1', 's-2']],
+      ['INST-CCC', ['s-1', 's-2'], true],
+    ])
   })
 
   it('compares again when another approval is chosen', async () => {
-    vi.mocked(feishuPaymentApi.checkLink).mockResolvedValueOnce(differs)
-    const link = vi.spyOn(feishuPaymentApi, 'linkExisting').mockResolvedValue(approval())
+    const link = vi
+      .spyOn(feishuPaymentApi, 'linkExisting')
+      .mockRejectedValueOnce(confirmationRequired())
+      .mockResolvedValue(approval())
     setup()
     type(codeInput(), 'INST-CCC')
     fireEvent.click(linkButton())
@@ -288,9 +290,11 @@ describe('LinkFeishuApprovalModal: an approval that differs', () => {
 
     type(codeInput(), 'INST-DDD')
     expect(screen.queryByText('feishu.payment.link_diff_title')).not.toBeInTheDocument()
+    await waitFor(() => expect(linkButton()).not.toHaveClass('ant-btn-loading'))
     fireEvent.click(linkButton())
 
-    await waitFor(() => expect(link).toHaveBeenCalledWith('INST-DDD', ['s-1', 's-2'], false))
+    // Without the confirmation given for the other one.
+    await waitFor(() => expect(link).toHaveBeenLastCalledWith('INST-DDD', ['s-1', 's-2']))
   })
 
   it('cannot be closed while the link is being made', async () => {

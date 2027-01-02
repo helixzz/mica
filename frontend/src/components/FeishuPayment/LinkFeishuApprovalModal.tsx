@@ -1,6 +1,7 @@
 import { LinkOutlined } from '@ant-design/icons'
 import { Alert, Input, Modal, Space, Switch, Table, Typography, message } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
+import { isAxiosError } from 'axios'
 import dayjs from 'dayjs'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -24,6 +25,14 @@ export interface LinkFeishuApprovalModalProps {
   onLinked: (approval: FeishuPaymentApproval) => void
 }
 
+/** The backend links an approval that differs only after the user has seen the differences. */
+function needsConfirmation(e: unknown): boolean {
+  return (
+    isAxiosError<{ code?: string }>(e) &&
+    e.response?.data?.code === 'feishu.link_confirmation_required'
+  )
+}
+
 function Totals({ totals }: { totals: Record<string, string> }) {
   return (
     <Space size={8} wrap>
@@ -43,7 +52,7 @@ export function LinkFeishuApprovalModal({
   const { t } = useTranslation()
   const [onlyMine, setOnlyMine] = useState(true)
   const [loading, setLoading] = useState(false)
-  // 'checking' can still be abandoned, 'linking' cannot: the approval is being bound.
+  // 'linking' cannot be abandoned, the approval is being bound. 'checking' asks what differs.
   const [step, setStep] = useState<'idle' | 'checking' | 'linking'>('idle')
   const [rows, setRows] = useState<UnlinkedRemoteApproval[]>([])
   const [selectedCode, setSelectedCode] = useState('')
@@ -94,23 +103,22 @@ export function LinkFeishuApprovalModal({
     }
     const choice = choiceRef.current
     const isCurrent = () => choiceRef.current === choice
+    setStep('linking')
     try {
-      if (!differences) {
-        setStep('checking')
-        const check = await feishuPaymentApi.checkLink(code, scheduleIds)
-        if (!isCurrent()) return
-        if (check.needs_confirmation) {
-          setDifferences(check)
-          setStep('idle')
-          return
-        }
-      }
-      setStep('linking')
-      const linked = await feishuPaymentApi.linkExisting(code, scheduleIds, differences !== null)
+      const linked = differences
+        ? await feishuPaymentApi.linkExisting(code, scheduleIds, true)
+        : await feishuPaymentApi.linkExisting(code, scheduleIds)
       void message.success(t('feishu.payment.link_success'))
       onLinked(linked)
     } catch (e) {
-      if (isCurrent()) void message.error(extractError(e).detail)
+      try {
+        if (!needsConfirmation(e)) throw e
+        setStep('checking')
+        const check = await feishuPaymentApi.checkLink(code, scheduleIds)
+        if (isCurrent()) setDifferences(check)
+      } catch (reason) {
+        if (isCurrent()) void message.error(extractError(reason).detail)
+      }
     } finally {
       if (isCurrent()) setStep('idle')
     }
