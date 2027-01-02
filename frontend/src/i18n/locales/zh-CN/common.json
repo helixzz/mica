@@ -2261,7 +2261,12 @@
     "invoice_total_rounded": "发票将按不含税金额 + 税额登记，价税合计为 {{sum}}",
     "invoice_already_filed": "发票 {{number}} 已登记，但付款未完成。再次确认将直接使用这张发票。如需修改，请先删除它。",
     "invoice_discard": "删除这张发票并修改",
-    "invoice_in_use": "付款可能已经成功，这张发票不能删除。请关闭窗口核对付款记录。"
+    "invoice_in_use": "付款可能已经成功，这张发票不能删除。请关闭窗口核对付款记录。",
+    "attach_payment_amount": "付款金额 {{amount}}",
+    "invoice_qty": "开票数量（{{item}}）",
+    "invoice_qty_help": "订单 {{ordered}} {{uom}}，此前已开票 {{invoiced}} {{uom}}。定金或尾款发票可填小数，例如 0.3。",
+    "invoice_qty_required": "请填写发票上的数量，必须大于 0，最多四位小数",
+    "attach_load_failed": "无法加载这笔付款的订单或合同"
   },
   "price_source": {
     "manual": "手工录入",

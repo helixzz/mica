@@ -2261,7 +2261,12 @@
     "invoice_total_rounded": "The invoice is recorded as amount excl. tax + tax, a total of {{sum}}",
     "invoice_already_filed": "Invoice {{number}} is recorded, but the payment did not complete. Confirming again uses this invoice. To change it, delete it first.",
     "invoice_discard": "Delete this invoice and edit",
-    "invoice_in_use": "The payment may have gone through, so this invoice cannot be deleted. Close this window and check the payment records."
+    "invoice_in_use": "The payment may have gone through, so this invoice cannot be deleted. Close this window and check the payment records.",
+    "attach_payment_amount": "Payment amount: {{amount}}",
+    "invoice_qty": "Invoiced quantity ({{item}})",
+    "invoice_qty_help": "Ordered {{ordered}} {{uom}}, invoiced before {{invoiced}} {{uom}}. A deposit or final invoice may cover a fraction, such as 0.3.",
+    "invoice_qty_required": "Enter the quantity on the invoice: more than 0, at most four decimals",
+    "attach_load_failed": "The order or contract of this payment could not be loaded"
   },
   "price_source": {
     "manual": "Manual",

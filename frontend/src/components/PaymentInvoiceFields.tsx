@@ -17,6 +17,8 @@ export interface CapturedInvoice {
   invoice_date: string
   subtotal: string
   tax_amount: string
+  /** Only when the dialog asks for it. */
+  qty?: string
 }
 
 /**
@@ -34,6 +36,7 @@ export interface InvoiceFormValues {
   subtotal?: string | number | null
   tax_amount?: string | number | null
   total?: string | number | null
+  qty?: string | number | null
 }
 
 const emptyValues = (): InvoiceFormValues => ({
@@ -42,6 +45,7 @@ const emptyValues = (): InvoiceFormValues => ({
   subtotal: null,
   tax_amount: null,
   total: null,
+  qty: null,
 })
 
 const valuesOf = (invoice: CapturedInvoice): InvoiceFormValues => ({
@@ -50,6 +54,7 @@ const valuesOf = (invoice: CapturedInvoice): InvoiceFormValues => ({
   subtotal: invoice.subtotal,
   tax_amount: invoice.tax_amount,
   total: fromUnits(toUnits(invoice.subtotal)! + toUnits(invoice.tax_amount)!),
+  qty: invoice.qty ?? null,
 })
 
 function readInvoiceNumber(ex: InvoiceExtractResult, fileName: string): string | null {
@@ -88,8 +93,17 @@ function valuesFromReading(ex: InvoiceExtractResult, fileName: string): InvoiceF
  * buyer typed. A reading only fills fields the buyer has not touched, and only while
  * its file is still the chosen one.
  */
-export function useInvoiceCapture(form: FormInstance) {
+export function useInvoiceCapture(
+  form: FormInstance,
+  options: {
+    fileRequired?: string
+    /** What else a dialog takes from a reading. */
+    readMore?: (extracted: InvoiceExtractResult) => InvoiceFormValues
+  } = {},
+) {
   const { t } = useTranslation()
+  const optionsRef = useRef(options)
+  optionsRef.current = options
   const [file, setFile] = useState<File | null>(null)
   const [reading, setReading] = useState(false)
   const edited = useRef(new Set<string>())
@@ -143,7 +157,11 @@ export function useInvoiceCapture(form: FormInstance) {
       try {
         const extracted = await api.extractInvoice(await startUpload(selected))
         if (readingNo.current !== no) return
-        if (fillUntouched(valuesFromReading(extracted, selected.name)) > 0) {
+        const values = {
+          ...valuesFromReading(extracted, selected.name),
+          ...optionsRef.current.readMore?.(extracted),
+        }
+        if (fillUntouched(values) > 0) {
           void message.success(t('message.invoice_date_from_ai'))
         }
       } catch {
@@ -162,7 +180,7 @@ export function useInvoiceCapture(form: FormInstance) {
   /** The confirmed invoice, or null when the form refuses it (and says why). */
   const collect = useCallback(async (): Promise<CapturedInvoice | null> => {
     if (!file) {
-      void message.warning(t('pay.invoice_file_required'))
+      void message.warning(optionsRef.current.fileRequired ?? t('pay.invoice_file_required'))
       return null
     }
     let values: InvoiceFormValues
@@ -181,11 +199,12 @@ export function useInvoiceCapture(form: FormInstance) {
       invoice_date: values.invoice_date!.format('YYYY-MM-DD'),
       subtotal: fromUnits(toUnits(values.subtotal)!),
       tax_amount: fromUnits(toUnits(values.tax_amount)!),
+      ...(values.qty ? { qty: String(values.qty) } : {}),
     }
   }, [file, form, startUpload, stopReading, t])
 
   return useMemo(
-    () => ({ hasFile: file !== null, reading, reset, stopReading, selectFile, removeFile, onValuesChange, collect }),
+    () => ({ file, reading, reset, stopReading, selectFile, removeFile, onValuesChange, collect }),
     [file, reading, reset, stopReading, selectFile, removeFile, onValuesChange, collect],
   )
 }
@@ -216,7 +235,7 @@ export function InvoiceFields({
     try {
       await onDiscardFiled?.()
       // With the file still chosen, correcting what was typed is enough.
-      if (!capture.hasFile) capture.reset()
+      if (!capture.file) capture.reset()
     } catch (e) {
       void message.error(extractError(e).detail)
     } finally {
@@ -274,6 +293,8 @@ export function InvoiceFields({
             return false
           }}
           onRemove={capture.removeFile}
+          // The fields can be hidden and shown again; the chosen file stays chosen.
+          fileList={capture.file ? [{ uid: 'invoice', name: capture.file.name }] : []}
           accept="application/pdf,image/*"
         >
           <Typography.Link>

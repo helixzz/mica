@@ -4,33 +4,25 @@ import {
   LinkOutlined,
   SyncOutlined,
   ThunderboltOutlined,
-  UploadOutlined,
 } from '@ant-design/icons'
 import {
   Alert,
   Badge,
   Button,
-  DatePicker,
   Input,
-  InputNumber,
-  Modal,
-  Radio,
   Segmented,
-  Select,
   Space,
   Table,
   Tabs,
   Typography,
-  Upload,
   message,
 } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
-import dayjs, { type Dayjs } from 'dayjs'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
 
-import { api, type InvoiceListRow, type PaymentRecord } from '@/api'
+import { api, type PaymentRecord } from '@/api'
 import { extractError } from '@/api/client'
 import {
   feishuPaymentApi,
@@ -45,6 +37,7 @@ import {
   FeishuPaymentApprovalModal,
   LinkFeishuApprovalModal,
 } from '@/components/FeishuPayment'
+import { PaymentAttachInvoiceModal } from '@/components/PaymentAttachInvoiceModal'
 import {
   ResourcePreviewLink,
   buildInitialEntityPreview,
@@ -91,18 +84,6 @@ export function PaymentsPage() {
 
   // Attach invoice modal (supports both linking existing invoice & uploading a new one)
   const [attaching, setAttaching] = useState<PaymentRecord | null>(null)
-  const [attachMode, setAttachMode] = useState<'existing' | 'upload'>('existing')
-  const [existingInvoices, setExistingInvoices] = useState<InvoiceListRow[]>([])
-  const [selectedExistingInvoiceId, setSelectedExistingInvoiceId] = useState<string | null>(null)
-  const [attachFile, setAttachFile] = useState<File | null>(null)
-  const [attachDocId, setAttachDocId] = useState<string | null>(null)
-  const [attachNumber, setAttachNumber] = useState('')
-  const [attachDate, setAttachDate] = useState<Dayjs>(dayjs())
-  const [attachAmount, setAttachAmount] = useState<number | null>(null)
-  const [attachSubtotal, setAttachSubtotal] = useState<number | null>(null)
-  const [attachTax, setAttachTax] = useState<number | null>(null)
-  const [attachExtracting, setAttachExtracting] = useState(false)
-  const [attachingBusy, setAttachingBusy] = useState(false)
 
   // Feishu payment approval tabs state
   const [approvals, setApprovals] = useState<FeishuPaymentApproval[]>([])
@@ -172,7 +153,7 @@ export function PaymentsPage() {
     if (!deepAttachId || rows.length === 0 || attaching !== null) return
     const match = rows.find((r) => r.id === deepAttachId)
     if (match && !match.invoice_id) {
-      void openAttach(match)
+      setAttaching(match)
       setSearchParams(
         (prev) => {
           const next = new URLSearchParams(prev)
@@ -241,130 +222,6 @@ export function PaymentsPage() {
       void message.error(extractError(e).detail)
     } finally {
       setSyncingAll(false)
-    }
-  }
-
-  const openAttach = async (payment: PaymentRecord) => {
-    setAttaching(payment)
-    setAttachFile(null)
-    setAttachDocId(null)
-    setAttachNumber('')
-    setAttachDate(dayjs())
-    setAttachAmount(Number(payment.amount))
-    setAttachSubtotal(null)
-    setAttachTax(null)
-    setAttachExtracting(false)
-    setSelectedExistingInvoiceId(null)
-    try {
-      const [parentSupplierId, invs] = await Promise.all([
-        payment.po_id
-          ? api.getPO(payment.po_id).then((p) => p.supplier_id).catch(() => null)
-          : payment.contract_id
-            ? api.getContract(payment.contract_id).then((c) => c.supplier_id).catch(() => null)
-            : Promise.resolve(null),
-        api.listInvoices(),
-      ])
-      const usable = invs.filter(
-        (i) => i.status !== 'cancelled' && (!parentSupplierId || i.supplier_id === parentSupplierId),
-      )
-      setExistingInvoices(usable)
-      setAttachMode(usable.length > 0 ? 'existing' : 'upload')
-    } catch {
-      setExistingInvoices([])
-      setAttachMode('upload')
-    }
-  }
-
-  const handleAttachFileSelected = async (selected: File) => {
-    setAttachFile(selected)
-    setAttachDocId(null)
-    setAttachExtracting(true)
-    try {
-      const uploaded = await api.uploadDocument(selected, 'invoice')
-      setAttachDocId(uploaded.id)
-      const ex = await api.extractInvoice(uploaded.id)
-      const fn20 = selected.name.match(/(?<!\d)(\d{20})(?!\d)/)?.[1]
-      const invNum =
-        fn20 && (!ex.invoice_number || fn20.startsWith(ex.invoice_number) || ex.invoice_number.length < 20)
-          ? fn20
-          : ex.invoice_number
-      if (invNum) setAttachNumber(invNum)
-      if (ex.invoice_date && /^\d{4}-\d{1,2}-\d{1,2}$/.test(ex.invoice_date)) {
-        setAttachDate(dayjs(ex.invoice_date))
-      }
-      if (ex.total_amount && Number(ex.total_amount) > 0) setAttachAmount(Number(ex.total_amount))
-      if (ex.subtotal && Number(ex.subtotal) > 0) setAttachSubtotal(Number(ex.subtotal))
-      if (ex.tax_amount && Number(ex.tax_amount) >= 0) setAttachTax(Number(ex.tax_amount))
-      if (invNum || ex.total_amount) {
-        void message.success(t('message.invoice_date_from_ai'))
-      }
-    } catch {
-      // Fall back silently to manual inputs.
-    } finally {
-      setAttachExtracting(false)
-    }
-  }
-
-  const submitAttach = async () => {
-    if (!attaching) return
-    setAttachingBusy(true)
-    try {
-      if (attachMode === 'existing') {
-        if (!selectedExistingInvoiceId) {
-          void message.warning(t('feishu.payment.select_existing_invoice'))
-          setAttachingBusy(false)
-          return
-        }
-        await api.attachPaymentInvoice(attaching.id, selectedExistingInvoiceId)
-      } else {
-        if (!attachFile || !attachNumber.trim()) {
-          void message.warning(t('pay.attach_required'))
-          setAttachingBusy(false)
-          return
-        }
-        const po = attaching.po_id ? await api.getPO(attaching.po_id) : null
-        const contractObj =
-          !po && attaching.contract_id ? await api.getContract(attaching.contract_id) : null
-        const resolvedSupplierId = po?.supplier_id ?? contractObj?.supplier_id
-        if (!resolvedSupplierId) {
-          void message.error(t('error.unexpected'))
-          setAttachingBusy(false)
-          return
-        }
-        const docId = attachDocId || (await api.uploadDocument(attachFile, 'invoice')).id
-        const unitPrice =
-          attachSubtotal != null && attachTax != null
-            ? attachSubtotal
-            : (attachAmount ?? Number(attaching.amount))
-        const taxAmount = attachSubtotal != null && attachTax != null ? attachTax : 0
-        const singlePoItem = po && po.items?.length === 1 ? po.items[0] : null
-        const created = await api.createInvoice({
-          supplier_id: resolvedSupplierId,
-          contract_id: !po ? attaching.contract_id : undefined,
-          currency: attaching.currency,
-          invoice_number: attachNumber.trim(),
-          invoice_date: attachDate.format('YYYY-MM-DD'),
-          attachment_document_ids: [docId],
-          lines: [
-            {
-              line_type: !po ? 'service' : singlePoItem ? 'product' : 'note',
-              po_item_id: singlePoItem?.id,
-              item_name: singlePoItem?.item_name || t('pay.execution_line'),
-              qty: 1,
-              unit_price: unitPrice,
-              tax_amount: taxAmount,
-            },
-          ],
-        })
-        await api.attachPaymentInvoice(attaching.id, created.invoice.id)
-      }
-      void message.success(t('pay.invoice_attached'))
-      setAttaching(null)
-      loadRecords()
-    } catch (e) {
-      void message.error(extractError(e).detail)
-    } finally {
-      setAttachingBusy(false)
     }
   }
 
@@ -461,7 +318,7 @@ export function PaymentsPage() {
               </Typography.Text>
             )}
             {canAttachInvoice && (
-              <Button size="small" type="link" style={{ padding: 0 }} onClick={() => void openAttach(r)}>
+              <Button size="small" type="link" style={{ padding: 0 }} onClick={() => setAttaching(r)}>
                 {t('pay.attach_invoice')}
               </Button>
             )}
@@ -825,83 +682,14 @@ export function PaymentsPage() {
         }}
       />
 
-      <Modal
-        title={t('pay.attach_invoice')}
-        open={attaching !== null}
-        onCancel={() => setAttaching(null)}
-        onOk={submitAttach}
-        confirmLoading={attachingBusy}
-        okText={t('pay.attach_invoice')}
-        cancelText={t('button.cancel')}
-        destroyOnHidden
-      >
-        <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-          <Radio.Group
-            value={attachMode}
-            onChange={(e) => setAttachMode(e.target.value)}
-            optionType="button"
-            buttonStyle="solid"
-          >
-            <Radio.Button value="existing">{t('feishu.payment.attach_mode_existing')}</Radio.Button>
-            <Radio.Button value="upload">{t('feishu.payment.attach_mode_upload')}</Radio.Button>
-          </Radio.Group>
-
-          {attachMode === 'existing' ? (
-            <Select
-              showSearch
-              style={{ width: '100%' }}
-              optionFilterProp="label"
-              placeholder={t('feishu.payment.select_existing_invoice')}
-              value={selectedExistingInvoiceId || undefined}
-              onChange={(val) => setSelectedExistingInvoiceId(val)}
-              options={existingInvoices.map((inv) => ({
-                value: inv.id,
-                label: `${inv.invoice_number} (${inv.internal_number}) · ${inv.currency} ${inv.total_amount}`,
-              }))}
-            />
-          ) : (
-            <>
-              <Upload
-                maxCount={1}
-                accept="application/pdf,image/*"
-                beforeUpload={(selected) => {
-                  void handleAttachFileSelected(selected)
-                  return false
-                }}
-                onRemove={() => {
-                  setAttachFile(null)
-                  setAttachDocId(null)
-                }}
-              >
-                <Button icon={<UploadOutlined />} loading={attachExtracting}>
-                  {attachExtracting ? t('message.ai_thinking') : t('pay.invoice_upload')}
-                </Button>
-              </Upload>
-              <Input
-                placeholder={t('field.invoice_number')}
-                value={attachNumber}
-                onChange={(e) => setAttachNumber(e.target.value)}
-              />
-              <DatePicker
-                style={{ width: '100%' }}
-                value={attachDate}
-                onChange={(d) => d && setAttachDate(d)}
-                placeholder={t('field.invoice_date')}
-              />
-              <InputNumber
-                style={{ width: '100%' }}
-                value={attachAmount ?? undefined}
-                onChange={(value) => {
-                  setAttachAmount(value === null ? null : Number(value))
-                  setAttachSubtotal(null)
-                  setAttachTax(null)
-                }}
-                placeholder={t('field.invoice_amount')}
-              />
-            </>
-          )}
-        </Space>
-      </Modal>
+      <PaymentAttachInvoiceModal
+        payment={attaching}
+        onClose={() => setAttaching(null)}
+        onAttached={() => {
+          setAttaching(null)
+          loadRecords()
+        }}
+      />
     </Space>
   )
 }
