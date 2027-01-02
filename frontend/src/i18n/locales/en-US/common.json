@@ -2250,7 +2250,15 @@
     "search_placeholder": "Search payment no. / contract / PO / ref",
     "schedule_load_failed": "The payment schedule could not be loaded. A new one cannot be created until it is, because that would replace existing installments",
     "approvals_load_failed": "Feishu payment approvals could not be checked. Paying, editing, deleting and new schedules are locked",
-    "approval_unknown": "Unknown"
+    "approval_unknown": "Unknown",
+    "invoice_subtotal": "Amount excl. tax",
+    "invoice_tax": "Tax",
+    "invoice_total": "Total incl. tax",
+    "invoice_amounts_help": "Enter what the invoice says; it may differ from this payment. Enter 0 as tax for a tax-free invoice.",
+    "invoice_tax_required": "Enter the tax, or 0 if there is none",
+    "invoice_amount_invalid": "Enter a valid amount with at most two decimals",
+    "invoice_amounts_disagree": "Amount excl. tax + tax = {{sum}}, which is not the total",
+    "invoice_total_rounded": "The invoice is recorded as amount excl. tax + tax, a total of {{sum}}"
   },
   "price_source": {
     "manual": "Manual",

@@ -64,6 +64,7 @@ beforeEach(() => {
   vi.spyOn(api, 'getContract').mockResolvedValue({
     id: 'c-1',
     total_amount: '10000.00',
+    currency: 'USD',
     supplier_id: 'sup-contract',
   } as never)
   vi.spyOn(api, 'getPO').mockResolvedValue({
@@ -426,6 +427,9 @@ describe('PaymentScheduleTab: paying', () => {
     vi.spyOn(api, 'extractInvoice').mockResolvedValue({
       invoice_number: 'INV-77',
       invoice_date: '2026-04-03',
+      subtotal: '2654.87',
+      tax_amount: '345.13',
+      total_amount: '3000.00',
     } as never)
     await openExecute()
     fireEvent.click(screen.getByText('pay.timing_prepaid'))
@@ -435,7 +439,6 @@ describe('PaymentScheduleTab: paying', () => {
     )
   }
 
-  // What the invoice line carries (tax!) is deliberately not asserted here.
   it('files the invoice under the supplier of the contract before it pays', async () => {
     await setup([instalment()])
     const invoice = vi
@@ -450,9 +453,20 @@ describe('PaymentScheduleTab: paying', () => {
     expect(invoice).toHaveBeenCalledWith(
       expect.objectContaining({
         supplier_id: 'sup-contract',
+        contract_id: 'c-1',
+        currency: 'USD',
         invoice_number: 'INV-77',
         invoice_date: '2026-04-03',
         attachment_document_ids: ['doc-1'],
+        lines: [
+          {
+            line_type: 'note',
+            item_name: 'Down payment',
+            qty: 1,
+            unit_price: '2654.87',
+            tax_amount: '345.13',
+          },
+        ],
       }),
     )
     expect(execute).toHaveBeenCalledWith('c-1', 1, {

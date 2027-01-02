@@ -35,3 +35,21 @@ export function splitByPercent(total: bigint, percents: number[]): bigint[] {
     .map((percent) => ((total * BigInt(percent) + 50n * CENT) / (100n * CENT)) * CENT)
   return [...parts, parts.reduce((rest, part) => rest - part, total)]
 }
+
+const trimZeros = (decimal: string): string => decimal.replace(/\.?0+$/, '')
+
+/** Quantity as a decimal string, without trailing zeros. */
+export const fromQtyUnits = (units: bigint): string => trimZeros(fromUnits(units))
+
+const PRICE_SCALE = 12n
+
+/**
+ * The unit price that multiplies back to exactly this subtotal. The backend rounds
+ * qty * price to 4 decimals, so 12 decimals are enough for any quantity below 10^8
+ * although most divisions never end.
+ */
+export function unitPriceFor(subtotal: bigint, qty: bigint): string {
+  const scaled = (subtotal * 10n ** PRICE_SCALE + qty / 2n) / qty
+  const digits = scaled.toString().padStart(Number(PRICE_SCALE) + 1, '0')
+  return trimZeros(`${digits.slice(0, -Number(PRICE_SCALE))}.${digits.slice(-Number(PRICE_SCALE))}`)
+}

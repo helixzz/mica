@@ -48,6 +48,7 @@ import {
   LinkFeishuApprovalModal,
 } from '@/components/FeishuPayment'
 import { PaymentExecuteModal, type InvoiceTiming } from '@/components/PaymentExecuteModal'
+import type { CapturedInvoice } from '@/components/PaymentInvoiceFields'
 import { MonoId } from '@/components/ui/Mono'
 import { StatusTag as UnifiedStatusTag } from '@/components/ui/StatusTag'
 import { extractError, type ApiError } from '@/api/client'
@@ -325,43 +326,38 @@ export function PaymentScheduleTab({
 
   const submitExecution = async ({
     invoice_timing,
-    file,
-    invoice_number,
-    invoice_date,
-    amount,
+    invoice,
   }: {
     invoice_timing: InvoiceTiming
-    file: File | null
-    invoice_number?: string
-    invoice_date?: string
-    amount?: number
+    invoice: CapturedInvoice | null
   }) => {
     if (!executing) return
     const parent = parentOf(executing)
 
     let invoiceId: string | undefined
-    if (invoice_timing === 'prepaid' && file) {
+    if (invoice) {
       const owner =
         'contractId' in parent
           ? await api.getContract(parent.contractId)
           : await api.getPO(parent.poId)
-      const supplierId = owner.supplier_id
-      if (!supplierId) {
+      if (!owner.supplier_id) {
         throw new Error(t('pay.supplier_missing'))
       }
 
-      const document = await api.uploadDocument(file, 'invoice')
       const created = await api.createInvoice({
-        supplier_id: supplierId,
-        invoice_number: invoice_number ?? '',
-        invoice_date: invoice_date ?? new Date().toISOString().slice(0, 10),
-        attachment_document_ids: [document.id],
+        supplier_id: owner.supplier_id,
+        contract_id: executing.contract_id,
+        currency: owner.currency,
+        invoice_number: invoice.invoice_number,
+        invoice_date: invoice.invoice_date,
+        attachment_document_ids: [invoice.document_id],
         lines: [
           {
             line_type: 'note',
             item_name: executing.label || t('pay.execution_line'),
             qty: 1,
-            unit_price: amount ?? Number(executing.planned_amount),
+            unit_price: invoice.subtotal,
+            tax_amount: invoice.tax_amount,
           },
         ],
       })

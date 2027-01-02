@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { fromUnits, splitByPercent, toUnits } from './money'
+import { fromUnits, splitByPercent, toUnits, unitPriceFor } from './money'
 
 describe('money', () => {
   it('reads and writes amounts exactly', () => {
@@ -35,5 +35,20 @@ describe('money', () => {
 
     expect(result.map(fromUnits)).toEqual(parts)
     expect(result.reduce((sum, part) => sum + part, 0n)).toBe(toUnits(total))
+  })
+
+  it('finds a unit price that gives the subtotal back exactly', () => {
+    expect(unitPriceFor(toUnits('100')!, toUnits('3')!)).toBe('33.333333333333')
+    expect(unitPriceFor(toUnits('600')!, toUnits('0.3')!)).toBe('2000')
+
+    for (const subtotal of ['100', '0.01', '10000000.01', '88495.58']) {
+      for (const qty of ['3', '0.3', '7', '1.5', '999999.9999', '0.0001']) {
+        // What the backend stores: (qty * unit_price) rounded to 4 decimals.
+        const [whole, fraction = ''] = unitPriceFor(toUnits(subtotal)!, toUnits(qty)!).split('.')
+        const price = BigInt(whole + fraction.padEnd(12, '0'))
+        const stored = (price * toUnits(qty)! + 5n * 10n ** 11n) / 10n ** 12n
+        expect(fromUnits(stored)).toBe(fromUnits(toUnits(subtotal)!))
+      }
+    }
   })
 })
