@@ -114,18 +114,18 @@ async def attach_pr_current_approver(db: AsyncSession, out: PROut) -> PROut:
     if inst is None or inst.status != "pending":
         return out
     pending = [
-        t
-        for t in (inst.tasks or [])
-        if t.status == "pending" and t.stage_order == inst.current_stage
+        task
+        for task in (inst.tasks or [])
+        if task.status == "pending" and task.stage_order == inst.current_stage
     ]
     if not pending:
-        pending = [t for t in (inst.tasks or []) if t.status == "pending"]
+        pending = [task for task in (inst.tasks or []) if task.status == "pending"]
     if pending:
         out.current_approval_stage = pending[0].stage_name
         names: list[str] = []
         seen: set[str] = set()
-        for t in pending:
-            name = t.assignee.display_name if t.assignee else None
+        for task in pending:
+            name = task.assignee.display_name if task.assignee else None
             if name and name not in seen:
                 seen.add(name)
                 names.append(name)

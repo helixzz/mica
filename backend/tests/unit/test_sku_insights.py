@@ -251,12 +251,14 @@ async def test_supplier_comparison_with_po_data_aggregates_by_supplier(seeded_db
 
     assert comparison == [
         {
+            "supplier_id": str(lower_supplier.id),
             "supplier_name": lower_supplier.name,
             "avg_price": 90.0,
             "count": 1,
             "last_date": (now - timedelta(days=8)).date().isoformat(),
         },
         {
+            "supplier_id": str(higher_supplier.id),
             "supplier_name": higher_supplier.name,
             "avg_price": 105.0,
             "count": 2,
@@ -308,6 +310,7 @@ async def test_get_insights_with_po_purchase_history_returns_history_and_stats(s
     assert insights["market_stats"] is None
     assert insights["supplier_comparison"] == [
         {
+            "supplier_id": str(supplier.id),
             "supplier_name": supplier.name,
             "avg_price": 110.0,
             "count": 2,
