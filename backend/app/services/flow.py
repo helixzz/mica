@@ -593,6 +593,16 @@ async def update_contract(
             setattr(contract, field, value)
             changed[field] = (previous, value)
 
+    if (
+        "monthly_budget_cap" in changed
+        and changed["monthly_budget_cap"][0]
+        and not contract.monthly_budget_cap
+        and contract.auto_confirm_fixed
+    ):
+        # Same rule as amending: without the cap a raised rent would become payable unseen.
+        contract.auto_confirm_fixed = False
+        changed["auto_confirm_fixed"] = (True, False)
+
     if not changed:
         return contract
 

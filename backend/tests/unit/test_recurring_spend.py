@@ -843,3 +843,22 @@ async def test_expected_amount_cannot_be_cleared(seeded_db_session):
             422,
             "contract.estimated_period_amount_required",
         )
+
+
+@pytest.mark.parametrize("no_cap", [None, Decimal("0")])
+async def test_editing_the_cap_away_stops_automatic_confirmation(seeded_db_session, no_cap):
+    """The plain edit endpoint must not be a way around the rule for amending."""
+    db = seeded_db_session
+    alice, contract = await _fixed_contract(
+        db, auto_confirm_fixed=True, monthly_budget_cap=Decimal("25000")
+    )
+
+    raised = await flow_svc.update_contract(
+        db, alice, contract.id, {"monthly_budget_cap": Decimal("30000")}
+    )
+    assert raised.auto_confirm_fixed is True
+
+    edited = await flow_svc.update_contract(
+        db, alice, contract.id, {"monthly_budget_cap": no_cap, "auto_confirm_fixed": True}
+    )
+    assert edited.auto_confirm_fixed is False
