@@ -262,7 +262,12 @@ export function PaymentScheduleTab({
   }
 
   const saveSchedule = async () => {
-    const values = await form.validateFields()
+    let values
+    try {
+      values = await form.validateFields()
+    } catch {
+      return // The form shows what is missing.
+    }
     const items = (values.items || []).map(
       (row: Record<string, unknown>, idx: number) => ({
         installment_no: idx + 1,

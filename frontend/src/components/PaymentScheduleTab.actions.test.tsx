@@ -8,7 +8,6 @@ import {
   apiError,
   chooseFile,
   deferred,
-  ignoreUnhandledFormValidation,
   pickOption,
   setupStaticPopups,
   type,
@@ -229,19 +228,14 @@ describe('PaymentScheduleTab: planning', () => {
   })
 
   it('does not save an instalment without a name and an amount', async () => {
-    const restore = ignoreUnhandledFormValidation()
-    try {
-      await setup([])
-      const create = vi.spyOn(api, 'createPaymentSchedule').mockResolvedValue([])
-      await openNew()
+    await setup([])
+    const create = vi.spyOn(api, 'createPaymentSchedule').mockResolvedValue([])
+    await openNew()
 
-      save()
+    save()
 
-      await waitFor(() => expect(screen.getAllByText('validation.required')).toHaveLength(2))
-      expect(create).not.toHaveBeenCalled()
-    } finally {
-      restore()
-    }
+    await waitFor(() => expect(screen.getAllByText('validation.required')).toHaveLength(2))
+    expect(create).not.toHaveBeenCalled()
   })
 
   it('changes one instalment without touching what was left alone', async () => {

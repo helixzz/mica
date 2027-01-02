@@ -1,7 +1,7 @@
 import { Alert, DatePicker, Form, Input, InputNumber, Modal, Radio, Space, Typography, Upload, message } from 'antd'
 import { InboxOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { api, type PaymentScheduleItem } from '@/api'
@@ -47,6 +47,8 @@ export function PaymentExecuteModal({
   const [timing, setTiming] = useState<InvoiceTiming>(defaultTiming)
   const [file, setFile] = useState<File | null>(null)
   const [extracting, setExtracting] = useState(false)
+  // State alone is too late for a double click: validation is asynchronous.
+  const submittingRef = useRef(false)
   const [submitting, setSubmitting] = useState(false)
 
   useEffect(() => {
@@ -94,15 +96,24 @@ export function PaymentExecuteModal({
       void message.warning(t('pay.invoice_file_required'))
       return
     }
-    const values = timing === 'prepaid' ? await form.validateFields() : {}
+    if (submittingRef.current) return
+    submittingRef.current = true
     setSubmitting(true)
     try {
+      let values: Record<string, unknown> = {}
+      if (timing === 'prepaid') {
+        try {
+          values = await form.validateFields()
+        } catch {
+          return // The form shows what is missing.
+        }
+      }
       // Filing the invoice needs the supplier, which only the parent knows (the
       // schedule may belong to an order or to a contract), so hand the pieces up.
       await onSubmit({
         invoice_timing: timing,
         file: timing === 'prepaid' ? file : null,
-        invoice_number: values.invoice_number,
+        invoice_number: values.invoice_number as string | undefined,
         invoice_date: values.invoice_date
           ? (values.invoice_date as dayjs.Dayjs).format('YYYY-MM-DD')
           : undefined,
@@ -111,6 +122,7 @@ export function PaymentExecuteModal({
     } catch (e) {
       void message.error(extractError(e).detail)
     } finally {
+      submittingRef.current = false
       setSubmitting(false)
     }
   }

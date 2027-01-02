@@ -7,7 +7,6 @@ import {
   apiError,
   chooseFile,
   deferred,
-  ignoreUnhandledFormValidation,
   setupStaticPopups,
   type,
   typeDate,
@@ -88,18 +87,13 @@ describe('PaymentExecuteModal', () => {
   })
 
   it('does not pay invoice-first without an invoice number', async () => {
-    const restore = ignoreUnhandledFormValidation()
-    try {
-      const onSubmit = setup('prepaid')
-      await chooseAndRead(new File(['x'], 'invoice.pdf'))
+    const onSubmit = setup('prepaid')
+    await chooseAndRead(new File(['x'], 'invoice.pdf'))
 
-      pay()
+    pay()
 
-      expect(await screen.findByText('error.required')).toBeInTheDocument()
-      expect(onSubmit).not.toHaveBeenCalled()
-    } finally {
-      restore()
-    }
+    expect(await screen.findByText('error.required')).toBeInTheDocument()
+    expect(onSubmit).not.toHaveBeenCalled()
   })
 
   it('fills the form from the invoice, and passes on what the buyer corrected', async () => {
