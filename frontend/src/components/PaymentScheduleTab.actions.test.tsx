@@ -492,6 +492,39 @@ describe('PaymentScheduleTab: what each instalment allows', () => {
     }
   })
 
+  it('locks everything while the approvals are unknown, and unlocks after a retry', async () => {
+    vi.mocked(feishuPaymentApi.listApprovals)
+      .mockRejectedValueOnce(apiError(502, 'Gateway down'))
+      .mockResolvedValue([])
+    await setup([items[0]])
+
+    expect(screen.getByText('pay.approvals_load_failed')).toBeInTheDocument()
+    expect(screen.getByText('Gateway down')).toBeInTheDocument()
+    expect(within(rowOf('Open')).getByText('pay.approval_unknown')).toBeInTheDocument()
+    expect(launchIn('Open')).not.toBeInTheDocument()
+    expect(within(rowOf('Open')).getByRole('checkbox')).toBeDisabled()
+    expect(screen.getByRole('button', { name: /new_schedule/ })).toBeDisabled()
+    const entry = await openMenu('Open')
+    expect(entry(/link_existing/)).toBeUndefined()
+    for (const text of [/manual_execute/, /button\.edit/, /button\.delete/]) {
+      expect(entry(text)).toHaveAttribute('aria-disabled', 'true')
+    }
+
+    fireEvent.click(screen.getByRole('button', { name: 'error.retry' }))
+
+    await waitFor(() => expect(launchIn('Open')).toBeInTheDocument())
+    expect(screen.queryByText('pay.approvals_load_failed')).not.toBeInTheDocument()
+    expect(within(rowOf('Open')).getByRole('checkbox')).toBeEnabled()
+  })
+
+  it('does not alarm a reader who may not see approvals', async () => {
+    vi.mocked(feishuPaymentApi.listApprovals).mockRejectedValue(apiError(403, 'Forbidden'))
+    await setup([items[0]], { contractId: 'c-1', canWrite: false })
+
+    expect(screen.queryByText('pay.approvals_load_failed')).not.toBeInTheDocument()
+    expect(within(rowOf('Open')).getByText('pay.approval_unknown')).toBeInTheDocument()
+  })
+
   it('does not offer to delete an instalment that is partly paid', async () => {
     await setup([items[2]])
 

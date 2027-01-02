@@ -2248,7 +2248,9 @@
     "attach_required": "Please select an invoice file and enter the invoice number",
     "invoice_attached": "Invoice attached to payment record",
     "search_placeholder": "Search payment no. / contract / PO / ref",
-    "schedule_load_failed": "The payment schedule could not be loaded. A new one cannot be created until it is, because that would replace existing installments"
+    "schedule_load_failed": "The payment schedule could not be loaded. A new one cannot be created until it is, because that would replace existing installments",
+    "approvals_load_failed": "Feishu payment approvals could not be checked. Paying, editing, deleting and new schedules are locked",
+    "approval_unknown": "Unknown"
   },
   "price_source": {
     "manual": "Manual",

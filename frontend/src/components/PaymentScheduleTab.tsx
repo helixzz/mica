@@ -50,7 +50,7 @@ import {
 import { PaymentExecuteModal, type InvoiceTiming } from '@/components/PaymentExecuteModal'
 import { MonoId } from '@/components/ui/Mono'
 import { StatusTag as UnifiedStatusTag } from '@/components/ui/StatusTag'
-import { extractError } from '@/api/client'
+import { extractError, type ApiError } from '@/api/client'
 import { fmtAmount, fmtAmountNode, fmtDateNode, getCurrencySymbol } from '@/utils/format'
 import { canGeneratePaymentForm, downloadFinancePaymentForm } from '@/utils/paymentForm'
 
@@ -142,6 +142,9 @@ export function PaymentScheduleTab({
   } | null>(null)
   const [executing, setExecuting] = useState<PaymentScheduleItem | null>(null)
   const [feishuApprovals, setFeishuApprovals] = useState<FeishuPaymentApproval[]>([])
+  // Null while the approvals are known, otherwise why they are not.
+  const [approvalsError, setApprovalsError] = useState<ApiError | null>(null)
+  const approvalsUnknown = approvalsError !== null
   const [selectedScheduleIds, setSelectedScheduleIds] = useState<string[]>([])
   const [launchScheduleIds, setLaunchScheduleIds] = useState<string[]>([])
   const [linkScheduleIds, setLinkScheduleIds] = useState<string[]>([])
@@ -208,12 +211,14 @@ export function PaymentScheduleTab({
         contractId ? api.getPaymentSchedule(contractId) : api.getPOPaymentSchedule(poId!),
         feishuPaymentApi
           .listApprovals(contractId ? { contract_id: contractId } : { po_id: poId })
-          .catch(() => [] as FeishuPaymentApproval[]),
+          .catch((e: unknown) => extractError(e)),
       ])
       if (loadSeq.current !== seq) return
       setLoadError(null)
       setSchedule(data)
-      setFeishuApprovals(approvals)
+      // "Could not ask" is not "no approval": keep everything locked until we know.
+      setApprovalsError(Array.isArray(approvals) ? null : approvals)
+      setFeishuApprovals(Array.isArray(approvals) ? approvals : [])
     } catch (e) {
       if (loadSeq.current !== seq) return
       setSchedule(null)
@@ -434,6 +439,9 @@ export function PaymentScheduleTab({
       width: 170,
       render: (_, r) => {
         const appr = approvalByScheduleId.get(r.id)
+        if (!appr && approvalsUnknown) {
+          return <Typography.Text type="secondary">{t('pay.approval_unknown')}</Typography.Text>
+        }
         if (!appr) return <Typography.Text type="secondary">—</Typography.Text>
         return (
           <Button
@@ -458,17 +466,20 @@ export function PaymentScheduleTab({
         const appr = approvalByScheduleId.get(r.id)
         const hasActiveApproval =
           appr !== undefined && !['rejected', 'canceled'].includes(appr.business_stage)
-        const lockedHint = hasActiveApproval
-          ? t('feishu.payment.locked_during_approval', {
-              number: appr.serial_number || appr.instance_code.slice(0, 10),
-            })
-          : undefined
+        const locked = approvalsUnknown || hasActiveApproval
+        const lockedHint = approvalsUnknown
+          ? t('pay.approvals_load_failed')
+          : hasActiveApproval
+            ? t('feishu.payment.locked_during_approval', {
+                number: appr.serial_number || appr.instance_code.slice(0, 10),
+              })
+            : undefined
 
-        const showFeishuPrimary = canWrite && r.status !== 'paid' && !hasActiveApproval
+        const showFeishuPrimary = canWrite && r.status !== 'paid' && !locked
         const menuItems: MenuProps['items'] = []
 
         if (canWrite && r.status !== 'paid') {
-          if (!hasActiveApproval) {
+          if (!locked) {
             menuItems.push({
               key: 'link_feishu',
               icon: <LinkOutlined />,
@@ -481,14 +492,14 @@ export function PaymentScheduleTab({
               key: 'manual_execute',
               icon: <SendOutlined />,
               label: t('feishu.payment.manual_execute'),
-              disabled: hasActiveApproval,
+              disabled: locked,
               onClick: () => handleExecute(r),
             },
             {
               key: 'edit',
               icon: <EditOutlined />,
               label: t('button.edit'),
-              disabled: hasActiveApproval,
+              disabled: locked,
               onClick: () => handleEdit(r),
             },
           )
@@ -500,7 +511,7 @@ export function PaymentScheduleTab({
                 icon: <DeleteOutlined />,
                 label: t('button.delete'),
                 danger: true,
-                disabled: hasActiveApproval,
+                disabled: locked,
                 onClick: () => handleDelete(r),
               },
             )
@@ -613,12 +624,23 @@ export function PaymentScheduleTab({
         </>
       )}
 
+      {/* A reader without access to approvals has nothing to lock. */}
+      {schedule !== null && approvalsUnknown && (canWrite || approvalsError.status !== 403) && (
+        <Alert
+          type="error"
+          showIcon
+          message={t('pay.approvals_load_failed')}
+          description={approvalsError.detail}
+          action={retryButton}
+        />
+      )}
+
       <Card
         title={t('contract.schedule_details')}
         extra={
           canWrite && (
             <Space wrap>
-              {selectedScheduleIds.length > 0 && (
+              {selectedScheduleIds.length > 0 && !approvalsUnknown && (
                 <>
                   <Button
                     icon={<ThunderboltOutlined />}
@@ -639,7 +661,7 @@ export function PaymentScheduleTab({
                 icon={<PlusOutlined />}
                 // Saving a plan deletes the planned rows it replaces, so the buyer must
                 // be able to see them first.
-                disabled={schedule === null}
+                disabled={schedule === null || approvalsUnknown}
                 onClick={() => {
                   setEditingItem(null)
                   form.resetFields()
@@ -680,7 +702,7 @@ export function PaymentScheduleTab({
                       const busy =
                         appr !== undefined &&
                         !['rejected', 'canceled'].includes(appr.business_stage)
-                      return { disabled: r.status === 'paid' || busy }
+                      return { disabled: r.status === 'paid' || approvalsUnknown || busy }
                     },
                   }
                 : undefined

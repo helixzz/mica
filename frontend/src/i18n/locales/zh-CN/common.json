@@ -2248,7 +2248,9 @@
     "attach_required": "请选择发票文件并填写发票号",
     "invoice_attached": "发票已关联到付款记录",
     "search_placeholder": "搜索付款号 / 合同 / PO / 流水号",
-    "schedule_load_failed": "付款计划加载失败；加载成功前不能新建计划，以免覆盖已有分期"
+    "schedule_load_failed": "付款计划加载失败；加载成功前不能新建计划，以免覆盖已有分期",
+    "approvals_load_failed": "无法确认飞书付款审批状态，付款、编辑、删除和新建计划已锁定",
+    "approval_unknown": "未知"
   },
   "price_source": {
     "manual": "手工录入",
