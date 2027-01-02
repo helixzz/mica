@@ -1459,6 +1459,14 @@ async def submit_payment_approval(
         schedule_ids = [UUID(str(item["schedule_id"])) for item in items]
         if len(set(schedule_ids)) != len(schedule_ids):
             raise HTTPException(400, "feishu.duplicate_schedule_in_request")
+        # Check under the row locks. Otherwise a second submission, a linked approval or
+        # a manual payment committed after the checks would pay the instalment twice.
+        await db.execute(
+            select(PaymentSchedule.id)
+            .where(PaymentSchedule.id.in_(schedule_ids))
+            .order_by(PaymentSchedule.id)
+            .with_for_update()
+        )
 
         active_conflict = (
             (
