@@ -334,6 +334,9 @@ async def replace_schedule(
     return created
 
 
+_CLEARABLE_FIELDS = frozenset({"planned_date", "trigger_description", "notes"})
+
+
 async def update_schedule_item(
     db: AsyncSession,
     installment_no: int,
@@ -350,7 +353,10 @@ async def update_schedule_item(
     await assert_no_active_approval(db, [item.id])
 
     for field, value in updates.items():
-        if value is not None and hasattr(item, field):
+        # Null clears an optional field. For the others it keeps meaning "unchanged".
+        if value is None and field not in _CLEARABLE_FIELDS:
+            continue
+        if hasattr(item, field):
             setattr(item, field, value)
 
     await db.flush()

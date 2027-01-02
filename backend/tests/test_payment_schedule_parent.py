@@ -1,8 +1,10 @@
 """An order and its contracts number their instalments independently."""
 
+from datetime import date
 from decimal import Decimal
 from uuid import uuid4
 
+import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -78,3 +80,30 @@ async def test_order_number_shared_with_a_contract_still_means_the_order_row(
     assert response.json()["id"] == str(case.schedules[1].id)
     await db_session.refresh(contract_row)
     assert contract_row.label == "Support"
+
+
+@pytest.mark.parametrize("contract_parent", [True, False], ids=["contract", "direct-po"])
+async def test_null_clears_optional_fields_and_omission_keeps_them(
+    db_session: AsyncSession, client: AsyncClient, contract_parent: bool
+) -> None:
+    case = await seed_execution_case(db_session, contract_parent)
+    row = case.schedules[1]
+    row.trigger_description = "on delivery"
+    row.notes = "keep"
+    await db_session.flush()
+
+    response = await client.put(
+        f"{case.route}/2",
+        headers=_headers(case),
+        json={"planned_date": None, "trigger_description": None, "label": None},
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert (body["planned_date"], body["trigger_description"]) == (None, None)
+    assert (body["label"], body["notes"]) == ("Installment 2", "keep")
+
+    response = await client.put(
+        f"{case.route}/3", headers=_headers(case), json={"planned_amount": "9999.99"}
+    )
+    assert response.json()["planned_date"] == date(2026, 9, 1).isoformat()

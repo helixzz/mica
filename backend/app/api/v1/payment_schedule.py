@@ -73,7 +73,7 @@ async def update_contract_schedule_item(
     item = await svc.update_schedule_item(
         db,
         installment_no,
-        body.model_dump(exclude_none=True),
+        body.model_dump(exclude_unset=True),
         contract_id=contract_id,
     )
     await db.commit()
@@ -176,7 +176,7 @@ async def update_po_schedule_item(
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     item = await svc.update_schedule_item(
-        db, installment_no, body.model_dump(exclude_none=True), po_id=po_id
+        db, installment_no, body.model_dump(exclude_unset=True), po_id=po_id
     )
     await db.commit()
     return item
