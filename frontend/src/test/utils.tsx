@@ -1,4 +1,5 @@
 import { ReactElement, ReactNode } from 'react'
+import { createCache, StyleProvider } from '@ant-design/cssinjs'
 import { render, RenderOptions } from '@testing-library/react'
 import { ConfigProvider } from 'antd'
 import { MemoryRouter } from 'react-router-dom'
@@ -14,6 +15,12 @@ i18n.use(initReactI18next).init({
   },
 })
 
+// AntD injects about 2000 CSS rules, and jsdom matches every one of them again on
+// the first getComputedStyle() after each DOM change. getByRole() and user-event
+// call it constantly, so a form test spent most of its time there and hit the 30s
+// limit on CI. Server mode keeps the rules in this cache, out of the document.
+const styleCache = createCache()
+
 interface Providers {
   route?: string
 }
@@ -25,7 +32,9 @@ function AllProviders({
   return (
     <MemoryRouter initialEntries={[route]}>
       <I18nextProvider i18n={i18n}>
-        <ConfigProvider>{children}</ConfigProvider>
+        <StyleProvider cache={styleCache} mock="server">
+          <ConfigProvider>{children}</ConfigProvider>
+        </StyleProvider>
       </I18nextProvider>
     </MemoryRouter>
   )

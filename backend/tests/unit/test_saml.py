@@ -120,6 +120,7 @@ async def test_upsert_saml_user_creates_new_user_with_default_role(seeded_db_ses
         locale="en-US",
     )
 
+    await seeded_db_session.commit()  # the ACS endpoint commits after the upsert
     persisted = (
         await seeded_db_session.execute(select(User).where(User.email == "new.user@example.com"))
     ).scalar_one()
@@ -248,6 +249,7 @@ async def test_upsert_saml_user_links_existing_local_user_by_email(seeded_db_ses
         locale="en-US",
     )
 
+    await seeded_db_session.commit()  # the ACS endpoint commits after the upsert
     refreshed = await _get_user(seeded_db_session, "alice")
     linked_audit = (
         (

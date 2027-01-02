@@ -5,7 +5,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
 from app.models import (
@@ -19,6 +19,7 @@ from app.models import (
     POStatus,
     PRFulfillmentLink,
     PRStatus,
+    PurchaseOrder,
     PurchaseRequisition,
     Supplier,
     User,
@@ -2211,6 +2212,50 @@ async def test_update_po_item_recomputes_amount_and_po_total(seeded_db_session):
     assert Decimal(str(refreshed_po.total_amount)) == original_po_total + delta
 
 
+async def test_update_po_item_persists_every_edited_field(seeded_db_session):
+    """The line itself must be saved, not only the PO total derived from it."""
+    from app.models import POItem
+
+    db = seeded_db_session
+    actor = await _get_user(db, "alice")
+    supplier = await _get_supplier(db)
+    pr = await _create_pr(db, actor, supplier.id)
+    await _mark_pr_approved(db, pr)
+    pos = await purchase_svc.convert_pr_to_po(db, actor, pr.id)
+    po_id, po_item_id = pos[0].id, pos[0].items[0].id
+
+    await purchase_svc.update_po_item(
+        db,
+        actor,
+        po_item_id,
+        qty=Decimal("7"),
+        unit_price=Decimal("90"),
+        item_name="Renamed",
+        specification="New spec",
+    )
+
+    # Select columns, so the answer comes from the database and not the identity map.
+    stored = (
+        await db.execute(
+            select(
+                POItem.qty,
+                POItem.unit_price,
+                POItem.amount,
+                POItem.item_name,
+                POItem.specification,
+            ).where(POItem.id == po_item_id)
+        )
+    ).one()
+    assert tuple(stored) == (Decimal("7"), Decimal("90"), Decimal("630"), "Renamed", "New spec")
+    line_total = (
+        await db.execute(select(func.sum(POItem.amount)).where(POItem.po_id == po_id))
+    ).scalar_one()
+    po_total = (
+        await db.execute(select(PurchaseOrder.total_amount).where(PurchaseOrder.id == po_id))
+    ).scalar_one()
+    assert po_total == line_total
+
+
 async def test_update_po_item_syncs_link_qty(seeded_db_session):
     db = seeded_db_session
     actor = await _get_user(db, "alice")
@@ -2685,6 +2730,24 @@ async def test_resource_activity_logs_rejects_unsupported_type(seeded_db_session
     assert "contract" in _ALLOWED_RESOURCE_TYPES
 
 
+async def test_close_po_returns_refreshed_relations(seeded_db_session):
+    from app.schemas import POOut
+
+    db = seeded_db_session
+    actor = await _get_user(db, "alice")
+    supplier = await _get_supplier(db)
+    pr = await _create_pr(db, actor, supplier.id)
+    await _mark_pr_approved(db, pr)
+    pos = await purchase_svc.convert_pr_to_po(db, actor, pr.id)
+    assert all(item.fulfillment_links for item in pos[0].items)
+
+    closed = await purchase_svc.close_po(db, actor, pos[0].id, reason="change entity")
+
+    out = POOut.model_validate(closed)
+    assert out.closed_by_name == actor.display_name
+    assert [item.fulfillment_links for item in out.items] == [[], []]
+
+
 async def _create_second_company(db, suffix: str | None = None) -> Company:
     tag = suffix or uuid4().hex[:6].upper()
     company = Company(code=f"SUB-{tag}", name_zh=f"子公司-{tag}", name_en=f"Sub-{tag}")
@@ -2913,7 +2976,9 @@ async def test_convert_pr_to_po_with_company_override(seeded_db_session):
     audit = (
         await db.execute(
             select(AuditLog)
-            .where(AuditLog.event_type == "po.created_from_pr", AuditLog.resource_id == str(pos[0].id))
+            .where(
+                AuditLog.event_type == "po.created_from_pr", AuditLog.resource_id == str(pos[0].id)
+            )
             .limit(1)
         )
     ).scalar_one()
@@ -2932,8 +2997,6 @@ async def test_update_pr_company_only_without_items(seeded_db_session):
     item_ids = [i.id for i in pr.items]
     await _mark_pr_approved(db, pr)
 
-    updated = await purchase_svc.update_pr(
-        db, admin, pr.id, PRUpdateIn(company_id=alt_company.id)
-    )
+    updated = await purchase_svc.update_pr(db, admin, pr.id, PRUpdateIn(company_id=alt_company.id))
     assert updated.company_id == alt_company.id
     assert [i.id for i in updated.items] == item_ids

@@ -384,6 +384,7 @@ export function PRFormFields({
         <Form.Item name="business_reason" style={{ marginBottom: 0 }}>
           <Input.TextArea
             autoSize={{ minRows: 3, maxRows: 8 }}
+            aria-label={t('field.business_reason')}
             placeholder={t('pr.business_reason_help')}
           />
         </Form.Item>

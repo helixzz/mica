@@ -58,7 +58,7 @@ test.describe('Purchase Requisitions', () => {
     const reasonInput = page.getByLabel(/business reason|业务原因|申请原因/i);
     await reasonInput.fill('Testing PR creation flow via Playwright E2E');
 
-    // The line item cards should be visible (Card layout, not Table)
+    // The form card, which holds the line items, should be visible
     await expect(page.locator('.ant-card').first()).toBeVisible({ timeout: 10_000 });
 
     // Verify the form has a submit/save button
@@ -73,13 +73,12 @@ test.describe('Purchase Requisitions', () => {
     // Click "Add line" button
     const addLineBtn = page.getByRole('button', { name: /add|添加|plus/i }).first();
     if (await addLineBtn.isVisible({ timeout: 5000 }).catch(() => false)) {
-      const cardsBefore = await page.locator('.ant-card-small').count();
+      // On a desktop viewport the line items are table rows, not cards.
+      const rows = page.locator('.ant-table-tbody .ant-table-row');
+      const rowsBefore = await rows.count();
       await addLineBtn.click();
-      await page.waitForTimeout(500);
 
-      // Should now have more cards
-      const cardsAfter = await page.locator('.ant-card-small').count();
-      expect(cardsAfter).toBeGreaterThan(cardsBefore);
+      await expect(rows).toHaveCount(rowsBefore + 1);
     }
   });
 
