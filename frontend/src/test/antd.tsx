@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { createCache, StyleProvider } from '@ant-design/cssinjs'
-import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, waitFor } from '@testing-library/react'
 import { ConfigProvider, message, Modal, notification } from 'antd'
 import { AxiosError, type AxiosResponse } from 'axios'
 import { afterEach, beforeEach, vi } from 'vitest'
@@ -49,22 +49,6 @@ export function deferred<T>() {
     reject = rej
   })
   return { promise, resolve, reject }
-}
-
-type FormControl = HTMLInputElement | HTMLTextAreaElement
-
-/**
- * The control under a caption that is plain text rather than a `<label for>`:
- * the first one in the smallest box that holds both.
- */
-export function controlUnder(caption: string, index = 0): FormControl {
-  let box: HTMLElement | null = screen.getAllByText(caption)[index] ?? null
-  while (box) {
-    const control = box.querySelector<FormControl>('input, textarea')
-    if (control) return control
-    box = box.parentElement
-  }
-  throw new Error(`No form control under "${caption}"`)
 }
 
 export function type(control: HTMLElement, value: string) {

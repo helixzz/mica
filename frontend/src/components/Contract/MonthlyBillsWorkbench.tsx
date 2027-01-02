@@ -26,7 +26,7 @@ import {
 } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import dayjs from 'dayjs'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { api, type MonthlyBill } from '@/api'
@@ -83,6 +83,7 @@ export function MonthlyBillsWorkbench({
   onCountChange,
 }: MonthlyBillsWorkbenchProps) {
   const { t } = useTranslation()
+  const baseId = useId()
   const { token } = theme.useToken()
   const { user } = useAuth()
   const isProcurement = ['admin', 'it_buyer', 'procurement_mgr'].includes(user?.role ?? '')
@@ -709,9 +710,11 @@ export function MonthlyBillsWorkbench({
           <Space direction="vertical" size={12} style={{ width: '100%', marginTop: 8 }}>
             <div>
               <div style={{ fontSize: 12, marginBottom: 4 }}>
-                {t('recurring.confirmed_amount_label')} ({confirmingBill.currency}) *
+                <label htmlFor={`${baseId}-amount`}>{t('recurring.confirmed_amount_label')}</label> (
+                {confirmingBill.currency}) *
               </div>
               <InputNumber
+                id={`${baseId}-amount`}
                 style={{ width: '100%' }}
                 min={0}
                 value={modalAmount ?? undefined}
@@ -728,9 +731,10 @@ export function MonthlyBillsWorkbench({
 
             <div>
               <div style={{ fontSize: 12, marginBottom: 4 }}>
-                {t('recurring.billing_period_label')}
+                <label htmlFor={`${baseId}-period`}>{t('recurring.billing_period_label')}</label>
               </div>
               <Input
+                id={`${baseId}-period`}
                 value={modalBillingPeriod}
                 onChange={(e) => setModalBillingPeriod(e.target.value)}
                 placeholder="2026-11"
@@ -742,9 +746,10 @@ export function MonthlyBillsWorkbench({
 
             <div>
               <div style={{ fontSize: 12, marginBottom: 4 }}>
-                {t('recurring.bill_number_label')}
+                <label htmlFor={`${baseId}-number`}>{t('recurring.bill_number_label')}</label>
               </div>
               <Input
+                id={`${baseId}-number`}
                 value={modalBillNumber}
                 onChange={(e) => setModalBillNumber(e.target.value)}
                 placeholder={t('recurring.bill_number_auto_hint')}
@@ -777,10 +782,11 @@ export function MonthlyBillsWorkbench({
 
             <div>
               <div style={{ fontSize: 12, marginBottom: 4 }}>
-                {t('recurring.confirm_note_label')}
+                <label htmlFor={`${baseId}-note`}>{t('recurring.confirm_note_label')}</label>
                 {modalExceedsCap ? ' *' : ''}
               </div>
               <Input.TextArea
+                id={`${baseId}-note`}
                 rows={2}
                 value={modalNote}
                 onChange={(e) => setModalNote(e.target.value)}
@@ -808,8 +814,11 @@ export function MonthlyBillsWorkbench({
       >
         {editingPeriodBill && (
           <Space direction="vertical" size={8} style={{ width: '100%', marginTop: 8 }}>
-            <div style={{ fontSize: 12 }}>{t('recurring.billing_period_label')}</div>
+            <label htmlFor={`${baseId}-new-period`} style={{ fontSize: 12 }}>
+              {t('recurring.billing_period_label')}
+            </label>
             <Input
+              id={`${baseId}-new-period`}
               value={periodInput}
               onChange={(e) => setPeriodInput(e.target.value)}
               placeholder="2026-11"

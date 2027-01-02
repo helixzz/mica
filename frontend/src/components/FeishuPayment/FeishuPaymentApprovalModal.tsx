@@ -31,7 +31,7 @@ import {
   message,
 } from 'antd'
 import dayjs from 'dayjs'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { api } from '@/api'
@@ -75,6 +75,32 @@ export interface FeishuPaymentApprovalModalProps {
   onSubmitted: (approval: FeishuPaymentApproval) => void
 }
 
+/** The visible name of a control: `htmlFor` for a single one, `id` for a group to point to. */
+function Caption({
+  id,
+  htmlFor,
+  required,
+  strong,
+  children,
+}: {
+  id?: string
+  htmlFor?: string
+  required?: boolean
+  strong?: boolean
+  children: ReactNode
+}) {
+  return (
+    <Typography.Text
+      strong={strong}
+      type={strong ? undefined : 'secondary'}
+      style={strong ? undefined : { fontSize: 12 }}
+    >
+      {htmlFor ? <label htmlFor={htmlFor}>{children}</label> : <span id={id}>{children}</span>}
+      {required && <span style={{ color: 'var(--color-state-error-500)' }}> *</span>}
+    </Typography.Text>
+  )
+}
+
 function getBlockingWarnings(row: EditableRow, supportedCurrencies: string[]): string[] {
   const blockers: string[] = []
   if (row.active_approval_id || row.warnings.some((w) => w.startsWith('active_approval:'))) {
@@ -96,6 +122,9 @@ export function FeishuPaymentApprovalModal({
   onSubmitted,
 }: FeishuPaymentApprovalModalProps) {
   const { t } = useTranslation()
+  const baseId = useId()
+  // Several instalments can be open at once, so their controls need ids of their own.
+  const fieldId = (row: EditableRow, field: string) => `${baseId}-${row.schedule_id}-${field}`
   const [loading, setLoading] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [metadata, setMetadata] = useState<FeishuApprovalMetadata | null>(null)
@@ -526,19 +555,21 @@ export function FeishuPaymentApprovalModal({
 
         <Row gutter={[12, 10]}>
           <Col xs={24} md={12}>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              {t('feishu.payment.project_name')} <span style={{ color: 'var(--color-state-error-500)' }}>*</span>
-            </Typography.Text>
+            <Caption htmlFor={fieldId(row, 'project_name')} required>
+              {t('feishu.payment.project_name')}
+            </Caption>
             <Input
+              id={fieldId(row, 'project_name')}
               value={row.project_name}
               onChange={(e) => updateRow(idx, { project_name: e.target.value })}
             />
           </Col>
           <Col xs={24} md={12}>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              {t('feishu.payment.contract_entity')} <span style={{ color: 'var(--color-state-error-500)' }}>*</span>
-            </Typography.Text>
+            <Caption htmlFor={fieldId(row, 'contract_entity')} required>
+              {t('feishu.payment.contract_entity')}
+            </Caption>
             <Select
+              id={fieldId(row, 'contract_entity')}
               style={{ width: '100%' }}
               value={row.contract_entity || undefined}
               onChange={(val) => updateRow(idx, { contract_entity: val })}
@@ -546,10 +577,10 @@ export function FeishuPaymentApprovalModal({
             />
           </Col>
           <Col xs={12} md={6}>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              {t('feishu.payment.purchase_region')} <span style={{ color: 'var(--color-state-error-500)' }}>*</span>
-            </Typography.Text>
-            <div>
+            <Caption id={fieldId(row, 'purchase_region')} required>
+              {t('feishu.payment.purchase_region')}
+            </Caption>
+            <div role="radiogroup" aria-labelledby={fieldId(row, 'purchase_region')}>
               <Radio.Group
                 size="small"
                 value={row.is_foreign}
@@ -561,10 +592,10 @@ export function FeishuPaymentApprovalModal({
             </div>
           </Col>
           <Col xs={12} md={6}>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              {t('feishu.payment.fee_attribution')} <span style={{ color: 'var(--color-state-error-500)' }}>*</span>
-            </Typography.Text>
-            <div>
+            <Caption id={fieldId(row, 'fee_attribution')} required>
+              {t('feishu.payment.fee_attribution')}
+            </Caption>
+            <div role="radiogroup" aria-labelledby={fieldId(row, 'fee_attribution')}>
               <Radio.Group
                 size="small"
                 value={row.fee_attribution}
@@ -576,10 +607,11 @@ export function FeishuPaymentApprovalModal({
             </div>
           </Col>
           <Col xs={12} md={6}>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              {t('feishu.payment.amount')} <span style={{ color: 'var(--color-state-error-500)' }}>*</span>
-            </Typography.Text>
+            <Caption htmlFor={fieldId(row, 'amount')} required>
+              {t('feishu.payment.amount')}
+            </Caption>
             <InputNumber
+              id={fieldId(row, 'amount')}
               style={{ width: '100%' }}
               min={0.01}
               precision={2}
@@ -588,10 +620,11 @@ export function FeishuPaymentApprovalModal({
             />
           </Col>
           <Col xs={12} md={6}>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              {t('feishu.payment.currency')} <span style={{ color: 'var(--color-state-error-500)' }}>*</span>
-            </Typography.Text>
+            <Caption htmlFor={fieldId(row, 'currency')} required>
+              {t('feishu.payment.currency')}
+            </Caption>
             <Select
+              id={fieldId(row, 'currency')}
               style={{ width: '100%' }}
               status={!supportedCurrencies.includes(row.currency) ? 'error' : undefined}
               value={row.currency}
@@ -603,30 +636,33 @@ export function FeishuPaymentApprovalModal({
             />
           </Col>
           <Col xs={24} md={8}>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              {t('feishu.payment.payee_name')} <span style={{ color: 'var(--color-state-error-500)' }}>*</span>
-            </Typography.Text>
+            <Caption htmlFor={fieldId(row, 'payee_name')} required>
+              {t('feishu.payment.payee_name')}
+            </Caption>
             <Input
+              id={fieldId(row, 'payee_name')}
               status={!row.payee_name.trim() ? 'warning' : undefined}
               value={row.payee_name}
               onChange={(e) => updateRow(idx, { payee_name: e.target.value })}
             />
           </Col>
           <Col xs={24} md={8}>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              {t('feishu.payment.payee_bank')} <span style={{ color: 'var(--color-state-error-500)' }}>*</span>
-            </Typography.Text>
+            <Caption htmlFor={fieldId(row, 'payee_bank')} required>
+              {t('feishu.payment.payee_bank')}
+            </Caption>
             <Input
+              id={fieldId(row, 'payee_bank')}
               status={!row.payee_bank.trim() ? 'warning' : undefined}
               value={row.payee_bank}
               onChange={(e) => updateRow(idx, { payee_bank: e.target.value })}
             />
           </Col>
           <Col xs={24} md={8}>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              {t('feishu.payment.payee_bank_account')} <span style={{ color: 'var(--color-state-error-500)' }}>*</span>
-            </Typography.Text>
+            <Caption htmlFor={fieldId(row, 'payee_bank_account')} required>
+              {t('feishu.payment.payee_bank_account')}
+            </Caption>
             <Input
+              id={fieldId(row, 'payee_bank_account')}
               status={!row.payee_bank_account.trim() ? 'warning' : undefined}
               value={row.payee_bank_account}
               onChange={(e) => updateRow(idx, { payee_bank_account: e.target.value })}
@@ -636,28 +672,31 @@ export function FeishuPaymentApprovalModal({
           {row.is_foreign && (
             <>
               <Col xs={24} md={8}>
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                <Caption htmlFor={fieldId(row, 'swift')}>
                   {t('feishu.payment.swift')}
-                </Typography.Text>
+                </Caption>
                 <Input
+                  id={fieldId(row, 'swift')}
                   value={row.swift}
                   onChange={(e) => updateRow(idx, { swift: e.target.value })}
                 />
               </Col>
               <Col xs={24} md={8}>
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                <Caption htmlFor={fieldId(row, 'routing_number')}>
                   {t('feishu.payment.routing_number')}
-                </Typography.Text>
+                </Caption>
                 <Input
+                  id={fieldId(row, 'routing_number')}
                   value={row.routing_number}
                   onChange={(e) => updateRow(idx, { routing_number: e.target.value })}
                 />
               </Col>
               <Col xs={24} md={8}>
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                <Caption htmlFor={fieldId(row, 'bank_address')}>
                   {t('feishu.payment.bank_address')}
-                </Typography.Text>
+                </Caption>
                 <Input
+                  id={fieldId(row, 'bank_address')}
                   value={row.address}
                   onChange={(e) => updateRow(idx, { address: e.target.value })}
                 />
@@ -666,10 +705,10 @@ export function FeishuPaymentApprovalModal({
           )}
 
           <Col xs={24} md={12}>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              {t('feishu.payment.has_invoice')} <span style={{ color: 'var(--color-state-error-500)' }}>*</span>
-            </Typography.Text>
-            <div>
+            <Caption id={fieldId(row, 'has_invoice')} required>
+              {t('feishu.payment.has_invoice')}
+            </Caption>
+            <div role="radiogroup" aria-labelledby={fieldId(row, 'has_invoice')}>
               <Radio.Group
                 value={row.has_invoice}
                 onChange={(e) => updateRow(idx, { has_invoice: e.target.value })}
@@ -680,10 +719,11 @@ export function FeishuPaymentApprovalModal({
             </div>
           </Col>
           <Col xs={24} md={12}>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            <Caption htmlFor={fieldId(row, 'notes')}>
               {t('feishu.payment.notes')}
-            </Typography.Text>
+            </Caption>
             <Input
+              id={fieldId(row, 'notes')}
               value={row.notes}
               onChange={(e) => updateRow(idx, { notes: e.target.value })}
             />
@@ -706,13 +746,16 @@ export function FeishuPaymentApprovalModal({
             <Space direction="vertical" size={4} style={{ width: '100%' }}>
               <Space>
                 <Switch
+                  id={fieldId(row, 'auto_gen_payment_form')}
                   size="small"
                   checked={row.auto_generate_payment_form}
                   disabled={!metadata?.has_payment_form_template}
                   onChange={(checked) => updateRow(idx, { auto_generate_payment_form: checked })}
                 />
                 <Typography.Text style={{ fontSize: 12 }}>
-                  {t('feishu.payment.auto_gen_payment_form')}
+                  <label htmlFor={fieldId(row, 'auto_gen_payment_form')}>
+                    {t('feishu.payment.auto_gen_payment_form')}
+                  </label>
                 </Typography.Text>
               </Space>
               {!row.auto_generate_payment_form && (
@@ -820,6 +863,7 @@ export function FeishuPaymentApprovalModal({
                     allowClear
                     size="small"
                     style={{ width: '100%' }}
+                    aria-label={t('feishu.payment.select_existing_invoice')}
                     placeholder={t('feishu.payment.select_existing_invoice')}
                     value={row.selected_invoice_id || undefined}
                     onChange={(invId) => {
@@ -997,10 +1041,11 @@ export function FeishuPaymentApprovalModal({
           <Card size="small">
             <Row gutter={[16, 12]}>
               <Col span={16}>
-                <Typography.Text strong>
-                  {t('feishu.payment.reason')} <span style={{ color: 'var(--color-state-error-500)' }}>*</span>
-                </Typography.Text>
+                <Caption htmlFor={`${baseId}-reason`} required strong>
+                  {t('feishu.payment.reason')}
+                </Caption>
                 <Input.TextArea
+                  id={`${baseId}-reason`}
                   rows={3}
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
@@ -1009,10 +1054,11 @@ export function FeishuPaymentApprovalModal({
                 />
               </Col>
               <Col span={8}>
-                <Typography.Text strong>
-                  {t('feishu.payment.deadline')} <span style={{ color: 'var(--color-state-error-500)' }}>*</span>
-                </Typography.Text>
+                <Caption htmlFor={`${baseId}-deadline`} required strong>
+                  {t('feishu.payment.deadline')}
+                </Caption>
                 <DatePicker
+                  id={`${baseId}-deadline`}
                   value={deadline}
                   onChange={(d) => d && setDeadline(d)}
                   style={{ width: '100%', marginTop: 4 }}
@@ -1026,13 +1072,14 @@ export function FeishuPaymentApprovalModal({
                 <Row gutter={[16, 12]}>
                   {metadata.selectable_nodes.map((node) => (
                     <Col xs={24} md={12} key={node.node_id}>
-                      <Typography.Text strong>
-                        {node.name} <span style={{ color: 'var(--color-state-error-500)' }}>*</span>{' '}
-                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                          ({node.node_type})
-                        </Typography.Text>
+                      <Caption htmlFor={`${baseId}-${node.node_id}`} required strong>
+                        {node.name}
+                      </Caption>{' '}
+                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                        ({node.node_type})
                       </Typography.Text>
                       <Select
+                        id={`${baseId}-${node.node_id}`}
                         mode={node.multi ? 'multiple' : undefined}
                         style={{ width: '100%', marginTop: 4 }}
                         placeholder={t('feishu.payment.approver_select_placeholder')}

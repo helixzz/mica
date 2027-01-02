@@ -7,7 +7,6 @@ import { feishuPaymentApi, type FeishuPaymentApproval } from '@/api/feishuPaymen
 import {
   apiError,
   chooseFile,
-  controlUnder,
   deferred,
   pickOption,
   setupStaticPopups,
@@ -94,22 +93,22 @@ describe('FeishuPaymentApprovalModal: what is sent', () => {
   it('submits what the buyer changed, including the foreign bank details', async () => {
     await setup()
 
-    type(controlUnder('feishu.payment.reason'), ' Q2 racks ')
-    typeDate(controlUnder('feishu.payment.deadline'), '2026-06-01')
-    await pickOption(controlUnder('Manager'), 'Bob')
-    type(controlUnder('feishu.payment.project_name'), ' Racks B ')
-    await pickOption(controlUnder('feishu.payment.contract_entity'), 'Acme Procurement Co.')
+    type(screen.getByLabelText('feishu.payment.reason'), ' Q2 racks ')
+    typeDate(screen.getByLabelText('feishu.payment.deadline'), '2026-06-01')
+    await pickOption(screen.getByLabelText('Manager'), 'Bob')
+    type(screen.getByLabelText('feishu.payment.project_name'), ' Racks B ')
+    await pickOption(screen.getByLabelText('feishu.payment.contract_entity'), 'Acme Procurement Co.')
     fireEvent.click(screen.getByLabelText('feishu.payment.foreign'))
     fireEvent.click(screen.getByLabelText('feishu.payment.fee_rd'))
-    type(controlUnder('feishu.payment.amount'), '9876.54')
-    await pickOption(controlUnder('feishu.payment.currency'), 'USD')
-    type(controlUnder('feishu.payment.payee_name'), 'ACME Overseas')
-    type(controlUnder('feishu.payment.payee_bank'), 'Example Bank HK')
-    type(controlUnder('feishu.payment.payee_bank_account'), ' 9988 ')
-    type(controlUnder('feishu.payment.swift'), 'EXAMPLEXX')
-    type(controlUnder('feishu.payment.routing_number'), '021')
-    type(controlUnder('feishu.payment.bank_address'), '1 Example Road')
-    type(controlUnder('feishu.payment.notes'), 'urgent')
+    type(screen.getByLabelText('feishu.payment.amount'), '9876.54')
+    await pickOption(screen.getByLabelText('feishu.payment.currency'), 'USD')
+    type(screen.getByLabelText('feishu.payment.payee_name'), 'ACME Overseas')
+    type(screen.getByLabelText('feishu.payment.payee_bank'), 'Example Bank HK')
+    type(screen.getByLabelText('feishu.payment.payee_bank_account'), ' 9988 ')
+    type(screen.getByLabelText('feishu.payment.swift'), 'EXAMPLEXX')
+    type(screen.getByLabelText('feishu.payment.routing_number'), '021')
+    type(screen.getByLabelText('feishu.payment.bank_address'), '1 Example Road')
+    type(screen.getByLabelText('feishu.payment.notes'), 'urgent')
     fireEvent.click(screen.getByLabelText('feishu.payment.sync_to_contract'))
     fireEvent.click(submitButton())
 
@@ -148,7 +147,7 @@ describe('FeishuPaymentApprovalModal: what is sent', () => {
     expect(screen.getByText('¥3,000.30')).toBeInTheDocument()
 
     // Only the first row starts open; a change there must not leak into the others.
-    type(controlUnder('feishu.payment.amount'), '1500.10')
+    type(screen.getByLabelText('feishu.payment.amount'), '1500.10')
     expect(screen.getByText('¥3,500.30')).toBeInTheDocument()
     fireEvent.click(submitButton())
 
@@ -230,7 +229,10 @@ describe('FeishuPaymentApprovalModal: what is sent', () => {
       ]),
     )
 
-    await pickOption(controlUnder('feishu.payment.invoice_files_label'), 'INV-2 (CNY 12500.50)')
+    await pickOption(
+      screen.getByRole('combobox', { name: 'feishu.payment.select_existing_invoice' }),
+      'INV-2 (CNY 12500.50)',
+    )
     fireEvent.click(submitButton())
 
     await waitFor(() => expect(submit).toHaveBeenCalledTimes(1))
@@ -282,23 +284,46 @@ describe('FeishuPaymentApprovalModal: what is sent', () => {
   })
 })
 
+describe('FeishuPaymentApprovalModal: names for assistive technology', () => {
+  it('gives every control the name of its caption, in each instalment', async () => {
+    await setup(
+      draft([
+        draftItem({ is_foreign: true }),
+        draftItem({ schedule_id: 's-2', installment_no: 2, is_foreign: true, warnings: ['x'] }),
+      ]),
+    )
+    const dialog = within(screen.getByRole('dialog'))
+
+    for (const role of ['textbox', 'combobox', 'spinbutton', 'switch', 'radiogroup'] as const) {
+      for (const control of dialog.getAllByRole(role)) expect(control).toHaveAccessibleName()
+    }
+    // A caption must lead to the control of its own instalment.
+    const [first, second] = dialog.getAllByLabelText('feishu.payment.payee_name')
+    type(second, 'ACME Two')
+    expect(first).toHaveValue('ACME Hosting')
+    expect(
+      dialog.getAllByRole('radiogroup', { name: 'feishu.payment.purchase_region' }),
+    ).toHaveLength(2)
+  })
+})
+
 describe('FeishuPaymentApprovalModal: what is refused', () => {
   it('asks for a reason and an approver before anything else', async () => {
     // The configured default is not a candidate any more, so it must not be used.
     await setup(draft([draftItem()], { default_approvers: { 'node-1': ['ou_former'] } }))
 
-    type(controlUnder('feishu.payment.reason'), '   ')
+    type(screen.getByLabelText('feishu.payment.reason'), '   ')
     fireEvent.click(submitButton())
     expect(await screen.findByText('feishu.payment.reason_placeholder')).toBeInTheDocument()
 
-    type(controlUnder('feishu.payment.reason'), 'Racks')
+    type(screen.getByLabelText('feishu.payment.reason'), 'Racks')
     fireEvent.click(submitButton())
     expect(
       await screen.findByText('feishu.payment.validation_approver_required'),
     ).toBeInTheDocument()
     expect(submit).not.toHaveBeenCalled()
 
-    await pickOption(controlUnder('Manager'), 'Alice')
+    await pickOption(screen.getByLabelText('Manager'), 'Alice')
     fireEvent.click(submitButton())
     await waitFor(() => expect(submit).toHaveBeenCalledTimes(1))
   })
@@ -332,13 +357,13 @@ describe('FeishuPaymentApprovalModal: what is refused', () => {
     }
 
     await refusedWith('feishu.payment.project_name *')
-    type(controlUnder('feishu.payment.project_name'), 'Racks')
+    type(screen.getByLabelText('feishu.payment.project_name'), 'Racks')
     await refusedWith('feishu.payment.amount > 0')
-    type(controlUnder('feishu.payment.amount'), '100')
+    type(screen.getByLabelText('feishu.payment.amount'), '100')
     await refusedWith('feishu.payment.validation_entity_required')
-    await pickOption(controlUnder('feishu.payment.contract_entity'), '示例公司')
+    await pickOption(screen.getByLabelText('feishu.payment.contract_entity'), '示例公司')
     await refusedWith('feishu.payment.validation_bank_required')
-    type(controlUnder('feishu.payment.payee_bank_account'), '0000')
+    type(screen.getByLabelText('feishu.payment.payee_bank_account'), '0000')
     await refusedWith('feishu.payment.validation_payment_form_required')
     chooseFile(
       screen.getByRole('button', { name: /upload_payment_form/ }),
@@ -380,7 +405,7 @@ describe('FeishuPaymentApprovalModal: what is refused', () => {
     expect(screen.getByText('feishu.payment.warning_unsupported_currency')).toBeInTheDocument()
     expect(submitButton()).toBeDisabled()
 
-    await pickOption(controlUnder('feishu.payment.currency'), 'HKD')
+    await pickOption(screen.getByLabelText('feishu.payment.currency'), 'HKD')
     expect(submitButton()).toBeEnabled()
   })
 
