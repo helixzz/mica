@@ -7,6 +7,7 @@ import { useAuth } from '@/auth/useAuth'
 import {
   apiError,
   chooseFile,
+  deferred,
   ignoreUnhandledFormValidation,
   pickOption,
   setupStaticPopups,
@@ -180,6 +181,27 @@ describe('PaymentScheduleTab: planning', () => {
     expect(screen.queryByText('pay.schedule_load_failed')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /contract\.new_schedule/ })).toBeEnabled()
     expect(load).toHaveBeenCalledTimes(2)
+  })
+
+  it('saves once on a double click', async () => {
+    await setup([], { poId: 'po-1' })
+    const pending = deferred<PaymentScheduleItem[]>()
+    const create = vi.spyOn(api, 'createPOPaymentSchedule').mockReturnValue(pending.promise)
+    await openNew()
+    type(screen.getByLabelText('contract.installment_label'), 'Deposit')
+    type(screen.getByLabelText('contract.planned_amount'), '1')
+
+    const button = screen.getByRole('button', { name: 'button.save' })
+    fireEvent.click(button)
+    fireEvent.click(button)
+    await waitFor(() => expect(create).toHaveBeenCalled())
+    fireEvent.click(button)
+    // Closing now would let the answer reset the next form.
+    expect(screen.getByRole('button', { name: 'button.cancel' })).toBeDisabled()
+    pending.resolve([])
+
+    await waitFor(() => expect(api.getPOPaymentSchedule).toHaveBeenCalledTimes(2))
+    expect(create).toHaveBeenCalledTimes(1)
   })
 
   it('does not save an instalment without a name and an amount', async () => {

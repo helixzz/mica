@@ -232,7 +232,30 @@ export function PaymentScheduleTab({
     void load()
   }, [load])
 
+  // State alone is too late for a double click: validation is asynchronous.
+  const savingRef = useRef(false)
+  const [saving, setSaving] = useState(false)
   const handleSave = async () => {
+    if (savingRef.current) return
+    savingRef.current = true
+    setSaving(true)
+    try {
+      await saveSchedule()
+    } finally {
+      savingRef.current = false
+      setSaving(false)
+    }
+  }
+
+  const closeDrawer = () => {
+    // The answer of a running save belongs to the form that is open now.
+    if (savingRef.current) return
+    setDrawerOpen(false)
+    setEditingItem(null)
+    form.resetFields()
+  }
+
+  const saveSchedule = async () => {
     const values = await form.validateFields()
     const items = (values.items || []).map(
       (row: Record<string, unknown>, idx: number) => ({
@@ -764,23 +787,13 @@ export function PaymentScheduleTab({
         }
         width={640}
         open={drawerOpen}
-        onClose={() => {
-          setDrawerOpen(false)
-          setEditingItem(null)
-          form.resetFields()
-        }}
+        onClose={closeDrawer}
         extra={
           <Space>
-            <Button
-              onClick={() => {
-                setDrawerOpen(false)
-                setEditingItem(null)
-                form.resetFields()
-              }}
-            >
+            <Button disabled={saving} onClick={closeDrawer}>
               {t('button.cancel')}
             </Button>
-            <Button type="primary" onClick={handleSave}>
+            <Button type="primary" loading={saving} onClick={() => void handleSave()}>
               {t('button.save')}
             </Button>
           </Space>
