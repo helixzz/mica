@@ -346,7 +346,7 @@ export function FeishuPaymentApprovalModal({
           notes: r.notes.trim(),
           has_invoice: r.has_invoice,
           invoice_id:
-            r.selected_invoice_id && !r.selected_invoice_id.startsWith('uploaded-')
+            r.has_invoice && r.selected_invoice_id && !r.selected_invoice_id.startsWith('uploaded-')
               ? r.selected_invoice_id
               : null,
           auto_generate_payment_form: r.auto_generate_payment_form,

@@ -1315,3 +1315,45 @@ async def test_long_contract_number_and_idempotency_and_remote_orphan_guard(
     assert exc_orphan.value.status_code == 409
     assert "remote_duplicate_pending" in str(exc_orphan.value.detail)
     assert fake_orphan_client.create_approval_instance.await_count == 0
+
+
+@pytest.mark.parametrize("field", ["invoice_id", "invoice_document_ids"])
+async def test_submit_refuses_an_invoice_marked_as_coming_later(seeded_db_session, field):
+    """Storing it would file the payment as postpaid while it already has its invoice."""
+    db = seeded_db_session
+    svc.clear_definition_cache()
+    await _seed_feishu_params(db)
+    buyer = (await db.execute(select(User).where(User.username == "alice"))).scalar_one()
+    buyer.feishu_user_id = "u_buyer_later"
+    await db.flush()
+    _company, _pr, _po, _contract, schedule, contract_doc = await _seed_contract_schedule_graph(
+        db, buyer=buyer
+    )
+    invoice_id = str(new_uuid())
+    fake_client = AsyncMock()
+    fake_client.get_approval_definition.return_value = {"code": 0, "data": SAMPLE_DEFINITION_DATA}
+
+    with patch.object(svc, "FeishuClient", return_value=fake_client):
+        with pytest.raises(HTTPException) as exc:
+            await svc.submit_payment_approval(
+                db,
+                buyer,
+                reason="Invoice later",
+                payment_deadline=date(2026, 12, 25),
+                node_approvers={"node_team": ["ou_team_1"], "node_mgmt": ["ou_mgmt_1"]},
+                items=[
+                    {
+                        "schedule_id": str(schedule.id),
+                        "project_name": "Racks",
+                        "contract_entity": "示例私募基金管理有限公司",
+                        "amount": "300000",
+                        "contract_document_ids": [str(contract_doc.id)],
+                        "has_invoice": False,
+                        field: invoice_id if field == "invoice_id" else [invoice_id],
+                    }
+                ],
+            )
+
+    assert (exc.value.status_code, exc.value.detail) == (400, "feishu.invoice_marked_as_later")
+    fake_client.upload_approval_file.assert_not_awaited()
+    fake_client.create_approval_instance.assert_not_awaited()

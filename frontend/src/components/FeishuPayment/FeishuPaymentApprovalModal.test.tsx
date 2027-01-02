@@ -239,6 +239,46 @@ describe('FeishuPaymentApprovalModal: what is sent', () => {
       invoice_document_ids: ['doc-inv-2'],
     })
   })
+
+  it('sends no invoice with "invoice later", and brings the choice back when undone', async () => {
+    const withInvoice = draftItem({
+      has_invoice: true,
+      invoice_candidates: [
+        {
+          invoice_id: 'inv-1',
+          invoice_number: 'INV-1',
+          internal_number: 'I1',
+          total_amount: '12500.50',
+          currency: 'CNY',
+          documents: [doc('doc-inv-1')],
+        },
+      ],
+      default_invoice_id: 'inv-1',
+      default_invoice_document_ids: ['doc-inv-1'],
+    })
+    submit.mockRejectedValueOnce(apiError(502, 'Feishu did not answer'))
+    await setup(draft([withInvoice]))
+
+    fireEvent.click(screen.getByLabelText('feishu.payment.invoice_later'))
+    fireEvent.click(submitButton())
+    await screen.findByText('Feishu did not answer')
+    expect(sentItem()).toMatchObject({
+      has_invoice: false,
+      invoice_id: null,
+      invoice_document_ids: [],
+    })
+
+    fireEvent.click(screen.getByLabelText('feishu.payment.invoice_included'))
+    await waitFor(() => {
+      fireEvent.click(submitButton())
+      expect(submit).toHaveBeenCalledTimes(2)
+    })
+    expect(sentItem(1)).toMatchObject({
+      has_invoice: true,
+      invoice_id: 'inv-1',
+      invoice_document_ids: ['doc-inv-1'],
+    })
+  })
 })
 
 describe('FeishuPaymentApprovalModal: what is refused', () => {

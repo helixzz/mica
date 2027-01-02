@@ -1432,6 +1432,12 @@ async def submit_payment_approval(
         if dup_by_idem is not None:
             return await get_feishu_approval_by_id(db, dup_by_idem.id)
 
+    for item in items:
+        if not item.get("has_invoice") and (
+            item.get("invoice_id") or item.get("invoice_document_ids")
+        ):
+            raise HTTPException(400, "feishu.invoice_marked_as_later")
+
     feishu = await _make_approval_client(db)
     try:
         parsed_def = await fetch_parsed_definition(db, client=feishu)

@@ -317,6 +317,7 @@
     "remote_duplicate_pending": "飞书端已存在处理中的同账单审批，请使用「关联已有飞书审批」绑定而勿重复提交",
     "contract_attachment_required": "飞书付款审批要求必须上传合同附件",
     "invoice_attachment_required": "勾选包含发票时必须上传发票附件",
+    "invoice_marked_as_later": "已选择「付款后再补充发票」，但请求中仍带有发票，请确认本次是否包含发票后重新提交",
     "payment_form_attachment_required": "请选择或上传付款申请表附件",
     "approval_not_found": "未找到对应的飞书付款审批记录",
     "instance_already_linked": "该飞书审批单已关联到 Mica，请勿重复绑定",

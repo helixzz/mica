@@ -317,6 +317,7 @@
     "remote_duplicate_pending": "A pending Feishu approval already exists for this bill number; link the existing instance instead of submitting again.",
     "contract_attachment_required": "Contract attachment is required by the Feishu payment workflow.",
     "invoice_attachment_required": "Invoice attachment is required when invoice is included.",
+    "invoice_marked_as_later": "The invoice is marked as coming later, but the request contains an invoice. Decide whether it is included and submit again.",
     "payment_form_attachment_required": "Payment application form attachment is required.",
     "approval_not_found": "Feishu payment approval record not found.",
     "instance_already_linked": "This Feishu approval instance is already linked in Mica.",
