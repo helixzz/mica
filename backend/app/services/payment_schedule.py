@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
@@ -14,6 +15,8 @@ from app.db import new_uuid
 from app.models import (
     Contract,
     ContractStatus,
+    FeishuPaymentApproval,
+    FeishuPaymentApprovalItem,
     Invoice,
     InvoiceStatus,
     PaymentRecord,
@@ -158,18 +161,60 @@ async def _find_schedule_item(
     # the two number themselves independently — a PO and its contract can both have a
     # #3. Matching on number alone returned whichever came first, so acting on the PO's
     # #3 could hit the contract's paid #3 instead ("already been paid" on a planned row).
+    matches = [item for item in items if item.installment_no == installment_no]
     own = [
         item
-        for item in items
+        for item in matches
         if (item.po_id == parent.id if parent.kind == "po" else item.contract_id == parent.id)
     ]
-    for item in own:
-        if item.installment_no == installment_no:
-            return item
-    for item in items:
-        if item.installment_no == installment_no:
-            return item
-    return None
+    # The parent's own number is well defined. Two of its contracts sharing a number is
+    # not: refuse, rather than change or pay whichever row the query returned first.
+    candidates = own or matches
+    if len(candidates) > 1:
+        raise HTTPException(409, "schedule_item.ambiguous_number")
+    return candidates[0] if candidates else None
+
+
+async def lock_schedule_item(db: AsyncSession, schedule_id: UUID) -> PaymentSchedule:
+    """Lock one instalment and re-read it, so later checks see what others committed."""
+    item = (
+        await db.execute(
+            select(PaymentSchedule)
+            .where(PaymentSchedule.id == schedule_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if item is None:
+        raise HTTPException(404, "schedule_item.not_found")
+    return item
+
+
+async def assert_no_active_approval(db: AsyncSession, schedule_ids: Collection[UUID]) -> None:
+    """Refuse while a Feishu payment approval is running for any of these instalments.
+
+    Call it with the rows locked: submitting an approval locks them too, so whichever
+    request comes second sees the first. Payments are deliberately not counted, because
+    a partly paid instalment may still be paid. The Feishu flow confirms the payment it
+    created itself and does not pass through here.
+    """
+    from app.services.feishu.payment_approval import ACTIVE_STAGES
+
+    if not schedule_ids:
+        return
+    active = (
+        await db.execute(
+            select(FeishuPaymentApprovalItem.id)
+            .join(FeishuPaymentApproval)
+            .where(
+                FeishuPaymentApprovalItem.payment_schedule_id.in_(schedule_ids),
+                FeishuPaymentApproval.business_stage.in_(list(ACTIVE_STAGES)),
+            )
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if active is not None:
+        raise HTTPException(409, "schedule_item.approval_in_progress")
 
 
 async def get_contract_with_schedules(db: AsyncSession, contract_id: UUID) -> Contract:
@@ -243,12 +288,20 @@ async def replace_schedule(
     if parent.contract_type == ContractType.RECURRING_SERVICE.value:
         raise HTTPException(409, "contract.recurring_replace_forbidden")
 
-    await db.execute(
-        delete(PaymentSchedule).where(
-            _parent_filter(parent),
-            PaymentSchedule.status == ScheduleItemStatus.PLANNED.value,
+    # Dropping a row under approval would leave its approval without an instalment, and
+    # the same money payable again through the new plan.
+    planned_ids = (
+        await db.scalars(
+            select(PaymentSchedule.id)
+            .where(
+                _parent_filter(parent),
+                PaymentSchedule.status == ScheduleItemStatus.PLANNED.value,
+            )
+            .with_for_update()
         )
-    )
+    ).all()
+    await assert_no_active_approval(db, planned_ids)
+    await db.execute(delete(PaymentSchedule).where(PaymentSchedule.id.in_(planned_ids)))
 
     max_remaining_installment = (
         await db.execute(
@@ -281,6 +334,9 @@ async def replace_schedule(
     return created
 
 
+_CLEARABLE_FIELDS = frozenset({"planned_date", "trigger_description", "notes"})
+
+
 async def update_schedule_item(
     db: AsyncSession,
     installment_no: int,
@@ -293,9 +349,14 @@ async def update_schedule_item(
     item = await _find_schedule_item(db, parent, installment_no)
     if item is None:
         raise HTTPException(404, "schedule_item.not_found")
+    item = await lock_schedule_item(db, item.id)
+    await assert_no_active_approval(db, [item.id])
 
     for field, value in updates.items():
-        if value is not None and hasattr(item, field):
+        # Null clears an optional field. For the others it keeps meaning "unchanged".
+        if value is None and field not in _CLEARABLE_FIELDS:
+            continue
+        if hasattr(item, field):
             setattr(item, field, value)
 
     await db.flush()
@@ -315,10 +376,12 @@ async def delete_schedule_item(
     item = await _find_schedule_item(db, parent, installment_no)
     if item is None:
         raise HTTPException(404, "schedule_item.not_found")
+    item = await lock_schedule_item(db, item.id)
     if item.status in (ScheduleItemStatus.PAID.value, ScheduleItemStatus.PARTIALLY_PAID.value):
         raise HTTPException(409, "schedule_item.cannot_delete_paid")
     if item.service_confirmed_at is not None or item.active_approval_instance_id is not None:
         raise HTTPException(409, "schedule_item.cannot_delete_confirmed")
+    await assert_no_active_approval(db, [item.id])
     if await rec_svc._has_active_payment_or_feishu(db, item.id):
         raise HTTPException(409, "schedule_item.payment_in_progress")
     await db.delete(item)
@@ -345,9 +408,10 @@ async def execute_schedule_item(
     if item is None:
         raise HTTPException(404, "schedule_item.not_found")
     # Match delete_payment's schedule -> parent lock order; refresh paid state after lock waits.
-    await db.refresh(item, with_for_update=True)
+    item = await lock_schedule_item(db, item.id)
     if item.status == ScheduleItemStatus.PAID.value:
         raise HTTPException(409, "schedule_item.already_paid")
+    await assert_no_active_approval(db, [item.id])
 
     # Enforce recurring service confirmation, exception approval & amount lock
     rec_svc.assert_schedule_payable(
@@ -832,6 +896,7 @@ async def upcoming_due_count(db: AsyncSession, within_days: int = 30) -> int:
 
 
 __all__ = [
+    "assert_no_active_approval",
     "build_summary",
     "build_summary_for",
     "delete_schedule_item",
@@ -839,6 +904,7 @@ __all__ = [
     "get_contract_with_schedules",
     "link_invoice",
     "list_schedule",
+    "lock_schedule_item",
     "payment_forecast",
     "replace_schedule",
     "upcoming_due_count",

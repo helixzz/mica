@@ -92,28 +92,6 @@ export function chooseFile(trigger: HTMLElement, file: File) {
   throw new Error('No file input around the trigger')
 }
 
-/**
- * Swallow the promise rejection of a refused form for one test.
- *
- * Some submit handlers await form.validateFields() outside their try block. The
- * user sees the right thing (field errors, nothing sent), but the rejection goes
- * unhandled and Vitest fails the whole run for it. Anything that is not a form
- * validation result is still reported. Returns the function that undoes it.
- */
-export function ignoreUnhandledFormValidation(): () => void {
-  const reporters = process.listeners('unhandledRejection')
-  const filter = (reason: unknown, promise: Promise<unknown>) => {
-    if ((reason as { errorFields?: unknown } | null)?.errorFields) return
-    reporters.forEach((report) => report(reason, promise))
-  }
-  process.removeAllListeners('unhandledRejection')
-  process.on('unhandledRejection', filter)
-  return () => {
-    process.off('unhandledRejection', filter)
-    reporters.forEach((report) => process.on('unhandledRejection', report))
-  }
-}
-
 /** jsdom has no object URLs. */
 export function stubObjectUrls(url = 'blob:mock-url') {
   const createObjectURL = vi.fn(() => url)

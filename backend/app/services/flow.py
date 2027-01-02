@@ -1836,6 +1836,7 @@ async def create_payment(
     notes: str | None = None,
 ) -> PaymentRecord:
     from app.models import ContractType
+    from app.services import payment_schedule as schedule_svc
     from app.services import recurring_spend as rec_svc
 
     po: PurchaseOrder | None = None
@@ -1869,11 +1870,10 @@ async def create_payment(
                 raise HTTPException(409, "payment.contract_po_mismatch")
 
     if schedule_item_id is not None:
-        schedule_item = (
-            await db.execute(select(PaymentSchedule).where(PaymentSchedule.id == schedule_item_id))
-        ).scalar_one_or_none()
-        if schedule_item is None:
-            raise HTTPException(404, "schedule_item.not_found")
+        schedule_item = await schedule_svc.lock_schedule_item(db, schedule_item_id)
+        if schedule_item.status == ScheduleItemStatus.PAID.value:
+            raise HTTPException(409, "schedule_item.already_paid")
+        await schedule_svc.assert_no_active_approval(db, [schedule_item_id])
         if contract.contract_type == ContractType.RECURRING_SERVICE.value:
             if schedule_item.contract_id != contract_id:
                 raise HTTPException(409, "payment.schedule_parent_mismatch")
@@ -2045,6 +2045,8 @@ async def update_payment(
     payment_id: UUID,
     updates: dict,
 ) -> PaymentRecord:
+    from app.services import payment_schedule as schedule_svc
+
     record = (
         await db.execute(select(PaymentRecord).where(PaymentRecord.id == payment_id))
     ).scalar_one_or_none()
@@ -2088,6 +2090,10 @@ async def update_payment(
     if "schedule_item_id" in updates:
         candidate = updates["schedule_item_id"]
         if candidate != record.schedule_item_id:
+            affected = sorted({i for i in (record.schedule_item_id, candidate) if i is not None})
+            for schedule_id in affected:
+                await schedule_svc.lock_schedule_item(db, schedule_id)
+            await schedule_svc.assert_no_active_approval(db, affected)
             if record.schedule_item_id is not None:
                 old_item = await db.get(PaymentSchedule, record.schedule_item_id)
                 if old_item is not None and old_item.payment_record_id == record.id:
@@ -2324,13 +2330,26 @@ async def confirm_payment(
     payment_date=None,
     transaction_ref: str | None = None,
 ) -> PaymentRecord:
+    from app.services import payment_schedule as schedule_svc
+
+    # Two confirmations at once would add the amount to the order twice.
     record = (
-        await db.execute(select(PaymentRecord).where(PaymentRecord.id == payment_id))
+        await db.execute(
+            select(PaymentRecord)
+            .where(PaymentRecord.id == payment_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
     ).scalar_one_or_none()
     if record is None:
         raise HTTPException(404, "payment.not_found")
     if record.status == PaymentStatus.CONFIRMED.value:
         return record
+    if record.schedule_item_id is not None:
+        # Confirming by hand pays the instalment, also when the record is the one the
+        # running approval created: that one is confirmed by the Feishu sync.
+        await schedule_svc.lock_schedule_item(db, record.schedule_item_id)
+        await schedule_svc.assert_no_active_approval(db, [record.schedule_item_id])
     record.status = PaymentStatus.CONFIRMED.value
     record.payment_date = payment_date or datetime.now(UTC).date()
     if transaction_ref:

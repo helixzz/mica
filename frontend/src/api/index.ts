@@ -2511,9 +2511,10 @@ export const api = {
       po_item_id?: string | null
       line_type?: 'product' | 'service' | 'freight' | 'adjustment' | 'tax_surcharge' | 'note'
       item_name: string
-      qty: number
-      unit_price: number
-      tax_amount?: number
+      // Decimal strings keep amounts exact; see utils/money.
+      qty: number | string
+      unit_price: number | string
+      tax_amount?: number | string
     }[]
   }): Promise<InvoiceCreateResponse> {
     const { data } = await client.post<InvoiceCreateResponse>('/invoices', payload)

@@ -693,7 +693,9 @@
     "amount_locked_to_confirmed": "周期账单付款金额必须与 IT 确认金额一致，如需调价请先重新确认账单",
     "cannot_delete_confirmed": "已确认或存在审批记录的账单期次不可删除",
     "payment_in_progress": "该账单已存在进行中的付款或飞书付款审批，无法修改或删除",
-    "missing_parent": "付款计划缺少关联合同或采购订单"
+    "missing_parent": "付款计划缺少关联合同或采购订单",
+    "approval_in_progress": "飞书付款审批进行中，该期付款已锁定；请等待审批完成，或先撤回飞书审批",
+    "ambiguous_number": "该期次编号对应多个合同的付款计划，无法确定是哪一期；请在对应合同页面操作"
   },
   "invoice": {
     "not_found": "发票不存在",
