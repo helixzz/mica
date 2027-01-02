@@ -226,6 +226,20 @@ export interface UnlinkedRemoteApproval {
   }[]
 }
 
+/** How an approval differs from the instalments it would be linked to. Totals are per currency. */
+export interface FeishuApprovalLinkCheck {
+  serial_number: string | null
+  needs_confirmation: boolean
+  amount_differs: boolean
+  approval_totals: Record<string, string>
+  schedule_totals: Record<string, string>
+  /** What Mica would record as paid. */
+  recorded_totals: Record<string, string>
+  payee_differs: boolean
+  approval_payees: string[]
+  schedule_payees: string[]
+}
+
 export interface EligibleScheduleItem extends EntityPreviewData {
   schedule_id: string
   installment_no: number
@@ -284,11 +298,20 @@ export const feishuPaymentApi = {
       .get<UnlinkedRemoteApproval[]>('/feishu/payment-approvals/unlinked-remote', { params })
       .then((r) => r.data),
 
-  linkExisting: (instanceCode: string, scheduleIds: string[]) =>
+  checkLink: (instanceCode: string, scheduleIds: string[]) =>
+    client
+      .post<FeishuApprovalLinkCheck>('/feishu/payment-approvals/link/check', {
+        instance_code: instanceCode,
+        schedule_ids: scheduleIds,
+      })
+      .then((r) => r.data),
+
+  linkExisting: (instanceCode: string, scheduleIds: string[], confirmDifferences = false) =>
     client
       .post<FeishuPaymentApproval>('/feishu/payment-approvals/link', {
         instance_code: instanceCode,
         schedule_ids: scheduleIds,
+        confirm_differences: confirmDifferences,
       })
       .then((r) => r.data),
 

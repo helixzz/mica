@@ -1,8 +1,10 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
   feishuPaymentApi,
+  type FeishuApprovalLinkCheck,
   type FeishuPaymentApproval,
   type UnlinkedRemoteApproval,
 } from '@/api/feishuPayment'
@@ -42,11 +44,24 @@ const remote: UnlinkedRemoteApproval[] = [
   },
 ]
 
+const same: FeishuApprovalLinkCheck = {
+  serial_number: '202605200001',
+  needs_confirmation: false,
+  amount_differs: false,
+  approval_totals: { CNY: '1200.5' },
+  schedule_totals: { CNY: '1200.5' },
+  recorded_totals: { CNY: '1200.5' },
+  payee_differs: false,
+  approval_payees: [],
+  schedule_payees: [],
+}
+
 setupStaticPopups()
 
 beforeEach(() => {
   vi.restoreAllMocks()
   vi.spyOn(feishuPaymentApi, 'listUnlinkedRemote').mockResolvedValue(remote)
+  vi.spyOn(feishuPaymentApi, 'checkLink').mockResolvedValue(same)
 })
 
 function setup() {
@@ -63,6 +78,28 @@ function setup() {
   return { onClose, onLinked }
 }
 
+/** Opens the dialog for one instalment after another, the way the payment pages do. */
+function setupTwoTargets() {
+  const onLinked = vi.fn()
+  function Page() {
+    const [ids, setIds] = useState<string[]>(['s-1'])
+    return (
+      <>
+        <button onClick={() => setIds(['s-2'])}>open s-2</button>
+        <LinkFeishuApprovalModal
+          open={ids.length > 0}
+          scheduleIds={ids}
+          onClose={() => setIds([])}
+          onLinked={onLinked}
+        />
+      </>
+    )
+  }
+  renderWithProviders(<Page />)
+  return { onLinked }
+}
+
+const codeInput = () => screen.getByPlaceholderText('feishu.payment.link_manual_code')
 const linkButton = () => screen.getByRole('button', { name: /feishu\.payment\.link_btn/ })
 
 describe('LinkFeishuApprovalModal', () => {
@@ -79,7 +116,7 @@ describe('LinkFeishuApprovalModal', () => {
     fireEvent.click(linkButton())
 
     await waitFor(() => expect(onLinked).toHaveBeenCalledWith(approval()))
-    expect(link).toHaveBeenCalledWith('INST-AAA-0000001', ['s-1', 's-2'])
+    expect(link).toHaveBeenCalledWith('INST-AAA-0000001', ['s-1', 's-2'], false)
   })
 
   it('marks an approval that pays more than one line', async () => {
@@ -102,7 +139,7 @@ describe('LinkFeishuApprovalModal', () => {
 
     await waitFor(() => expect(onLinked).toHaveBeenCalledTimes(1))
     expect(link).toHaveBeenCalledTimes(1)
-    expect(link).toHaveBeenCalledWith('INST-CCC', ['s-1', 's-2'])
+    expect(link).toHaveBeenCalledWith('INST-CCC', ['s-1', 's-2'], false)
   })
 
   it('does nothing without a choice, and keeps the choice when linking fails', async () => {
@@ -143,5 +180,132 @@ describe('LinkFeishuApprovalModal', () => {
       only_mine: false,
       limit: 40,
     })
+  })
+})
+
+describe('LinkFeishuApprovalModal: opened again', () => {
+  it('forgets the choice made for another instalment', async () => {
+    const link = vi.spyOn(feishuPaymentApi, 'linkExisting').mockResolvedValue(approval())
+    setupTwoTargets()
+    const row = (await screen.findByText('Racks May')).closest('tr')!
+    fireEvent.click(row.querySelector('input[type="radio"]')!)
+    expect(codeInput()).toHaveValue('INST-AAA-0000001')
+
+    fireEvent.click(screen.getByRole('button', { name: 'button.cancel' }))
+    fireEvent.click(screen.getByText('open s-2'))
+
+    expect(codeInput()).toHaveValue('')
+    fireEvent.click(linkButton())
+    expect(await screen.findByText('feishu.payment.link_select_required')).toBeInTheDocument()
+    expect(link).not.toHaveBeenCalled()
+  })
+
+  it('forgets the choice when the instalments change while it is open', async () => {
+    setupTwoTargets()
+    await screen.findByText('Racks May')
+    type(codeInput(), 'INST-CCC')
+
+    fireEvent.click(screen.getByText('open s-2'))
+
+    expect(codeInput()).toHaveValue('')
+  })
+
+  it('ignores a search that answers after the dialog was opened for another instalment', async () => {
+    const first = deferred<UnlinkedRemoteApproval[]>()
+    const second = deferred<UnlinkedRemoteApproval[]>()
+    vi.mocked(feishuPaymentApi.listUnlinkedRemote)
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise)
+    setupTwoTargets()
+    fireEvent.click(screen.getByText('open s-2'))
+
+    await act(async () => first.resolve([remote[0]]))
+    expect(screen.queryByText('Racks May')).not.toBeInTheDocument()
+    await act(async () => second.resolve([remote[1]]))
+    expect(await screen.findByText('Racks June')).toBeInTheDocument()
+  })
+
+  it('ignores a comparison made for another instalment', async () => {
+    const late = deferred<FeishuApprovalLinkCheck>()
+    vi.mocked(feishuPaymentApi.checkLink).mockReturnValueOnce(late.promise)
+    const link = vi.spyOn(feishuPaymentApi, 'linkExisting').mockResolvedValue(approval())
+    setupTwoTargets()
+    type(codeInput(), 'INST-CCC')
+    fireEvent.click(linkButton())
+    await waitFor(() => expect(feishuPaymentApi.checkLink).toHaveBeenCalledTimes(1))
+
+    fireEvent.click(screen.getByText('open s-2'))
+    await act(async () => late.resolve(same))
+
+    expect(link).not.toHaveBeenCalled()
+    expect(linkButton()).toBeEnabled()
+  })
+})
+
+describe('LinkFeishuApprovalModal: an approval that differs', () => {
+  const differs: FeishuApprovalLinkCheck = {
+    ...same,
+    needs_confirmation: true,
+    amount_differs: true,
+    payee_differs: true,
+    approval_totals: { CNY: '1200.5' },
+    schedule_totals: { CNY: '3000' },
+    recorded_totals: { CNY: '1200.5' },
+    approval_payees: ['ACME Other Ltd'],
+    schedule_payees: ['ACME Hosting'],
+  }
+
+  it('shows both amounts and payees, and links only after a second confirmation', async () => {
+    vi.mocked(feishuPaymentApi.checkLink).mockResolvedValue(differs)
+    const link = vi.spyOn(feishuPaymentApi, 'linkExisting').mockResolvedValue(approval())
+    const { onLinked } = setup()
+    type(codeInput(), 'INST-CCC')
+    fireEvent.click(linkButton())
+
+    const alert = (await screen.findByText('feishu.payment.link_diff_title')).closest(
+      '[role="alert"]',
+    )!
+    expect(alert).toHaveTextContent('¥1,200.50')
+    expect(alert).toHaveTextContent('¥3,000.00')
+    expect(alert).toHaveTextContent('ACME Other Ltd')
+    expect(alert).toHaveTextContent('ACME Hosting')
+    expect(link).not.toHaveBeenCalled()
+
+    const confirm = screen.getByRole('button', { name: /link_diff_confirm/ })
+    await waitFor(() => expect(confirm).not.toHaveClass('ant-btn-loading'))
+    fireEvent.click(confirm)
+    await waitFor(() => expect(onLinked).toHaveBeenCalledTimes(1))
+    expect(link).toHaveBeenCalledWith('INST-CCC', ['s-1', 's-2'], true)
+  })
+
+  it('compares again when another approval is chosen', async () => {
+    vi.mocked(feishuPaymentApi.checkLink).mockResolvedValueOnce(differs)
+    const link = vi.spyOn(feishuPaymentApi, 'linkExisting').mockResolvedValue(approval())
+    setup()
+    type(codeInput(), 'INST-CCC')
+    fireEvent.click(linkButton())
+    await screen.findByText('feishu.payment.link_diff_title')
+
+    type(codeInput(), 'INST-DDD')
+    expect(screen.queryByText('feishu.payment.link_diff_title')).not.toBeInTheDocument()
+    fireEvent.click(linkButton())
+
+    await waitFor(() => expect(link).toHaveBeenCalledWith('INST-DDD', ['s-1', 's-2'], false))
+  })
+
+  it('cannot be closed while the link is being made', async () => {
+    const pending = deferred<FeishuPaymentApproval>()
+    vi.spyOn(feishuPaymentApi, 'linkExisting').mockReturnValue(pending.promise)
+    const { onClose, onLinked } = setup()
+    type(codeInput(), 'INST-CCC')
+    fireEvent.click(linkButton())
+    await waitFor(() => expect(feishuPaymentApi.linkExisting).toHaveBeenCalled())
+
+    expect(screen.getByRole('button', { name: 'button.cancel' })).toBeDisabled()
+    expect(codeInput()).toBeDisabled()
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape', keyCode: 27 })
+    expect(onClose).not.toHaveBeenCalled()
+    await act(async () => pending.resolve(approval()))
+    expect(onLinked).toHaveBeenCalledTimes(1)
   })
 })

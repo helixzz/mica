@@ -1,13 +1,14 @@
 import { LinkOutlined } from '@ant-design/icons'
-import { Input, Modal, Space, Switch, Table, Typography, message } from 'antd'
+import { Alert, Input, Modal, Space, Switch, Table, Typography, message } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import dayjs from 'dayjs'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { extractError } from '@/api/client'
 import {
   feishuPaymentApi,
+  type FeishuApprovalLinkCheck,
   type FeishuPaymentApproval,
   type UnlinkedRemoteApproval,
 } from '@/api/feishuPayment'
@@ -23,6 +24,16 @@ export interface LinkFeishuApprovalModalProps {
   onLinked: (approval: FeishuPaymentApproval) => void
 }
 
+function Totals({ totals }: { totals: Record<string, string> }) {
+  return (
+    <Space size={8} wrap>
+      {Object.entries(totals).map(([currency, amount]) => (
+        <span key={currency}>{fmtAmountNode(amount, currency)}</span>
+      ))}
+    </Space>
+  )
+}
+
 export function LinkFeishuApprovalModal({
   open,
   scheduleIds,
@@ -32,9 +43,27 @@ export function LinkFeishuApprovalModal({
   const { t } = useTranslation()
   const [onlyMine, setOnlyMine] = useState(true)
   const [loading, setLoading] = useState(false)
-  const [submitting, setSubmitting] = useState(false)
+  // 'checking' can still be abandoned, 'linking' cannot: the approval is being bound.
+  const [step, setStep] = useState<'idle' | 'checking' | 'linking'>('idle')
   const [rows, setRows] = useState<UnlinkedRemoteApproval[]>([])
   const [selectedCode, setSelectedCode] = useState('')
+  const [differences, setDifferences] = useState<FeishuApprovalLinkCheck | null>(null)
+  // Goes up with every new target or choice, so an answer to an older one is dropped.
+  const choiceRef = useRef(0)
+  const target = scheduleIds.join(',')
+
+  const choose = (code: string) => {
+    choiceRef.current += 1
+    setSelectedCode(code)
+    setDifferences(null)
+    setStep('idle')
+  }
+
+  // An approval chosen for one instalment must never be offered for the next one.
+  useEffect(() => {
+    choose('')
+    setRows([])
+  }, [open, target])
 
   useEffect(() => {
     if (!open) return
@@ -54,24 +83,36 @@ export function LinkFeishuApprovalModal({
     return () => {
       cancelled = true
     }
-  }, [open, onlyMine])
+  }, [open, onlyMine, target])
 
   const handleOk = async () => {
+    if (step !== 'idle') return
     const code = selectedCode.trim()
     if (!code) {
       void message.warning(t('feishu.payment.link_select_required'))
       return
     }
-    setSubmitting(true)
+    const choice = choiceRef.current
+    const isCurrent = () => choiceRef.current === choice
     try {
-      const linked = await feishuPaymentApi.linkExisting(code, scheduleIds)
+      if (!differences) {
+        setStep('checking')
+        const check = await feishuPaymentApi.checkLink(code, scheduleIds)
+        if (!isCurrent()) return
+        if (check.needs_confirmation) {
+          setDifferences(check)
+          setStep('idle')
+          return
+        }
+      }
+      setStep('linking')
+      const linked = await feishuPaymentApi.linkExisting(code, scheduleIds, differences !== null)
       void message.success(t('feishu.payment.link_success'))
-      setSelectedCode('')
       onLinked(linked)
     } catch (e) {
-      void message.error(extractError(e).detail)
+      if (isCurrent()) void message.error(extractError(e).detail)
     } finally {
-      setSubmitting(false)
+      if (isCurrent()) setStep('idle')
     }
   }
 
@@ -120,10 +161,12 @@ export function LinkFeishuApprovalModal({
   return (
     <Modal
       open={open}
-      onCancel={onClose}
+      onCancel={step === 'linking' ? undefined : onClose}
       onOk={handleOk}
-      confirmLoading={submitting}
-      okText={t('feishu.payment.link_btn')}
+      confirmLoading={step !== 'idle'}
+      cancelButtonProps={{ disabled: step === 'linking' }}
+      okButtonProps={{ danger: differences !== null }}
+      okText={t(differences ? 'feishu.payment.link_diff_confirm' : 'feishu.payment.link_btn')}
       cancelText={t('button.cancel')}
       width={820}
       title={
@@ -142,10 +185,51 @@ export function LinkFeishuApprovalModal({
           <Input
             style={{ maxWidth: 360 }}
             value={selectedCode}
-            onChange={(e) => setSelectedCode(e.target.value)}
+            onChange={(e) => choose(e.target.value)}
+            disabled={step === 'linking'}
             placeholder={t('feishu.payment.link_manual_code')}
           />
         </div>
+
+        {differences && (
+          <Alert
+            type="warning"
+            showIcon
+            message={t('feishu.payment.link_diff_title')}
+            description={
+              <Space direction="vertical" size={2}>
+                {differences.amount_differs && (
+                  <>
+                    <div>
+                      {t('feishu.payment.link_diff_approval_amount')}{' '}
+                      <Totals totals={differences.approval_totals} />
+                    </div>
+                    <div>
+                      {t('feishu.payment.link_diff_schedule_amount')}{' '}
+                      <Totals totals={differences.schedule_totals} />
+                    </div>
+                    <div>
+                      {t('feishu.payment.link_diff_recorded_amount')}{' '}
+                      <Totals totals={differences.recorded_totals} />
+                    </div>
+                  </>
+                )}
+                {differences.payee_differs && (
+                  <>
+                    <div>
+                      {t('feishu.payment.link_diff_approval_payee')}{' '}
+                      {differences.approval_payees.join(', ')}
+                    </div>
+                    <div>
+                      {t('feishu.payment.link_diff_schedule_payee')}{' '}
+                      {differences.schedule_payees.join(', ')}
+                    </div>
+                  </>
+                )}
+              </Space>
+            }
+          />
+        )}
 
         <Table
           rowKey="instance_code"
@@ -157,7 +241,8 @@ export function LinkFeishuApprovalModal({
           rowSelection={{
             type: 'radio',
             selectedRowKeys: selectedCode ? [selectedCode] : [],
-            onChange: (keys) => setSelectedCode(String(keys[0] || '')),
+            onChange: (keys) => choose(String(keys[0] || '')),
+            getCheckboxProps: () => ({ disabled: step === 'linking' }),
           }}
         />
       </Space>
