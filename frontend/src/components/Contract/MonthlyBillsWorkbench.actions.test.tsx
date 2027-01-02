@@ -199,6 +199,19 @@ describe('MonthlyBillsWorkbench: confirming', () => {
     expect(undo).toHaveBeenCalledWith('b-1')
   })
 
+  it('says why the confirmation could not be taken back', async () => {
+    const list = await setup([bill()])
+    vi.spyOn(api, 'confirmServiceBill').mockResolvedValue({} as never)
+    vi.spyOn(api, 'unconfirmServiceBill').mockRejectedValue(apiError(409, 'Payment has started'))
+
+    fireEvent.click(buttonIn('Racks', /btn_confirm/)!)
+    fireEvent.click(await screen.findByRole('button', { name: /undo/i }))
+
+    expect(await screen.findByText('Payment has started')).toBeInTheDocument()
+    // Somebody else moved the bill on, so the list on screen is out of date.
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(3))
+  })
+
   it('says why a confirmation was refused and offers no undo', async () => {
     const list = await setup([bill()])
     vi.spyOn(api, 'confirmServiceBill').mockRejectedValue(apiError(403, 'Not your service'))

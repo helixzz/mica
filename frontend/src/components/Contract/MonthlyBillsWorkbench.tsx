@@ -171,7 +171,11 @@ export function MonthlyBillsWorkbench({
       showUndoToast(
         t('recurring.confirmed_undo_msg', { title: bill.contract_title }),
         () => {
-          void api.unconfirmServiceBill(bill.schedule_id).then(() => load())
+          void api
+            .unconfirmServiceBill(bill.schedule_id)
+            .catch((e) => message.error(extractError(e).detail))
+            // A refusal means the bill has moved on, so reload either way.
+            .then(() => load())
         },
         5,
       )
