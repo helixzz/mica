@@ -20,6 +20,7 @@ from app.models import (
     Invoice,
     InvoiceDocument,
     InvoiceLine,
+    InvoiceLineType,
     InvoiceStatus,
     PaymentRecord,
     PaymentSchedule,
@@ -961,7 +962,7 @@ async def recompute_po_receipt(db: AsyncSession, po_id: UUID) -> None:
     deleted quantity behind.
 
     ``ShipmentItem.qty_received`` is kept as a derived cache of what each batch
-    contributed, so batch views stay meaningful without being the source.
+    line contributed, so batch views stay meaningful without being the source.
 
     Status follows D2 of the receipt-decoupling design: received quantities win,
     then "a batch exists" means shipped, then back to confirmed. Terminal states
@@ -996,20 +997,24 @@ async def recompute_po_receipt(db: AsyncSession, po_id: UUID) -> None:
     )
     batch_rows = (
         await db.execute(
-            select(ShipmentItem.id, func.coalesce(func.sum(Receipt.qty), 0))
-            .select_from(ShipmentItem)
-            # A receipt points at the *batch*, not at a batch line, so it joins
-            # on the batch id that the batch's lines share.
-            .outerjoin(Receipt, Receipt.shipment_id == ShipmentItem.shipment_id)
-            .join(Shipment, ShipmentItem.shipment_id == Shipment.id)
-            .where(Shipment.po_id == po_id)
-            .group_by(ShipmentItem.id)
+            select(Receipt.shipment_id, Receipt.po_item_id, func.sum(Receipt.qty))
+            .where(Receipt.po_id == po_id, Receipt.shipment_id.is_not(None))
+            .group_by(Receipt.shipment_id, Receipt.po_item_id)
         )
     ).all()
-    received_by_batch = {row[0]: _as_decimal(row[1]) for row in batch_rows}
+    received_in_batch = {(row[0], row[1]): _as_decimal(row[2]) for row in batch_rows}
     for shipment in shipments:
+        # A receipt names a batch and a PO item, not a batch line. The same PO item
+        # may appear on several lines of one batch, so fill those lines in line_no
+        # order up to what each shipped; the last one also takes any excess.
+        last_line = {si.po_item_id: si.id for si in shipment.items}
         for shipment_item in shipment.items:
-            shipment_item.qty_received = received_by_batch.get(shipment_item.id, Decimal("0"))
+            key = (shipment.id, shipment_item.po_item_id)
+            left = received_in_batch.get(key, Decimal("0"))
+            is_last = last_line[shipment_item.po_item_id] == shipment_item.id
+            taken = left if is_last else min(left, _as_decimal(shipment_item.qty_shipped))
+            shipment_item.qty_received = taken
+            received_in_batch[key] = left - taken
 
     total_received = sum((_as_decimal(i.qty_received or 0) for i in po.items), start=Decimal("0"))
     total_qty = sum((_as_decimal(i.qty or 0) for i in po.items), start=Decimal("0"))
@@ -2837,6 +2842,59 @@ async def po_progress(db: AsyncSession, po_id: UUID) -> dict:
     }
 
 
+async def _give_back_invoiced(db: AsyncSession, removed: dict[UUID, Decimal]) -> None:
+    """Bring PO invoiced totals in line after an invoice's lines were deleted.
+
+    ``removed`` maps each PO item the invoice was linked to, to the quantity of its
+    deleted product lines. Those always counted. Other line types count when they
+    were matched by hand but not when they were linked on creation, and the row does
+    not record which, so a deleted one is never subtracted: that could take away a
+    quantity a surviving line contributed.
+
+    The lines that remain, whatever their invoice's status, then bound the total.
+    That gives back everything a deleted non-product line counted, unless uncounted
+    non-product lines remain on the same item. Only then may the total stay too high.
+    Without remaining non-product lines the bounds meet: a plain re-derivation.
+    """
+    if not removed:
+        return
+    is_product = InvoiceLine.line_type == InvoiceLineType.PRODUCT.value
+    rows = (
+        await db.execute(
+            select(
+                InvoiceLine.po_item_id,
+                func.coalesce(func.sum(InvoiceLine.qty).filter(is_product), 0),
+                func.sum(InvoiceLine.qty),
+            )
+            .where(InvoiceLine.po_item_id.in_(removed))
+            .group_by(InvoiceLine.po_item_id)
+        )
+    ).all()
+    remaining = {row[0]: (_as_decimal(row[1]), _as_decimal(row[2])) for row in rows}
+
+    pos = (
+        (
+            await db.execute(
+                select(PurchaseOrder)
+                .where(PurchaseOrder.id.in_(select(POItem.po_id).where(POItem.id.in_(removed))))
+                .options(selectinload(PurchaseOrder.items))
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for po in pos:
+        for item in po.items:
+            if item.id in removed:
+                low, high = remaining.get(item.id, (Decimal("0"), Decimal("0")))
+                current = _as_decimal(item.qty_invoiced or 0)
+                item.qty_invoiced = min(max(current - removed[item.id], low), high)
+        po.amount_invoiced = sum(
+            ((i.qty_invoiced or Decimal("0")) * i.unit_price for i in po.items),
+            start=Decimal("0"),
+        ).quantize(Decimal("0.0001"))
+
+
 async def delete_invoice(db: AsyncSession, actor: User, invoice_id: UUID) -> None:
     inv = await db.get(Invoice, invoice_id)
     if inv is None:
@@ -2852,7 +2910,20 @@ async def delete_invoice(db: AsyncSession, actor: User, invoice_id: UUID) -> Non
             "total_amount": str(inv.total_amount),
         },
     )
+    is_product = InvoiceLine.line_type == InvoiceLineType.PRODUCT.value
+    linked = (
+        await db.execute(
+            select(
+                InvoiceLine.po_item_id,
+                func.coalesce(func.sum(InvoiceLine.qty).filter(is_product), 0),
+            )
+            .where(InvoiceLine.invoice_id == invoice_id, InvoiceLine.po_item_id.is_not(None))
+            .group_by(InvoiceLine.po_item_id)
+        )
+    ).all()
     await db.delete(inv)
+    await db.flush()
+    await _give_back_invoiced(db, {row[0]: _as_decimal(row[1]) for row in linked})
     await db.commit()
 
 
