@@ -26,6 +26,7 @@ import logging
 import mimetypes
 import re
 import time
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -33,7 +34,7 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -2313,94 +2314,307 @@ async def list_unlinked_remote_approvals(
         await feishu.close()
 
 
+@dataclass
+class _LinkLine:
+    """One instalment and the approval row that pays it, if that can be told."""
+
+    schedule: PaymentSchedule
+    contract: Contract | None
+    po: PurchaseOrder | None
+    supplier: Supplier | None
+    company_name: str
+    currency: str
+    expected: Decimal
+    row: dict[str, Any] = field(default_factory=dict)
+    amount: Decimal = Decimal("0")
+
+
+def _parse_link_form(
+    inst: dict[str, Any],
+) -> tuple[str, date | None, list[dict[str, Any]]]:
+    """Read reason, deadline and payment rows of a remote approval. Never guesses an amount."""
+    reason = ""
+    deadline: date | None = None
+    rows: list[dict[str, Any]] = []
+    for w in json.loads(inst.get("form") or "[]"):
+        if w.get("id") == WIDGET_REASON:
+            reason = str(w.get("value") or "")
+        elif w.get("id") == WIDGET_DEADLINE:
+            deadline = _parse_iso_date(w.get("value"))
+        elif w.get("id") == WIDGET_DETAILS:
+            for row in w.get("value") or []:
+                rmap = {f.get("id"): f for f in row if isinstance(f, dict)}
+
+                def text(widget_id: str, fields: dict[Any, Any] = rmap) -> str:
+                    return str((fields.get(widget_id) or {}).get("value") or "").strip()
+
+                amount = _parse_positive_decimal(text(WIDGET_AMOUNT))
+                if amount is None:
+                    raise HTTPException(422, "feishu.link_amount_unreadable")
+                ext = (rmap.get(WIDGET_AMOUNT) or {}).get("ext")
+                currency = str(ext.get("currency") or "CNY") if isinstance(ext, dict) else "CNY"
+                rows.append(
+                    {
+                        "project_name": text(WIDGET_PROJECT),
+                        "contract_entity": text(WIDGET_ENTITY),
+                        "payee_name": text(WIDGET_PAYEE),
+                        "is_foreign": text(WIDGET_DOMESTIC) == "国外采购",
+                        "fee_attribution": "rd" if text(WIDGET_FEE_ATTR) == "研发" else "non_rd",
+                        "has_invoice": text(WIDGET_HAS_INVOICE) == "包含",
+                        "amount": amount,
+                        "currency": currency.upper(),
+                    }
+                )
+    if not rows:
+        raise HTTPException(422, "feishu.link_amount_unreadable")
+    return reason, deadline, rows
+
+
+def _pair_rows_with_schedules(lines: list[_LinkLine], rows: list[dict[str, Any]]) -> None:
+    """Decide which row pays which instalment, and what to record for it.
+
+    The order of the selection says nothing about the order of the rows, so equal
+    amounts are paired first. A single row and a single instalment left over belong
+    together and the approved amount is what finance pays. Anything else stays
+    ambiguous: then the amount of the instalment is recorded.
+    """
+    open_rows = list(rows)
+    open_lines: list[_LinkLine] = []
+    for line in lines:
+        line.amount = line.expected
+        match = next(
+            (
+                r
+                for r in open_rows
+                if r["currency"] == line.currency and r["amount"] == line.expected
+            ),
+            None,
+        )
+        if match is None:
+            open_lines.append(line)
+        else:
+            line.row = match
+            open_rows.remove(match)
+    decisive = len(open_lines) == len(open_rows) == 1
+    for line in open_lines:
+        rest = next((r for r in open_rows if r["currency"] == line.currency), None)
+        if rest is not None:
+            line.row = rest
+            open_rows.remove(rest)
+            # A payment that is already recorded keeps its amount.
+            if decisive and line.schedule.payment_record_id is None:
+                line.amount = rest["amount"]
+
+
+def _totals_by_currency(pairs: list[tuple[str, Decimal]]) -> dict[str, Decimal]:
+    totals: dict[str, Decimal] = {}
+    for currency, amount in pairs:
+        totals[currency] = totals.get(currency, Decimal("0")) + amount
+    return totals
+
+
+def _payee_key(name: str | None) -> str:
+    return re.sub(r"\s+", "", unicodedata.normalize("NFKC", name or "")).casefold()
+
+
+async def _assert_linkable(
+    db: AsyncSession, *, schedule_ids: list[UUID], instance_code: str, serial_number: str | None
+) -> None:
+    """Refuse an approval that is in use, and instalments that are being or have been paid."""
+    same_instance = FeishuPaymentApproval.instance_code == instance_code
+    if serial_number:
+        # Another spelling of the code must not get past the check.
+        same_instance = or_(same_instance, FeishuPaymentApproval.serial_number == serial_number)
+    if (
+        await db.execute(select(FeishuPaymentApproval.id).where(same_instance).limit(1))
+    ).scalar_one_or_none() is not None:
+        raise HTTPException(409, "feishu.instance_already_linked")
+
+    earlier = (
+        await db.execute(
+            select(FeishuPaymentApproval.business_stage)
+            .join(FeishuPaymentApprovalItem)
+            .where(
+                FeishuPaymentApprovalItem.payment_schedule_id.in_(schedule_ids),
+                or_(
+                    FeishuPaymentApproval.business_stage.in_(list(ACTIVE_STAGES)),
+                    and_(
+                        FeishuPaymentApproval.business_stage == FeishuPaymentStage.COMPLETED.value,
+                        # Gone once the payment was deleted; then it may be linked anew.
+                        FeishuPaymentApprovalItem.payment_record_id.is_not(None),
+                    ),
+                ),
+            )
+        )
+    ).scalars()
+    stages = set(earlier)
+    if stages & ACTIVE_STAGES:
+        raise HTTPException(409, "feishu.schedule_already_in_approval")
+    if stages:
+        raise HTTPException(409, "feishu.schedule_already_paid_by_approval")
+
+    # The payment an instalment points to is reused below. Any other open one would be
+    # confirmed a second time.
+    other_payment = (
+        await db.execute(
+            select(PaymentRecord.id)
+            .join(PaymentSchedule, PaymentSchedule.id == PaymentRecord.schedule_item_id)
+            .where(
+                PaymentSchedule.id.in_(schedule_ids),
+                PaymentRecord.status != PaymentStatus.CANCELLED.value,
+                PaymentSchedule.payment_record_id.is_distinct_from(PaymentRecord.id),
+            )
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if other_payment is not None:
+        raise HTTPException(409, "feishu.schedule_already_has_payment")
+
+
+async def _compare_link(
+    db: AsyncSession, inst: dict[str, Any], schedule_ids: list[UUID], rows: list[dict[str, Any]]
+) -> tuple[list[_LinkLine], dict[str, Any]]:
+    """Pair an approval with instalments and list what differs.
+
+    Raises for what is certainly wrong. An amount or payee that differs can be legitimate
+    (part payment, tax, an approval that also pays something else), so it is reported for
+    the user to confirm.
+    """
+    from app.services import recurring_spend as rec_svc
+
+    lines: list[_LinkLine] = []
+    for sid in schedule_ids:
+        schedule, contract, po, supplier, company_name = await _load_schedule_context(db, sid)
+        rec_svc.assert_schedule_payable(schedule, contract)
+        currency = (
+            (contract.currency if contract else None) or (po.currency if po else None) or "CNY"
+        ).upper()
+        if currency not in {r["currency"] for r in rows}:
+            raise HTTPException(409, "feishu.link_currency_mismatch")
+        expected = (
+            schedule.actual_amount
+            if schedule.actual_amount is not None
+            else rec_svc.effective_schedule_amount(schedule)
+        )
+        lines.append(_LinkLine(schedule, contract, po, supplier, company_name, currency, expected))
+    _pair_rows_with_schedules(lines, rows)
+
+    approval_totals = _totals_by_currency([(r["currency"], r["amount"]) for r in rows])
+    schedule_totals = _totals_by_currency([(ln.currency, ln.expected) for ln in lines])
+    for line in lines:
+        covered_exactly = (
+            line.row.get("amount") == line.expected
+            or approval_totals[line.currency] == schedule_totals[line.currency]
+        )
+        if not covered_exactly:
+            rec_svc.assert_schedule_payable(
+                line.schedule,
+                line.contract,
+                requested_amount=line.row.get("amount", approval_totals[line.currency]),
+            )
+
+    approval_payees = list(dict.fromkeys(r["payee_name"] for r in rows if r["payee_name"]))
+    approved_keys = {_payee_key(name) for name in approval_payees}
+    other_payees = list(
+        dict.fromkeys(
+            ln.supplier.payee_name or ln.supplier.name
+            for ln in lines
+            if ln.supplier
+            and approved_keys.isdisjoint(
+                {_payee_key(ln.supplier.payee_name), _payee_key(ln.supplier.name)}
+            )
+        )
+    )
+    amount_differs = approval_totals != schedule_totals
+    payee_differs = bool(approval_payees and other_payees)
+
+    def shown(totals: dict[str, Decimal]) -> dict[str, str]:
+        return {currency: f"{amount.normalize():f}" for currency, amount in totals.items()}
+
+    return lines, {
+        "serial_number": str(inst["serial_number"]) if inst.get("serial_number") else None,
+        "needs_confirmation": amount_differs or payee_differs,
+        "amount_differs": amount_differs,
+        "approval_totals": shown(approval_totals),
+        "schedule_totals": shown(schedule_totals),
+        "recorded_totals": shown(_totals_by_currency([(ln.currency, ln.amount) for ln in lines])),
+        "payee_differs": payee_differs,
+        "approval_payees": approval_payees,
+        "schedule_payees": other_payees,
+    }
+
+
+async def _fetch_link_instance(feishu: ApprovalClient, instance_code: str) -> dict[str, Any]:
+    try:
+        inst = (await feishu.get_approval_instance(instance_code)).get("data") or {}
+    except FeishuError as err:
+        raise HTTPException(502, f"feishu.link_failed: {err}") from err
+    if not inst:
+        raise HTTPException(404, "feishu.instance_not_found")
+    return inst
+
+
+async def check_feishu_approval_link(
+    db: AsyncSession, *, instance_code: str, schedule_ids: list[UUID]
+) -> dict[str, Any]:
+    """Compare an approval with instalments without linking anything."""
+    clean_code = instance_code.strip()
+    unique_ids = list(dict.fromkeys(schedule_ids))
+    feishu = await _make_approval_client(db)
+    try:
+        inst = await _fetch_link_instance(feishu, clean_code)
+    finally:
+        await feishu.close()
+    await _assert_linkable(
+        db,
+        schedule_ids=unique_ids,
+        instance_code=clean_code,
+        serial_number=inst.get("serial_number"),
+    )
+    _reason, _deadline, rows = _parse_link_form(inst)
+    _lines, comparison = await _compare_link(db, inst, unique_ids, rows)
+    return comparison
+
+
 async def link_existing_feishu_approval(
     db: AsyncSession,
     actor: User,
     *,
     instance_code: str,
     schedule_ids: list[UUID],
+    confirm_differences: bool = False,
 ) -> FeishuPaymentApproval:
     if not schedule_ids:
         raise HTTPException(400, "feishu.no_schedules_selected")
 
     clean_code = instance_code.strip()
-    existing = (
-        await db.execute(
-            select(FeishuPaymentApproval).where(FeishuPaymentApproval.instance_code == clean_code)
-        )
-    ).scalar_one_or_none()
-    if existing is not None:
-        raise HTTPException(409, "feishu.instance_already_linked")
-
     unique_ids = list(dict.fromkeys(schedule_ids))
-    active_conflict = (
-        (
-            await db.execute(
-                select(FeishuPaymentApprovalItem.payment_schedule_id)
-                .join(FeishuPaymentApproval)
-                .where(
-                    FeishuPaymentApprovalItem.payment_schedule_id.in_(unique_ids),
-                    FeishuPaymentApproval.business_stage.in_(list(ACTIVE_STAGES)),
-                )
-            )
-        )
-        .scalars()
-        .first()
-    )
-    if active_conflict is not None:
-        raise HTTPException(409, "feishu.schedule_already_in_approval")
-
     feishu = await _make_approval_client(db)
     try:
-        resp = await feishu.get_approval_instance(clean_code)
-        inst = resp.get("data") or {}
-        if not inst:
-            raise HTTPException(404, "feishu.instance_not_found")
-
-        form = json.loads(inst.get("form") or "[]")
-        reason = ""
-        deadline: date | None = None
-        remote_rows: list[dict[str, Any]] = []
-        for w in form:
-            if w.get("id") == WIDGET_REASON:
-                reason = str(w.get("value") or "")
-            elif w.get("id") == WIDGET_DEADLINE and w.get("value"):
-                try:
-                    deadline = date.fromisoformat(str(w["value"])[:10])
-                except ValueError:
-                    deadline = None
-            elif w.get("id") == WIDGET_DETAILS:
-                for row in w.get("value") or []:
-                    rmap = {f.get("id"): f for f in row if isinstance(f, dict)}
-                    amt_obj = rmap.get(WIDGET_AMOUNT) or {}
-                    ext = amt_obj.get("ext")
-                    currency = str(ext.get("currency") or "CNY") if isinstance(ext, dict) else "CNY"
-                    remote_rows.append(
-                        {
-                            "project_name": str(
-                                (rmap.get(WIDGET_PROJECT) or {}).get("value") or ""
-                            ),
-                            "contract_entity": str(
-                                (rmap.get(WIDGET_ENTITY) or {}).get("value") or ""
-                            ),
-                            "is_foreign": str((rmap.get(WIDGET_DOMESTIC) or {}).get("value") or "")
-                            == "国外采购",
-                            "fee_attribution": "rd"
-                            if str((rmap.get(WIDGET_FEE_ATTR) or {}).get("value") or "") == "研发"
-                            else "non_rd",
-                            "has_invoice": str(
-                                (rmap.get(WIDGET_HAS_INVOICE) or {}).get("value") or ""
-                            )
-                            == "包含",
-                            "amount": Decimal(str(amt_obj.get("value") or "0")),
-                            "currency": currency,
-                        }
-                    )
+        inst = await _fetch_link_instance(feishu, clean_code)
+        # Two people may link the same instalment at once: check under the row lock.
+        await db.execute(
+            select(PaymentSchedule)
+            .where(PaymentSchedule.id.in_(unique_ids))
+            .order_by(PaymentSchedule.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        await _assert_linkable(
+            db,
+            schedule_ids=unique_ids,
+            instance_code=clean_code,
+            serial_number=inst.get("serial_number"),
+        )
+        reason, deadline, rows = _parse_link_form(inst)
+        lines, comparison = await _compare_link(db, inst, unique_ids, rows)
+        if comparison["needs_confirmation"] and not confirm_differences:
+            raise HTTPException(409, "feishu.link_confirmation_required")
 
         approval = FeishuPaymentApproval(
             id=new_uuid(),
             instance_code=clean_code,
-            serial_number=str(inst["serial_number"]) if inst.get("serial_number") else None,
+            serial_number=comparison["serial_number"],
             approval_code=str(inst.get("approval_code") or ""),
             initiator_id=actor.id,
             initiator_feishu_user_id=str(inst.get("user_id") or inst.get("open_id") or ""),
@@ -2415,12 +2629,8 @@ async def link_existing_feishu_approval(
 
         grace_days = await system_params.get_int_or(db, "payment.invoice_grace_days", 30)
 
-        for idx, sid in enumerate(unique_ids):
-            from app.services import recurring_spend as rec_svc
-
-            schedule, contract, po, _supplier, company_name = await _load_schedule_context(db, sid)
-            rec_svc.assert_schedule_payable(schedule, contract)
-            rrow = remote_rows[idx] if idx < len(remote_rows) else {}
+        for idx, line in enumerate(lines):
+            schedule, contract, po, rrow = line.schedule, line.contract, line.po, line.row
 
             # Reuse existing PaymentRecord if this schedule was already paid manually,
             # so sync will never double-count PO.amount_paid.
@@ -2432,21 +2642,14 @@ async def link_existing_feishu_approval(
                 payment_number = await _allocate_payment_number(db, prefix_label)
                 has_inv = bool(rrow.get("has_invoice", bool(schedule.invoice_id)))
                 timing = "prepaid" if has_inv else "postpaid"
-                pay_amount = (
-                    schedule.actual_amount
-                    if schedule.actual_amount is not None
-                    else rec_svc.effective_schedule_amount(schedule)
-                )
                 payment = PaymentRecord(
                     id=new_uuid(),
                     payment_number=payment_number,
                     po_id=po.id if po is not None else None,
                     contract_id=contract.id if contract else None,
                     installment_no=schedule.installment_no,
-                    amount=pay_amount,
-                    currency=rrow.get("currency")
-                    or (contract.currency if contract else (po.currency if po else None))
-                    or "CNY",
+                    amount=line.amount,
+                    currency=line.currency,
                     due_date=deadline or schedule.planned_date,
                     payment_method="bank_transfer",
                     transaction_ref=approval.serial_number or clean_code,
@@ -2474,13 +2677,11 @@ async def link_existing_feishu_approval(
                     invoice_id=schedule.invoice_id,
                     project_name=rrow.get("project_name")
                     or (contract.title if contract else (po.po_number if po else schedule.label)),
-                    amount=rrow.get("amount") or rec_svc.effective_schedule_amount(schedule),
-                    currency=rrow.get("currency")
-                    or (contract.currency if contract else (po.currency if po else None))
-                    or "CNY",
+                    amount=line.amount,
+                    currency=line.currency,
                     is_foreign=bool(rrow.get("is_foreign", False)),
                     fee_attribution=str(rrow.get("fee_attribution") or "non_rd"),
-                    contract_entity=rrow.get("contract_entity") or company_name,
+                    contract_entity=rrow.get("contract_entity") or line.company_name,
                     has_invoice=bool(rrow.get("has_invoice", False)),
                 )
             )

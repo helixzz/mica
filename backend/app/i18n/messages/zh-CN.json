@@ -321,6 +321,10 @@
     "approval_not_found": "未找到对应的飞书付款审批记录",
     "instance_already_linked": "该飞书审批单已关联到 Mica，请勿重复绑定",
     "instance_not_found": "飞书中未找到该审批单，请检查审批实例 Code",
+    "schedule_already_paid_by_approval": "所选付款计划已通过另一张飞书审批单付款，不能再关联其他审批单",
+    "link_currency_mismatch": "飞书审批单的币种与所选付款计划不一致，不能关联",
+    "link_amount_unreadable": "无法读取该飞书审批单的付款金额，不能关联，请确认它是付款审批单",
+    "link_confirmation_required": "飞书审批单与所选付款计划的金额或收款方不一致，请核对并确认后再关联",
     "permission_denied": "飞书应用缺少审批写入权限（approval:approval 或 approval:instance），请先在飞书开发者后台开通并发布版本",
     "card": {
       "footer": "Mica 采购管理系统 · 自动通知",

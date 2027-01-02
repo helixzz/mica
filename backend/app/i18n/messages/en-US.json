@@ -321,6 +321,10 @@
     "approval_not_found": "Feishu payment approval record not found.",
     "instance_already_linked": "This Feishu approval instance is already linked in Mica.",
     "instance_not_found": "Feishu approval instance not found.",
+    "schedule_already_paid_by_approval": "A selected instalment was already paid through another Feishu approval and cannot be linked again.",
+    "link_currency_mismatch": "The Feishu approval is in another currency than the selected instalments and cannot be linked.",
+    "link_amount_unreadable": "The payment amount of this Feishu approval cannot be read, so it cannot be linked. Check that it is a payment approval.",
+    "link_confirmation_required": "The Feishu approval differs from the selected instalments in amount or payee. Check the differences and confirm before linking.",
     "permission_denied": "Feishu app lacks approval write scope (approval:approval or approval:instance). Grant and publish it in Feishu Developer Console.",
     "card": {
       "footer": "Mica procurement system · automated notice",

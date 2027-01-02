@@ -60,6 +60,27 @@ class PaymentApprovalSubmitIn(BaseModel):
 class PaymentApprovalLinkIn(BaseModel):
     instance_code: str = Field(..., min_length=6, max_length=64)
     schedule_ids: list[UUID] = Field(..., min_length=1, max_length=20)
+    # The user has seen the differences listed by POST /link/check and links anyway.
+    confirm_differences: bool = False
+
+
+class PaymentApprovalLinkCheckIn(BaseModel):
+    instance_code: str = Field(..., min_length=6, max_length=64)
+    schedule_ids: list[UUID] = Field(..., min_length=1, max_length=20)
+
+
+class PaymentApprovalLinkCheckOut(BaseModel):
+    """What differs between a Feishu approval and the instalments it would be linked to."""
+
+    serial_number: str | None
+    needs_confirmation: bool
+    amount_differs: bool
+    approval_totals: dict[str, str]
+    schedule_totals: dict[str, str]
+    recorded_totals: dict[str, str]
+    payee_differs: bool
+    approval_payees: list[str]
+    schedule_payees: list[str]
 
 
 @router.get("/metadata")
@@ -149,6 +170,19 @@ async def list_unlinked_remote(
     )
 
 
+@router.post("/link/check", response_model=PaymentApprovalLinkCheckOut)
+async def check_link(
+    payload: PaymentApprovalLinkCheckIn,
+    user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    _guard: Any = Depends(require_roles(*_WRITE_ROLES)),
+) -> dict[str, Any]:
+    _ = user
+    return await svc.check_feishu_approval_link(
+        db, instance_code=payload.instance_code, schedule_ids=payload.schedule_ids
+    )
+
+
 @router.post("/link")
 async def link_existing(
     payload: PaymentApprovalLinkIn,
@@ -161,6 +195,7 @@ async def link_existing(
         user,
         instance_code=payload.instance_code,
         schedule_ids=payload.schedule_ids,
+        confirm_differences=payload.confirm_differences,
     )
     return await svc.serialize_feishu_approval(db, approval)
 
