@@ -683,3 +683,58 @@ async def test_update_and_batch_shift_billing_periods_for_arrears_billing(seeded
         ConfirmServiceBillIn(confirmed_amount=Decimal("12000"), billing_period="2026-10"),
     )
     assert confirmed.billing_period == "2026-10"
+
+
+async def _fixed_contract(db: AsyncSession, **overrides):
+    """A fixed-rent contract owned by alice with one bill, 2026-01."""
+    alice = await _user(db, "alice")
+    bob = await _user(db, "bob")
+    fields = {
+        "contract_type": "recurring_service",
+        "title": "ACME rack rental",
+        "supplier_id": (await db.execute(select(Supplier.id).limit(1))).scalar_one(),
+        "company_id": bob.company_id,
+        "department_id": bob.department_id,
+        "cost_center_id": (await db.execute(select(CostCenter.id).limit(1))).scalar_one(),
+        "owner_id": alice.id,
+        "service_category": ServiceCategory.IDC.value,
+        "billing_mode": BillingMode.FIXED.value,
+        "billing_cycle": BillingCycle.MONTHLY.value,
+        "billing_day": 10,
+        "estimated_period_amount": Decimal("20000"),
+        "monthly_budget_cap": Decimal("25000"),
+        "effective_date": date(2026, 1, 1),
+        "expiry_date": date(2026, 1, 31),
+    } | overrides
+    return alice, await rec_svc.create_recurring_contract(db, alice, ContractCreateIn(**fields))
+
+
+@pytest.mark.parametrize(
+    "stage", ["in_review", "waiting_paper", "finance_review", "paying", "paid_pending_invoice"]
+)
+async def test_bill_shows_every_stage_of_a_running_feishu_approval(seeded_db_session, stage):
+    """Without the stage the workbench offers to pay and to undo a bill already in approval."""
+    from app.models import FeishuPaymentApproval, FeishuPaymentApprovalItem
+
+    db = seeded_db_session
+    alice, contract = await _fixed_contract(db)
+    bill = contract.schedules[0]
+    await rec_svc.confirm_service_bill(db, alice, bill.id, ConfirmServiceBillIn())
+    approval = FeishuPaymentApproval(
+        instance_code=f"INST-{stage}", approval_code="X", business_stage=stage, serial_number="SN-1"
+    )
+    db.add(approval)
+    await db.flush()
+    db.add(
+        FeishuPaymentApprovalItem(
+            approval_id=approval.id, payment_schedule_id=bill.id, amount=Decimal("20000")
+        )
+    )
+    await db.flush()
+
+    (out,) = await rec_svc.list_monthly_bills(db, alice, contract_id=contract.id)
+
+    assert (out.feishu_approval_stage, out.feishu_approval_serial) == (stage, "SN-1")
+    with pytest.raises(HTTPException) as exc:
+        await rec_svc.unconfirm_service_bill(db, alice, bill.id)
+    assert exc.value.detail == "schedule_item.payment_in_progress"

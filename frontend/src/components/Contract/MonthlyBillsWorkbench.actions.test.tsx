@@ -371,13 +371,19 @@ describe('MonthlyBillsWorkbench: several bills at once', () => {
         exception_status: 'pending_approval',
         ...confirmed,
       }),
+      bill({
+        schedule_id: 'b-paying',
+        contract_title: 'Paying',
+        feishu_approval_stage: 'finance_review',
+        ...confirmed,
+      }),
       bill({ schedule_id: 'b-ready-2', contract_title: 'Ready too', ...confirmed }),
     ])
     const prepare = vi
       .spyOn(feishuPaymentApi, 'prepareDraft')
       .mockReturnValue(new Promise(() => {}))
 
-    for (const title of ['New', 'Ready', 'Settled', 'Exception', 'Ready too']) tick(title)
+    for (const title of ['New', 'Ready', 'Settled', 'Exception', 'Paying', 'Ready too']) tick(title)
     fireEvent.click(screen.getByRole('button', { name: /btn_merge_pay/ }))
 
     await waitFor(() => expect(prepare).toHaveBeenCalledWith(['b-ready', 'b-ready-2']))
@@ -413,6 +419,13 @@ describe('MonthlyBillsWorkbench: what is listed', () => {
     expect(list).toHaveBeenCalledWith({ contract_id: 'c-1' })
     expect(onCountChange).toHaveBeenLastCalledWith(2)
     expect(screen.queryByRole('button', { name: 'left' })).not.toBeInTheDocument()
+
+    // The filter shows exactly what the tab counts.
+    fireEvent.click(screen.getByText('recurring.filter_pending'))
+    expect(screen.getByText('Racks')).toBeInTheDocument()
+    expect(screen.getByText('A')).toBeInTheDocument()
+    expect(screen.queryByText('B')).not.toBeInTheDocument()
+    expect(screen.queryByText('C')).not.toBeInTheDocument()
   })
 
   it('filters down to open bills and to exceptions, and shows an overrun of the cap', async () => {

@@ -53,6 +53,7 @@ from app.schemas import (
 )
 from app.services import approval as approval_svc
 from app.services.contracts import contract_snapshot
+from app.services.feishu.payment_approval import ACTIVE_STAGES as FEISHU_ACTIVE_STAGES
 from app.services.notifications import create_notification
 from app.services.system_params import system_params
 
@@ -65,8 +66,6 @@ _BLOCKED_EXCEPTION_STATUSES = frozenset(
         BillExceptionStatus.RETURNED.value,
     }
 )
-
-_ACTIVE_FEISHU_STAGES = ("in_review", "approved_pending_receipt", "paid")
 
 
 def _as_decimal(v: Decimal | int | float | str | None) -> Decimal:
@@ -864,7 +863,7 @@ async def _has_active_payment_or_feishu(db: AsyncSession, schedule_id: UUID) -> 
             )
             .where(
                 FeishuPaymentApprovalItem.payment_schedule_id == schedule_id,
-                FeishuPaymentApproval.business_stage.in_(_ACTIVE_FEISHU_STAGES),
+                FeishuPaymentApproval.business_stage.in_(FEISHU_ACTIVE_STAGES),
             )
             .limit(1)
         )
@@ -1381,7 +1380,7 @@ async def list_monthly_bills(
                 )
                 .where(
                     FeishuPaymentApprovalItem.payment_schedule_id.in_(sched_ids),
-                    FeishuPaymentApproval.business_stage.in_(_ACTIVE_FEISHU_STAGES),
+                    FeishuPaymentApproval.business_stage.in_(FEISHU_ACTIVE_STAGES),
                 )
             )
         ).all()

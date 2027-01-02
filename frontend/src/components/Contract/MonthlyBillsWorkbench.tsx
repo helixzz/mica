@@ -49,6 +49,26 @@ export interface MonthlyBillsWorkbenchProps {
   onCountChange?: (pendingCount: number) => void
 }
 
+/** Waits for its owner: not confirmed yet, or sent back by the exception approval. */
+function needsAction(b: MonthlyBill): boolean {
+  return (
+    b.status !== 'paid' &&
+    (!b.service_confirmed_at ||
+      b.exception_status === 'returned' ||
+      b.exception_status === 'rejected')
+  )
+}
+
+/** Confirmed, cleared and not in a payment approval yet. */
+function isPayable(b: MonthlyBill): boolean {
+  return (
+    b.status !== 'paid' &&
+    !b.feishu_approval_stage &&
+    Boolean(b.service_confirmed_at) &&
+    !['pending_approval', 'rejected', 'returned'].includes(b.exception_status)
+  )
+}
+
 function billSortWeight(b: MonthlyBill): number {
   if (b.exception_status === 'returned' || b.exception_status === 'rejected') return 0
   if (!b.service_confirmed_at && b.status !== 'paid') return 1
@@ -110,14 +130,7 @@ export function MonthlyBillsWorkbench({
       )
       setRows(data)
       if (onCountChange) {
-        const actionable = data.filter(
-          (b) =>
-            b.status !== 'paid' &&
-            (!b.service_confirmed_at ||
-              b.exception_status === 'returned' ||
-              b.exception_status === 'rejected'),
-        ).length
-        onCountChange(actionable)
+        onCountChange(data.filter(needsAction).length)
       }
     } catch (e) {
       void message.error(extractError(e).detail || t('error.unexpected'))
@@ -133,7 +146,7 @@ export function MonthlyBillsWorkbench({
   const filtered = useMemo(() => {
     const list = rows.filter((b) => {
       if (filter === 'pending') {
-        return b.status !== 'paid' && (!b.service_confirmed_at || b.exception_status === 'returned')
+        return needsAction(b)
       }
       if (filter === 'exception') {
         return ['pending_approval', 'rejected', 'returned', 'warn_only'].includes(
@@ -287,13 +300,7 @@ export function MonthlyBillsWorkbench({
   const selectedPayableIds = useMemo(
     () =>
       rows
-        .filter(
-          (r) =>
-            selectedIds.includes(r.schedule_id) &&
-            r.status !== 'paid' &&
-            Boolean(r.service_confirmed_at) &&
-            !['pending_approval', 'rejected', 'returned'].includes(r.exception_status),
-        )
+        .filter((r) => selectedIds.includes(r.schedule_id) && isPayable(r))
         .map((r) => r.schedule_id),
     [rows, selectedIds],
   )
@@ -500,19 +507,8 @@ export function MonthlyBillsWorkbench({
       width: 150,
       render: (_, b) => {
         const rowCanConfirm = canConfirmRow(b)
-        const canConfirm =
-          rowCanConfirm &&
-          b.status !== 'paid' &&
-          !b.feishu_approval_stage &&
-          (!b.service_confirmed_at ||
-            b.exception_status === 'returned' ||
-            b.exception_status === 'rejected')
-        const canPay =
-          isProcurement &&
-          b.status !== 'paid' &&
-          !b.feishu_approval_stage &&
-          Boolean(b.service_confirmed_at) &&
-          !['pending_approval', 'rejected', 'returned'].includes(b.exception_status)
+        const canConfirm = rowCanConfirm && !b.feishu_approval_stage && needsAction(b)
+        const canPay = isProcurement && isPayable(b)
 
         const moreItems = [
           ...(canGenPaymentForm
