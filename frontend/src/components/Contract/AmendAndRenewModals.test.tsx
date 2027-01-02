@@ -25,11 +25,11 @@ beforeEach(() => {
 })
 
 describe('AmendRecurringModal', () => {
-  function setup() {
+  function setup(source: Contract = contract) {
     const onClose = vi.fn()
     const onSuccess = vi.fn()
     renderWithProviders(
-      <AmendRecurringModal open contract={contract} onClose={onClose} onSuccess={onSuccess} />,
+      <AmendRecurringModal open contract={source} onClose={onClose} onSuccess={onSuccess} />,
     )
     return { onClose, onSuccess }
   }
@@ -70,6 +70,40 @@ describe('AmendRecurringModal', () => {
       monthly_budget_cap: 25000,
       update_unconfirmed_schedules: true,
     })
+  })
+
+  it('removes the cap when it is emptied, and says what that does to auto-confirmation', async () => {
+    const amend = vi.spyOn(api, 'amendRecurringContract').mockResolvedValue(updated)
+    setup({ ...contract, auto_confirm_fixed: true })
+    expect(screen.queryByText('recurring.cap_removed_auto_confirm_off')).not.toBeInTheDocument()
+
+    type(screen.getByLabelText('recurring.monthly_budget_cap'), '')
+    expect(await screen.findByText('recurring.cap_removed_auto_confirm_off')).toBeInTheDocument()
+    type(screen.getByLabelText('recurring.amend_reason'), 'usage varies')
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }))
+
+    await waitFor(() => expect(amend).toHaveBeenCalledTimes(1))
+    expect(amend.mock.calls[0][1]).toMatchObject({ monthly_budget_cap: null })
+    // Not on the form, so the request must not talk about it.
+    expect(amend.mock.calls[0][1]).not.toHaveProperty('total_amount')
+  })
+
+  it('does not warn when the contract is confirmed by hand or never had a cap', () => {
+    setup()
+    type(screen.getByLabelText('recurring.monthly_budget_cap'), '')
+    expect(screen.queryByText('recurring.cap_removed_auto_confirm_off')).not.toBeInTheDocument()
+    expect(screen.getByText('recurring.cap_removed')).toBeInTheDocument()
+  })
+
+  it('refuses to clear the expected amount', async () => {
+    const amend = vi.spyOn(api, 'amendRecurringContract').mockResolvedValue(updated)
+    setup()
+    type(screen.getByLabelText('recurring.est_period_amount'), '')
+    type(screen.getByLabelText('recurring.amend_reason'), 'usage varies')
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }))
+
+    expect(await screen.findByText('recurring.est_period_amount_required')).toBeInTheDocument()
+    expect(amend).not.toHaveBeenCalled()
   })
 
   it('refuses to amend without a reason', async () => {
@@ -147,6 +181,27 @@ describe('RenewContractModal', () => {
       estimated_period_amount: 19999.99,
       auto_generate_schedules: false,
     })
+  })
+
+  it('renews without a cap, but not without dates or an expected amount', async () => {
+    const renew = vi.spyOn(api, 'renewRecurringContract').mockResolvedValue(updated)
+    setup({ ...contract, auto_confirm_fixed: true })
+
+    type(screen.getByLabelText('recurring.monthly_budget_cap'), '')
+    expect(await screen.findByText('recurring.cap_removed_auto_confirm_off')).toBeInTheDocument()
+    type(screen.getByLabelText('recurring.est_period_amount'), '')
+    for (const clear of document.querySelectorAll('.ant-picker-clear')) fireEvent.click(clear)
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }))
+    expect(await screen.findByText('recurring.est_period_amount_required')).toBeInTheDocument()
+    expect(screen.getAllByText('common.required')).toHaveLength(2)
+    expect(renew).not.toHaveBeenCalled()
+
+    type(screen.getByLabelText('recurring.est_period_amount'), '20000')
+    typeDate(screen.getByLabelText('field.effective_date'), '2027-01-01')
+    typeDate(screen.getByLabelText('field.expiry_date'), '2027-12-31')
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }))
+    await waitFor(() => expect(renew).toHaveBeenCalledTimes(1))
+    expect(renew.mock.calls[0][1]).toMatchObject({ monthly_budget_cap: null })
   })
 
   it('creates one renewal even when OK is clicked twice', async () => {

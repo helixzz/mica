@@ -1,10 +1,36 @@
-import { DatePicker, Form, Input, InputNumber, Modal, Switch, message } from 'antd'
+import { DatePicker, Form, Input, InputNumber, Modal, Switch, Typography, message } from 'antd'
 import dayjs from 'dayjs'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { api, type Contract } from '@/api'
 import { extractError } from '@/api/client'
+
+/** The cap may be emptied. What no longer happens without it is said before saving. */
+function CapItem({ contract }: { contract: Contract }) {
+  const { t } = useTranslation()
+  const cap = Form.useWatch<number | null | undefined>('monthly_budget_cap')
+  const isRemoved = Number(contract.monthly_budget_cap) > 0 && !cap
+  return (
+    <Form.Item
+      label={t('recurring.monthly_budget_cap')}
+      name="monthly_budget_cap"
+      extra={
+        isRemoved && (
+          <Typography.Text type="warning">
+            {t(
+              contract.auto_confirm_fixed
+                ? 'recurring.cap_removed_auto_confirm_off'
+                : 'recurring.cap_removed',
+            )}
+          </Typography.Text>
+        )
+      }
+    >
+      <InputNumber min={0} style={{ width: '100%' }} />
+    </Form.Item>
+  )
+}
 
 export function AmendRecurringModal({
   open,
@@ -31,7 +57,6 @@ export function AmendRecurringModal({
       monthly_budget_cap: contract.monthly_budget_cap
         ? Number(contract.monthly_budget_cap)
         : undefined,
-      total_amount: Number(contract.total_amount),
       update_unconfirmed_schedules: true,
       change_reason: '',
     })
@@ -45,7 +70,6 @@ export function AmendRecurringModal({
         effective_period: vals.effective_period.trim(),
         estimated_period_amount: vals.estimated_period_amount ?? null,
         monthly_budget_cap: vals.monthly_budget_cap ?? null,
-        total_amount: vals.total_amount ?? null,
         update_unconfirmed_schedules: Boolean(vals.update_unconfirmed_schedules),
         change_reason: vals.change_reason.trim(),
       })
@@ -78,12 +102,19 @@ export function AmendRecurringModal({
         >
           <Input placeholder="2026-06" />
         </Form.Item>
-        <Form.Item label={t('recurring.est_period_amount')} name="estimated_period_amount">
+        <Form.Item
+          label={t('recurring.est_period_amount')}
+          name="estimated_period_amount"
+          rules={[
+            {
+              required: contract.estimated_period_amount != null,
+              message: t('recurring.est_period_amount_required'),
+            },
+          ]}
+        >
           <InputNumber min={0} style={{ width: '100%' }} />
         </Form.Item>
-        <Form.Item label={t('recurring.monthly_budget_cap')} name="monthly_budget_cap">
-          <InputNumber min={0} style={{ width: '100%' }} />
-        </Form.Item>
+        <CapItem contract={contract} />
         <Form.Item
           label={t('recurring.amend_sync_schedules')}
           name="update_unconfirmed_schedules"
@@ -132,7 +163,6 @@ export function RenewContractModal({
       monthly_budget_cap: contract.monthly_budget_cap
         ? Number(contract.monthly_budget_cap)
         : undefined,
-      total_amount: Number(contract.total_amount),
       auto_generate_schedules: true,
     })
   }, [open, contract, form])
@@ -147,7 +177,6 @@ export function RenewContractModal({
         expiry_date: vals.expiry_date ? dayjs(vals.expiry_date).format('YYYY-MM-DD') : null,
         estimated_period_amount: vals.estimated_period_amount ?? null,
         monthly_budget_cap: vals.monthly_budget_cap ?? null,
-        total_amount: vals.total_amount ?? null,
         auto_generate_schedules: Boolean(vals.auto_generate_schedules),
       })
       void message.success(t('recurring.renewed_success'))
@@ -175,18 +204,33 @@ export function RenewContractModal({
         <Form.Item label={t('field.title')} name="title" rules={[{ required: true }]}>
           <Input />
         </Form.Item>
-        <Form.Item label={t('field.effective_date')} name="effective_date">
+        <Form.Item
+          label={t('field.effective_date')}
+          name="effective_date"
+          rules={[{ required: true, message: t('common.required') }]}
+        >
           <DatePicker style={{ width: '100%' }} />
         </Form.Item>
-        <Form.Item label={t('field.expiry_date')} name="expiry_date">
+        <Form.Item
+          label={t('field.expiry_date')}
+          name="expiry_date"
+          rules={[{ required: true, message: t('common.required') }]}
+        >
           <DatePicker style={{ width: '100%' }} />
         </Form.Item>
-        <Form.Item label={t('recurring.est_period_amount')} name="estimated_period_amount">
+        <Form.Item
+          label={t('recurring.est_period_amount')}
+          name="estimated_period_amount"
+          rules={[
+            {
+              required: contract.estimated_period_amount != null,
+              message: t('recurring.est_period_amount_required'),
+            },
+          ]}
+        >
           <InputNumber min={0} style={{ width: '100%' }} />
         </Form.Item>
-        <Form.Item label={t('recurring.monthly_budget_cap')} name="monthly_budget_cap">
-          <InputNumber min={0} style={{ width: '100%' }} />
-        </Form.Item>
+        <CapItem contract={contract} />
         <Form.Item
           label={t('recurring.auto_generate_schedules')}
           name="auto_generate_schedules"

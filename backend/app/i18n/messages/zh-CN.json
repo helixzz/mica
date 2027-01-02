@@ -647,6 +647,7 @@
     "cannot_delete_with_active_approval": "该合同存在进行中的审批或飞书付款流程，无法删除",
     "invalid_date_range": "合同结束日期不能早于开始日期",
     "po_id_required": "订单合同必须关联采购订单",
+    "estimated_period_amount_required": "单期预估金额不能清空，金额未知时请填 0",
     "cannot_edit_terminal": "终态合同不可变更"
   },
   "template": {

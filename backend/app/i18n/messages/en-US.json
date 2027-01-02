@@ -647,6 +647,7 @@
     "cannot_delete_with_active_approval": "Cannot delete contract with active approvals or Feishu payment workflows",
     "invalid_date_range": "Contract end date cannot precede start date",
     "po_id_required": "PO-linked contracts require a purchase order",
+    "estimated_period_amount_required": "The expected amount per period cannot be cleared. Enter 0 if it is not known.",
     "cannot_edit_terminal": "Terminal contracts cannot be amended"
   },
   "template": {
