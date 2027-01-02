@@ -57,6 +57,17 @@ interface EditableRow extends FeishuDraftItem {
   sync_attachments_to_contract: boolean
 }
 
+type UploadKind = 'payment_form' | 'contract' | 'invoice' | 'other'
+
+/** A file that is not attached yet: still uploading, or failed when it has an error. */
+interface PendingUpload {
+  key: number
+  scheduleId: string
+  kind: UploadKind
+  file: File
+  error?: string
+}
+
 export interface FeishuPaymentApprovalModalProps {
   open: boolean
   scheduleIds: string[]
@@ -94,11 +105,16 @@ export function FeishuPaymentApprovalModal({
   const [rows, setRows] = useState<EditableRow[]>([])
   const [expandedKeys, setExpandedKeys] = useState<string[]>([])
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({})
-  const [uploadingKey, setUploadingKey] = useState<string | null>(null)
+  const [uploads, setUploads] = useState<PendingUpload[]>([])
   const [previewDoc, setPreviewDoc] = useState<FeishuDocBrief | null>(null)
   const idempotencyKeyRef = useRef<string>('')
+  // Tells uploads started before the dialog was closed or reused from current ones.
+  const sessionRef = useRef(0)
+  const uploadKeyRef = useRef(0)
 
   useEffect(() => {
+    sessionRef.current += 1
+    setUploads([])
     if (!open || scheduleIds.length === 0) return
     idempotencyKeyRef.current =
       typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -186,28 +202,30 @@ export function FeishuPaymentApprovalModal({
     [rows, supportedCurrencies],
   )
 
+  const clearRowError = (scheduleId: string) => {
+    if (!rowErrors[scheduleId]) return
+    setRowErrors((prev) => {
+      const next = { ...prev }
+      delete next[scheduleId]
+      return next
+    })
+  }
+
   const updateRow = (index: number, patch: Partial<EditableRow>) => {
     setRows((prev) => prev.map((r, i) => (i === index ? { ...r, ...patch } : r)))
     const sid = rows[index]?.schedule_id
-    if (sid && rowErrors[sid]) {
-      setRowErrors((prev) => {
-        const next = { ...prev }
-        delete next[sid]
-        return next
-      })
-    }
+    if (sid) clearRowError(sid)
   }
 
-  const handleUpload = async (
-    index: number,
-    kind: 'payment_form' | 'contract' | 'invoice' | 'other',
-    file: File,
-  ) => {
-    const key = `${index}:${kind}`
-    setUploadingKey(key)
+  const handleUpload = async (scheduleId: string, kind: UploadKind, file: File) => {
+    const session = sessionRef.current
+    const key = ++uploadKeyRef.current
+    setUploads((prev) => [...prev, { key, scheduleId, kind, file }])
     try {
       const category = kind === 'contract' ? 'contract' : kind === 'invoice' ? 'invoice' : 'other'
       const uploaded = await api.uploadDocument(file, category)
+      // The dialog was closed or opened for other instalments in the meantime.
+      if (sessionRef.current !== session) return
       const brief: FeishuDocBrief = {
         document_id: uploaded.id,
         filename: uploaded.original_filename,
@@ -215,10 +233,10 @@ export function FeishuPaymentApprovalModal({
         file_size: uploaded.file_size,
       }
       setRows((prev) =>
-        prev.map((r, i) => {
-          if (i !== index) return r
+        prev.map((r) => {
+          if (r.schedule_id !== scheduleId) return r
           if (kind === 'payment_form') {
-            return { ...r, auto_generate_payment_form: false, custom_payment_form_doc: brief }
+            return { ...r, custom_payment_form_doc: brief }
           }
           if (kind === 'contract') {
             const exists = r.contract_documents.some((d) => d.document_id === brief.document_id)
@@ -233,7 +251,6 @@ export function FeishuPaymentApprovalModal({
           if (kind === 'invoice') {
             return {
               ...r,
-              has_invoice: true,
               selected_invoice_doc_ids: Array.from(
                 new Set([...r.selected_invoice_doc_ids, brief.document_id]),
               ),
@@ -253,16 +270,35 @@ export function FeishuPaymentApprovalModal({
           return { ...r, other_docs: [...r.other_docs, brief] }
         }),
       )
+      setUploads((prev) => prev.filter((u) => u.key !== key))
       void message.success(file.name)
     } catch (e) {
-      void message.error(extractError(e).detail)
-    } finally {
-      setUploadingKey(null)
+      if (sessionRef.current !== session) return
+      const error = extractError(e).detail
+      setUploads((prev) => prev.map((u) => (u.key === key ? { ...u, error } : u)))
+      void message.error(error)
     }
   }
 
+  const giveUpUpload = (upload: PendingUpload) => {
+    setUploads((prev) => prev.filter((u) => u.key !== upload.key))
+    clearRowError(upload.scheduleId)
+  }
+
+  // A file the current choices leave out anyway must not hold up the submission.
+  const uploadsOf = (row: EditableRow) =>
+    uploads.filter(
+      (u) =>
+        u.scheduleId === row.schedule_id &&
+        (u.kind !== 'invoice' || row.has_invoice) &&
+        (u.kind !== 'payment_form' || !row.auto_generate_payment_form),
+    )
+  const isUploading = rows.some((r) => uploadsOf(r).some((u) => !u.error))
+  const isUploadingTo = (row: EditableRow, kind: UploadKind) =>
+    uploads.some((u) => u.scheduleId === row.schedule_id && u.kind === kind && !u.error)
+
   const handleSubmit = async () => {
-    if (!metadata || submitting) return
+    if (!metadata || submitting || isUploading) return
     if (!metadata.initiator_bound) {
       void message.error(t('feishu.payment.initiator_not_bound'))
       return
@@ -310,6 +346,8 @@ export function FeishuPaymentApprovalModal({
         errors[r.schedule_id] = t('feishu.payment.validation_invoice_doc_required', {
           index: i + 1,
         })
+      } else if (uploadsOf(r).length > 0) {
+        errors[r.schedule_id] = t('feishu.payment.validation_upload_failed', { index: i + 1 })
       }
     }
 
@@ -432,6 +470,37 @@ export function FeishuPaymentApprovalModal({
     return (
       <Space direction="vertical" size="small" style={{ width: '100%' }}>
         {errText && <Alert type="error" showIcon message={errText} />}
+        {uploadsOf(row)
+          .filter((u) => u.error)
+          .map((u) => (
+            <Alert
+              key={u.key}
+              type="error"
+              showIcon
+              message={
+                <>
+                  {t('feishu.payment.upload_failed')} {u.file.name}
+                </>
+              }
+              description={u.error}
+              action={
+                <Space>
+                  <Button
+                    size="small"
+                    onClick={() => {
+                      giveUpUpload(u)
+                      void handleUpload(u.scheduleId, u.kind, u.file)
+                    }}
+                  >
+                    {t('feishu.payment.upload_retry')}
+                  </Button>
+                  <Button size="small" type="text" onClick={() => giveUpUpload(u)}>
+                    {t('feishu.payment.upload_give_up')}
+                  </Button>
+                </Space>
+              }
+            />
+          ))}
         {alerts.map((al) => (
           <Alert
             key={al.key}
@@ -648,8 +717,9 @@ export function FeishuPaymentApprovalModal({
               </Space>
               {!row.auto_generate_payment_form && (
                 <Upload
+                  disabled={isUploadingTo(row, 'payment_form')}
                   beforeUpload={(file) => {
-                    void handleUpload(idx, 'payment_form', file)
+                    void handleUpload(row.schedule_id, 'payment_form', file)
                     return false
                   }}
                   showUploadList={false}
@@ -657,7 +727,7 @@ export function FeishuPaymentApprovalModal({
                   <Button
                     size="small"
                     icon={<UploadOutlined />}
-                    loading={uploadingKey === `${idx}:payment_form`}
+                    loading={isUploadingTo(row, 'payment_form')}
                   >
                     {row.custom_payment_form_doc
                       ? row.custom_payment_form_doc.filename
@@ -707,7 +777,7 @@ export function FeishuPaymentApprovalModal({
               <Space wrap>
                 <Upload
                   beforeUpload={(file) => {
-                    void handleUpload(idx, 'contract', file)
+                    void handleUpload(row.schedule_id, 'contract', file)
                     return false
                   }}
                   showUploadList={false}
@@ -715,7 +785,7 @@ export function FeishuPaymentApprovalModal({
                   <Button
                     size="small"
                     icon={<UploadOutlined />}
-                    loading={uploadingKey === `${idx}:contract`}
+                    loading={isUploadingTo(row, 'contract')}
                   >
                     {t('feishu.payment.upload_contract_file')}
                   </Button>
@@ -799,7 +869,7 @@ export function FeishuPaymentApprovalModal({
                 )}
                 <Upload
                   beforeUpload={(file) => {
-                    void handleUpload(idx, 'invoice', file)
+                    void handleUpload(row.schedule_id, 'invoice', file)
                     return false
                   }}
                   showUploadList={false}
@@ -807,7 +877,7 @@ export function FeishuPaymentApprovalModal({
                   <Button
                     size="small"
                     icon={<UploadOutlined />}
-                    loading={uploadingKey === `${idx}:invoice`}
+                    loading={isUploadingTo(row, 'invoice')}
                   >
                     {t('feishu.payment.upload_invoice_file')}
                   </Button>
@@ -843,7 +913,7 @@ export function FeishuPaymentApprovalModal({
               ))}
               <Upload
                 beforeUpload={(file) => {
-                  void handleUpload(idx, 'other', file)
+                  void handleUpload(row.schedule_id, 'other', file)
                   return false
                 }}
                 showUploadList={false}
@@ -851,7 +921,7 @@ export function FeishuPaymentApprovalModal({
                 <Button
                   size="small"
                   icon={<UploadOutlined />}
-                  loading={uploadingKey === `${idx}:other`}
+                  loading={isUploadingTo(row, 'other')}
                 >
                   {t('feishu.payment.upload_other_file')}
                 </Button>
@@ -896,11 +966,16 @@ export function FeishuPaymentApprovalModal({
             ))}
           </Space>
           <Space>
+            {isUploading && (
+              <Typography.Text type="secondary" role="status" style={{ fontSize: 12 }}>
+                {t('feishu.payment.upload_in_progress')}
+              </Typography.Text>
+            )}
             <Button onClick={onClose}>{t('button.cancel')}</Button>
             <Button
               type="primary"
               loading={submitting}
-              disabled={loading || !metadata?.initiator_bound || hasAnyBlocker}
+              disabled={loading || !metadata?.initiator_bound || hasAnyBlocker || isUploading}
               onClick={handleSubmit}
             >
               {t('feishu.payment.submit_btn')}

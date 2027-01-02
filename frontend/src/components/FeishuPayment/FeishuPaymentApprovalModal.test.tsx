@@ -1,4 +1,5 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 
 import { api } from '@/api'
@@ -451,19 +452,112 @@ describe('FeishuPaymentApprovalModal: when a request fails or repeats', () => {
     expect(onClose).toHaveBeenCalledTimes(1)
     expect(submitButton()).toBeDisabled()
   })
+})
 
-  it('does not attach a file whose upload failed', async () => {
-    vi.spyOn(api, 'uploadDocument').mockRejectedValue(apiError(413, 'File too large'))
-    await setup()
+describe('FeishuPaymentApprovalModal: uploads', () => {
+  const uploaded = (id: string) =>
+    ({ id, original_filename: `${id}.pdf`, content_type: 'application/pdf', file_size: 1 }) as never
+  const choose = (button: RegExp, name: string, index = 0) =>
+    chooseFile(screen.getAllByRole('button', { name: button })[index], new File(['x'], name))
 
-    chooseFile(
-      screen.getByRole('button', { name: /upload_other_file/ }),
-      new File(['x'], 'huge.pdf'),
+  it('cannot be submitted until every upload has finished', async () => {
+    const quote = deferred<never>()
+    const scan = deferred<never>()
+    vi.spyOn(api, 'uploadDocument').mockImplementation((file) =>
+      file.name === 'quote.pdf' ? quote.promise : scan.promise,
     )
-    expect(await screen.findByText('File too large')).toBeInTheDocument()
+    await setup()
+    choose(/upload_other_file/, 'quote.pdf')
+    choose(/upload_contract_file/, 'scan.pdf')
+    expect(submitButton()).toBeDisabled()
+    expect(screen.getByText('feishu.payment.upload_in_progress')).toBeInTheDocument()
+
+    await act(async () => quote.resolve(uploaded('up-quote')))
+    expect(submitButton()).toBeDisabled()
+    await act(async () => scan.resolve(uploaded('up-scan')))
+    expect(submitButton()).toBeEnabled()
     fireEvent.click(submitButton())
 
     await waitFor(() => expect(submit).toHaveBeenCalledTimes(1))
-    expect(sentItem().other_document_ids).toEqual([])
+    expect(sentItem()).toMatchObject({
+      contract_document_ids: ['doc-contract', 'up-scan'],
+      other_document_ids: ['up-quote'],
+    })
+  })
+
+  // It used to be submitted without the file as soon as the toast had gone.
+  it('stops at a failed upload until it is uploaded again or given up', async () => {
+    const upload = vi
+      .spyOn(api, 'uploadDocument')
+      .mockRejectedValue(apiError(413, 'File too large'))
+    await setup()
+    choose(/upload_other_file/, 'huge.pdf')
+    const failure = (await screen.findByText(/huge\.pdf/)).closest('[role="alert"]') as HTMLElement
+    expect(failure).toHaveTextContent('File too large')
+
+    fireEvent.click(submitButton())
+    expect(
+      (await screen.findAllByText('feishu.payment.validation_upload_failed')).length,
+    ).toBeGreaterThan(0)
+    expect(submit).not.toHaveBeenCalled()
+
+    upload.mockResolvedValueOnce(uploaded('up-huge'))
+    fireEvent.click(within(failure).getByRole('button', { name: 'feishu.payment.upload_retry' }))
+    await screen.findByText('up-huge.pdf')
+    expect(failure).not.toBeInTheDocument()
+
+    choose(/upload_other_file/, 'extra.pdf')
+    const second = (await screen.findByText(/extra\.pdf/)).closest('[role="alert"]') as HTMLElement
+    fireEvent.click(within(second).getByRole('button', { name: 'feishu.payment.upload_give_up' }))
+    fireEvent.click(submitButton())
+
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1))
+    expect(sentItem().other_document_ids).toEqual(['up-huge'])
+  })
+
+  it('does not turn "invoice later" around when an invoice upload arrives', async () => {
+    const pending = deferred<never>()
+    vi.spyOn(api, 'uploadDocument').mockReturnValue(pending.promise)
+    await setup(draft([draftItem({ has_invoice: true })]))
+    choose(/upload_invoice_file/, 'invoice.pdf')
+    fireEvent.click(screen.getByLabelText('feishu.payment.invoice_later'))
+    await act(async () => pending.resolve(uploaded('up-invoice')))
+
+    fireEvent.click(submitButton())
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1))
+    expect(sentItem()).toMatchObject({ has_invoice: false, invoice_document_ids: [] })
+  })
+
+  it('does not attach a late upload to the instalment the dialog was opened for next', async () => {
+    const pending = deferred<never>()
+    vi.spyOn(api, 'uploadDocument').mockReturnValue(pending.promise)
+    vi.spyOn(feishuPaymentApi, 'prepareDraft').mockImplementation(async ([id]) =>
+      draft([draftItem({ schedule_id: id, schedule_label: `Label ${id}` })]),
+    )
+    function Page() {
+      const [id, setId] = useState('s-1')
+      return (
+        <>
+          <button onClick={() => setId('s-2')}>open s-2</button>
+          <FeishuPaymentApprovalModal
+            open
+            scheduleIds={[id]}
+            onClose={vi.fn()}
+            onSubmitted={vi.fn()}
+          />
+        </>
+      )
+    }
+    renderWithProviders(<Page />)
+    await screen.findByText('feishu.payment.reason')
+    choose(/upload_other_file/, 'quote.pdf')
+
+    fireEvent.click(screen.getByText('open s-2'))
+    await waitFor(() => expect(submitButton()).toBeEnabled())
+    await act(async () => pending.resolve(uploaded('up-quote')))
+    fireEvent.click(submitButton())
+
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1))
+    expect(sentItem()).toMatchObject({ schedule_id: 's-2', other_document_ids: [] })
   })
 })
