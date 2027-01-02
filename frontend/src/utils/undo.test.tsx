@@ -3,6 +3,7 @@ import { notification } from 'antd'
 import type { ReactElement } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import i18n from '@/i18n'
 import { showUndoToast } from '@/utils/undo'
 
 describe('showUndoToast', () => {
@@ -28,5 +29,15 @@ describe('showUndoToast', () => {
 
     expect(onUndo).toHaveBeenCalledTimes(1)
     expect(destroySpy).toHaveBeenCalledWith(config.key)
+  })
+
+  it('labels the button in the language of the user', () => {
+    vi.spyOn(i18n, 't').mockImplementation(((key: string) => `zh:${key}`) as never)
+    const infoSpy = vi.spyOn(notification, 'info')
+
+    showUndoToast('已确认', vi.fn())
+
+    render(infoSpy.mock.calls[0][0].btn as ReactElement)
+    expect(screen.getByRole('button')).toHaveTextContent('zh:undo.button')
   })
 })

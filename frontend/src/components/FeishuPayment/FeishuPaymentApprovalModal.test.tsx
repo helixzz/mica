@@ -1,4 +1,5 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 
 import { api } from '@/api'
@@ -6,7 +7,6 @@ import { feishuPaymentApi, type FeishuPaymentApproval } from '@/api/feishuPaymen
 import {
   apiError,
   chooseFile,
-  controlUnder,
   deferred,
   pickOption,
   setupStaticPopups,
@@ -93,22 +93,22 @@ describe('FeishuPaymentApprovalModal: what is sent', () => {
   it('submits what the buyer changed, including the foreign bank details', async () => {
     await setup()
 
-    type(controlUnder('feishu.payment.reason'), ' Q2 racks ')
-    typeDate(controlUnder('feishu.payment.deadline'), '2026-06-01')
-    await pickOption(controlUnder('Manager'), 'Bob')
-    type(controlUnder('feishu.payment.project_name'), ' Racks B ')
-    await pickOption(controlUnder('feishu.payment.contract_entity'), 'Acme Procurement Co.')
+    type(screen.getByLabelText('feishu.payment.reason'), ' Q2 racks ')
+    typeDate(screen.getByLabelText('feishu.payment.deadline'), '2026-06-01')
+    await pickOption(screen.getByLabelText('Manager'), 'Bob')
+    type(screen.getByLabelText('feishu.payment.project_name'), ' Racks B ')
+    await pickOption(screen.getByLabelText('feishu.payment.contract_entity'), 'Acme Procurement Co.')
     fireEvent.click(screen.getByLabelText('feishu.payment.foreign'))
     fireEvent.click(screen.getByLabelText('feishu.payment.fee_rd'))
-    type(controlUnder('feishu.payment.amount'), '9876.54')
-    await pickOption(controlUnder('feishu.payment.currency'), 'USD')
-    type(controlUnder('feishu.payment.payee_name'), 'ACME Overseas')
-    type(controlUnder('feishu.payment.payee_bank'), 'Example Bank HK')
-    type(controlUnder('feishu.payment.payee_bank_account'), ' 9988 ')
-    type(controlUnder('feishu.payment.swift'), 'EXAMPLEXX')
-    type(controlUnder('feishu.payment.routing_number'), '021')
-    type(controlUnder('feishu.payment.bank_address'), '1 Example Road')
-    type(controlUnder('feishu.payment.notes'), 'urgent')
+    type(screen.getByLabelText('feishu.payment.amount'), '9876.54')
+    await pickOption(screen.getByLabelText('feishu.payment.currency'), 'USD')
+    type(screen.getByLabelText('feishu.payment.payee_name'), 'ACME Overseas')
+    type(screen.getByLabelText('feishu.payment.payee_bank'), 'Example Bank HK')
+    type(screen.getByLabelText('feishu.payment.payee_bank_account'), ' 9988 ')
+    type(screen.getByLabelText('feishu.payment.swift'), 'EXAMPLEXX')
+    type(screen.getByLabelText('feishu.payment.routing_number'), '021')
+    type(screen.getByLabelText('feishu.payment.bank_address'), '1 Example Road')
+    type(screen.getByLabelText('feishu.payment.notes'), 'urgent')
     fireEvent.click(screen.getByLabelText('feishu.payment.sync_to_contract'))
     fireEvent.click(submitButton())
 
@@ -147,7 +147,7 @@ describe('FeishuPaymentApprovalModal: what is sent', () => {
     expect(screen.getByText('¥3,000.30')).toBeInTheDocument()
 
     // Only the first row starts open; a change there must not leak into the others.
-    type(controlUnder('feishu.payment.amount'), '1500.10')
+    type(screen.getByLabelText('feishu.payment.amount'), '1500.10')
     expect(screen.getByText('¥3,500.30')).toBeInTheDocument()
     fireEvent.click(submitButton())
 
@@ -229,7 +229,10 @@ describe('FeishuPaymentApprovalModal: what is sent', () => {
       ]),
     )
 
-    await pickOption(controlUnder('feishu.payment.invoice_files_label'), 'INV-2 (CNY 12500.50)')
+    await pickOption(
+      screen.getByRole('combobox', { name: 'feishu.payment.select_existing_invoice' }),
+      'INV-2 (CNY 12500.50)',
+    )
     fireEvent.click(submitButton())
 
     await waitFor(() => expect(submit).toHaveBeenCalledTimes(1))
@@ -239,6 +242,69 @@ describe('FeishuPaymentApprovalModal: what is sent', () => {
       invoice_document_ids: ['doc-inv-2'],
     })
   })
+
+  it('sends no invoice with "invoice later", and brings the choice back when undone', async () => {
+    const withInvoice = draftItem({
+      has_invoice: true,
+      invoice_candidates: [
+        {
+          invoice_id: 'inv-1',
+          invoice_number: 'INV-1',
+          internal_number: 'I1',
+          total_amount: '12500.50',
+          currency: 'CNY',
+          documents: [doc('doc-inv-1')],
+        },
+      ],
+      default_invoice_id: 'inv-1',
+      default_invoice_document_ids: ['doc-inv-1'],
+    })
+    submit.mockRejectedValueOnce(apiError(502, 'Feishu did not answer'))
+    await setup(draft([withInvoice]))
+
+    fireEvent.click(screen.getByLabelText('feishu.payment.invoice_later'))
+    fireEvent.click(submitButton())
+    await screen.findByText('Feishu did not answer')
+    expect(sentItem()).toMatchObject({
+      has_invoice: false,
+      invoice_id: null,
+      invoice_document_ids: [],
+    })
+
+    fireEvent.click(screen.getByLabelText('feishu.payment.invoice_included'))
+    await waitFor(() => {
+      fireEvent.click(submitButton())
+      expect(submit).toHaveBeenCalledTimes(2)
+    })
+    expect(sentItem(1)).toMatchObject({
+      has_invoice: true,
+      invoice_id: 'inv-1',
+      invoice_document_ids: ['doc-inv-1'],
+    })
+  })
+})
+
+describe('FeishuPaymentApprovalModal: names for assistive technology', () => {
+  it('gives every control the name of its caption, in each instalment', async () => {
+    await setup(
+      draft([
+        draftItem({ is_foreign: true }),
+        draftItem({ schedule_id: 's-2', installment_no: 2, is_foreign: true, warnings: ['x'] }),
+      ]),
+    )
+    const dialog = within(screen.getByRole('dialog'))
+
+    for (const role of ['textbox', 'combobox', 'spinbutton', 'switch', 'radiogroup'] as const) {
+      for (const control of dialog.getAllByRole(role)) expect(control).toHaveAccessibleName()
+    }
+    // A caption must lead to the control of its own instalment.
+    const [first, second] = dialog.getAllByLabelText('feishu.payment.payee_name')
+    type(second, 'ACME Two')
+    expect(first).toHaveValue('ACME Hosting')
+    expect(
+      dialog.getAllByRole('radiogroup', { name: 'feishu.payment.purchase_region' }),
+    ).toHaveLength(2)
+  })
 })
 
 describe('FeishuPaymentApprovalModal: what is refused', () => {
@@ -246,18 +312,18 @@ describe('FeishuPaymentApprovalModal: what is refused', () => {
     // The configured default is not a candidate any more, so it must not be used.
     await setup(draft([draftItem()], { default_approvers: { 'node-1': ['ou_former'] } }))
 
-    type(controlUnder('feishu.payment.reason'), '   ')
+    type(screen.getByLabelText('feishu.payment.reason'), '   ')
     fireEvent.click(submitButton())
     expect(await screen.findByText('feishu.payment.reason_placeholder')).toBeInTheDocument()
 
-    type(controlUnder('feishu.payment.reason'), 'Racks')
+    type(screen.getByLabelText('feishu.payment.reason'), 'Racks')
     fireEvent.click(submitButton())
     expect(
       await screen.findByText('feishu.payment.validation_approver_required'),
     ).toBeInTheDocument()
     expect(submit).not.toHaveBeenCalled()
 
-    await pickOption(controlUnder('Manager'), 'Alice')
+    await pickOption(screen.getByLabelText('Manager'), 'Alice')
     fireEvent.click(submitButton())
     await waitFor(() => expect(submit).toHaveBeenCalledTimes(1))
   })
@@ -291,13 +357,13 @@ describe('FeishuPaymentApprovalModal: what is refused', () => {
     }
 
     await refusedWith('feishu.payment.project_name *')
-    type(controlUnder('feishu.payment.project_name'), 'Racks')
+    type(screen.getByLabelText('feishu.payment.project_name'), 'Racks')
     await refusedWith('feishu.payment.amount > 0')
-    type(controlUnder('feishu.payment.amount'), '100')
+    type(screen.getByLabelText('feishu.payment.amount'), '100')
     await refusedWith('feishu.payment.validation_entity_required')
-    await pickOption(controlUnder('feishu.payment.contract_entity'), '示例公司')
+    await pickOption(screen.getByLabelText('feishu.payment.contract_entity'), '示例公司')
     await refusedWith('feishu.payment.validation_bank_required')
-    type(controlUnder('feishu.payment.payee_bank_account'), '0000')
+    type(screen.getByLabelText('feishu.payment.payee_bank_account'), '0000')
     await refusedWith('feishu.payment.validation_payment_form_required')
     chooseFile(
       screen.getByRole('button', { name: /upload_payment_form/ }),
@@ -339,7 +405,7 @@ describe('FeishuPaymentApprovalModal: what is refused', () => {
     expect(screen.getByText('feishu.payment.warning_unsupported_currency')).toBeInTheDocument()
     expect(submitButton()).toBeDisabled()
 
-    await pickOption(controlUnder('feishu.payment.currency'), 'HKD')
+    await pickOption(screen.getByLabelText('feishu.payment.currency'), 'HKD')
     expect(submitButton()).toBeEnabled()
   })
 
@@ -411,19 +477,112 @@ describe('FeishuPaymentApprovalModal: when a request fails or repeats', () => {
     expect(onClose).toHaveBeenCalledTimes(1)
     expect(submitButton()).toBeDisabled()
   })
+})
 
-  it('does not attach a file whose upload failed', async () => {
-    vi.spyOn(api, 'uploadDocument').mockRejectedValue(apiError(413, 'File too large'))
-    await setup()
+describe('FeishuPaymentApprovalModal: uploads', () => {
+  const uploaded = (id: string) =>
+    ({ id, original_filename: `${id}.pdf`, content_type: 'application/pdf', file_size: 1 }) as never
+  const choose = (button: RegExp, name: string, index = 0) =>
+    chooseFile(screen.getAllByRole('button', { name: button })[index], new File(['x'], name))
 
-    chooseFile(
-      screen.getByRole('button', { name: /upload_other_file/ }),
-      new File(['x'], 'huge.pdf'),
+  it('cannot be submitted until every upload has finished', async () => {
+    const quote = deferred<never>()
+    const scan = deferred<never>()
+    vi.spyOn(api, 'uploadDocument').mockImplementation((file) =>
+      file.name === 'quote.pdf' ? quote.promise : scan.promise,
     )
-    expect(await screen.findByText('File too large')).toBeInTheDocument()
+    await setup()
+    choose(/upload_other_file/, 'quote.pdf')
+    choose(/upload_contract_file/, 'scan.pdf')
+    expect(submitButton()).toBeDisabled()
+    expect(screen.getByText('feishu.payment.upload_in_progress')).toBeInTheDocument()
+
+    await act(async () => quote.resolve(uploaded('up-quote')))
+    expect(submitButton()).toBeDisabled()
+    await act(async () => scan.resolve(uploaded('up-scan')))
+    expect(submitButton()).toBeEnabled()
     fireEvent.click(submitButton())
 
     await waitFor(() => expect(submit).toHaveBeenCalledTimes(1))
-    expect(sentItem().other_document_ids).toEqual([])
+    expect(sentItem()).toMatchObject({
+      contract_document_ids: ['doc-contract', 'up-scan'],
+      other_document_ids: ['up-quote'],
+    })
+  })
+
+  // It used to be submitted without the file as soon as the toast had gone.
+  it('stops at a failed upload until it is uploaded again or given up', async () => {
+    const upload = vi
+      .spyOn(api, 'uploadDocument')
+      .mockRejectedValue(apiError(413, 'File too large'))
+    await setup()
+    choose(/upload_other_file/, 'huge.pdf')
+    const failure = (await screen.findByText(/huge\.pdf/)).closest('[role="alert"]') as HTMLElement
+    expect(failure).toHaveTextContent('File too large')
+
+    fireEvent.click(submitButton())
+    expect(
+      (await screen.findAllByText('feishu.payment.validation_upload_failed')).length,
+    ).toBeGreaterThan(0)
+    expect(submit).not.toHaveBeenCalled()
+
+    upload.mockResolvedValueOnce(uploaded('up-huge'))
+    fireEvent.click(within(failure).getByRole('button', { name: 'feishu.payment.upload_retry' }))
+    await screen.findByText('up-huge.pdf')
+    expect(failure).not.toBeInTheDocument()
+
+    choose(/upload_other_file/, 'extra.pdf')
+    const second = (await screen.findByText(/extra\.pdf/)).closest('[role="alert"]') as HTMLElement
+    fireEvent.click(within(second).getByRole('button', { name: 'feishu.payment.upload_give_up' }))
+    fireEvent.click(submitButton())
+
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1))
+    expect(sentItem().other_document_ids).toEqual(['up-huge'])
+  })
+
+  it('does not turn "invoice later" around when an invoice upload arrives', async () => {
+    const pending = deferred<never>()
+    vi.spyOn(api, 'uploadDocument').mockReturnValue(pending.promise)
+    await setup(draft([draftItem({ has_invoice: true })]))
+    choose(/upload_invoice_file/, 'invoice.pdf')
+    fireEvent.click(screen.getByLabelText('feishu.payment.invoice_later'))
+    await act(async () => pending.resolve(uploaded('up-invoice')))
+
+    fireEvent.click(submitButton())
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1))
+    expect(sentItem()).toMatchObject({ has_invoice: false, invoice_document_ids: [] })
+  })
+
+  it('does not attach a late upload to the instalment the dialog was opened for next', async () => {
+    const pending = deferred<never>()
+    vi.spyOn(api, 'uploadDocument').mockReturnValue(pending.promise)
+    vi.spyOn(feishuPaymentApi, 'prepareDraft').mockImplementation(async ([id]) =>
+      draft([draftItem({ schedule_id: id, schedule_label: `Label ${id}` })]),
+    )
+    function Page() {
+      const [id, setId] = useState('s-1')
+      return (
+        <>
+          <button onClick={() => setId('s-2')}>open s-2</button>
+          <FeishuPaymentApprovalModal
+            open
+            scheduleIds={[id]}
+            onClose={vi.fn()}
+            onSubmitted={vi.fn()}
+          />
+        </>
+      )
+    }
+    renderWithProviders(<Page />)
+    await screen.findByText('feishu.payment.reason')
+    choose(/upload_other_file/, 'quote.pdf')
+
+    fireEvent.click(screen.getByText('open s-2'))
+    await waitFor(() => expect(submitButton()).toBeEnabled())
+    await act(async () => pending.resolve(uploaded('up-quote')))
+    fireEvent.click(submitButton())
+
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1))
+    expect(sentItem()).toMatchObject({ schedule_id: 's-2', other_document_ids: [] })
   })
 })

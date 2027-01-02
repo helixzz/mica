@@ -26,7 +26,7 @@ import {
 } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import dayjs from 'dayjs'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { api, type MonthlyBill } from '@/api'
@@ -49,6 +49,26 @@ export interface MonthlyBillsWorkbenchProps {
   onCountChange?: (pendingCount: number) => void
 }
 
+/** Waits for its owner: not confirmed yet, or sent back by the exception approval. */
+function needsAction(b: MonthlyBill): boolean {
+  return (
+    b.status !== 'paid' &&
+    (!b.service_confirmed_at ||
+      b.exception_status === 'returned' ||
+      b.exception_status === 'rejected')
+  )
+}
+
+/** Confirmed, cleared and not in a payment approval yet. */
+function isPayable(b: MonthlyBill): boolean {
+  return (
+    b.status !== 'paid' &&
+    !b.feishu_approval_stage &&
+    Boolean(b.service_confirmed_at) &&
+    !['pending_approval', 'rejected', 'returned'].includes(b.exception_status)
+  )
+}
+
 function billSortWeight(b: MonthlyBill): number {
   if (b.exception_status === 'returned' || b.exception_status === 'rejected') return 0
   if (!b.service_confirmed_at && b.status !== 'paid') return 1
@@ -63,6 +83,7 @@ export function MonthlyBillsWorkbench({
   onCountChange,
 }: MonthlyBillsWorkbenchProps) {
   const { t } = useTranslation()
+  const baseId = useId()
   const { token } = theme.useToken()
   const { user } = useAuth()
   const isProcurement = ['admin', 'it_buyer', 'procurement_mgr'].includes(user?.role ?? '')
@@ -110,14 +131,7 @@ export function MonthlyBillsWorkbench({
       )
       setRows(data)
       if (onCountChange) {
-        const actionable = data.filter(
-          (b) =>
-            b.status !== 'paid' &&
-            (!b.service_confirmed_at ||
-              b.exception_status === 'returned' ||
-              b.exception_status === 'rejected'),
-        ).length
-        onCountChange(actionable)
+        onCountChange(data.filter(needsAction).length)
       }
     } catch (e) {
       void message.error(extractError(e).detail || t('error.unexpected'))
@@ -133,7 +147,7 @@ export function MonthlyBillsWorkbench({
   const filtered = useMemo(() => {
     const list = rows.filter((b) => {
       if (filter === 'pending') {
-        return b.status !== 'paid' && (!b.service_confirmed_at || b.exception_status === 'returned')
+        return needsAction(b)
       }
       if (filter === 'exception') {
         return ['pending_approval', 'rejected', 'returned', 'warn_only'].includes(
@@ -158,7 +172,11 @@ export function MonthlyBillsWorkbench({
       showUndoToast(
         t('recurring.confirmed_undo_msg', { title: bill.contract_title }),
         () => {
-          void api.unconfirmServiceBill(bill.schedule_id).then(() => load())
+          void api
+            .unconfirmServiceBill(bill.schedule_id)
+            .catch((e) => message.error(extractError(e).detail))
+            // A refusal means the bill has moved on, so reload either way.
+            .then(() => load())
         },
         5,
       )
@@ -287,13 +305,7 @@ export function MonthlyBillsWorkbench({
   const selectedPayableIds = useMemo(
     () =>
       rows
-        .filter(
-          (r) =>
-            selectedIds.includes(r.schedule_id) &&
-            r.status !== 'paid' &&
-            Boolean(r.service_confirmed_at) &&
-            !['pending_approval', 'rejected', 'returned'].includes(r.exception_status),
-        )
+        .filter((r) => selectedIds.includes(r.schedule_id) && isPayable(r))
         .map((r) => r.schedule_id),
     [rows, selectedIds],
   )
@@ -500,19 +512,8 @@ export function MonthlyBillsWorkbench({
       width: 150,
       render: (_, b) => {
         const rowCanConfirm = canConfirmRow(b)
-        const canConfirm =
-          rowCanConfirm &&
-          b.status !== 'paid' &&
-          !b.feishu_approval_stage &&
-          (!b.service_confirmed_at ||
-            b.exception_status === 'returned' ||
-            b.exception_status === 'rejected')
-        const canPay =
-          isProcurement &&
-          b.status !== 'paid' &&
-          !b.feishu_approval_stage &&
-          Boolean(b.service_confirmed_at) &&
-          !['pending_approval', 'rejected', 'returned'].includes(b.exception_status)
+        const canConfirm = rowCanConfirm && !b.feishu_approval_stage && needsAction(b)
+        const canPay = isProcurement && isPayable(b)
 
         const moreItems = [
           ...(canGenPaymentForm
@@ -709,9 +710,11 @@ export function MonthlyBillsWorkbench({
           <Space direction="vertical" size={12} style={{ width: '100%', marginTop: 8 }}>
             <div>
               <div style={{ fontSize: 12, marginBottom: 4 }}>
-                {t('recurring.confirmed_amount_label')} ({confirmingBill.currency}) *
+                <label htmlFor={`${baseId}-amount`}>{t('recurring.confirmed_amount_label')}</label> (
+                {confirmingBill.currency}) *
               </div>
               <InputNumber
+                id={`${baseId}-amount`}
                 style={{ width: '100%' }}
                 min={0}
                 value={modalAmount ?? undefined}
@@ -728,9 +731,10 @@ export function MonthlyBillsWorkbench({
 
             <div>
               <div style={{ fontSize: 12, marginBottom: 4 }}>
-                {t('recurring.billing_period_label')}
+                <label htmlFor={`${baseId}-period`}>{t('recurring.billing_period_label')}</label>
               </div>
               <Input
+                id={`${baseId}-period`}
                 value={modalBillingPeriod}
                 onChange={(e) => setModalBillingPeriod(e.target.value)}
                 placeholder="2026-11"
@@ -742,9 +746,10 @@ export function MonthlyBillsWorkbench({
 
             <div>
               <div style={{ fontSize: 12, marginBottom: 4 }}>
-                {t('recurring.bill_number_label')}
+                <label htmlFor={`${baseId}-number`}>{t('recurring.bill_number_label')}</label>
               </div>
               <Input
+                id={`${baseId}-number`}
                 value={modalBillNumber}
                 onChange={(e) => setModalBillNumber(e.target.value)}
                 placeholder={t('recurring.bill_number_auto_hint')}
@@ -777,10 +782,11 @@ export function MonthlyBillsWorkbench({
 
             <div>
               <div style={{ fontSize: 12, marginBottom: 4 }}>
-                {t('recurring.confirm_note_label')}
+                <label htmlFor={`${baseId}-note`}>{t('recurring.confirm_note_label')}</label>
                 {modalExceedsCap ? ' *' : ''}
               </div>
               <Input.TextArea
+                id={`${baseId}-note`}
                 rows={2}
                 value={modalNote}
                 onChange={(e) => setModalNote(e.target.value)}
@@ -808,8 +814,11 @@ export function MonthlyBillsWorkbench({
       >
         {editingPeriodBill && (
           <Space direction="vertical" size={8} style={{ width: '100%', marginTop: 8 }}>
-            <div style={{ fontSize: 12 }}>{t('recurring.billing_period_label')}</div>
+            <label htmlFor={`${baseId}-new-period`} style={{ fontSize: 12 }}>
+              {t('recurring.billing_period_label')}
+            </label>
             <Input
+              id={`${baseId}-new-period`}
               value={periodInput}
               onChange={(e) => setPeriodInput(e.target.value)}
               placeholder="2026-11"

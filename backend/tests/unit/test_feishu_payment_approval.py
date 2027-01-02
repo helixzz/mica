@@ -17,9 +17,11 @@ from app.models import (
     Document,
     FeishuPaymentApproval,
     FeishuPaymentStage,
+    InvoiceLine,
     PaymentRecord,
     PaymentSchedule,
     PaymentStatus,
+    POItem,
     PurchaseOrder,
     PurchaseRequisition,
     ScheduleItemStatus,
@@ -960,6 +962,95 @@ async def test_auto_ingest_uploaded_invoice_on_submit_and_payment_out_fields(
     assert serialized.invoice_id == inv.id
 
 
+async def _ingest(db, monkeypatch, *, ordered: str = "1000000", **read):
+    """Read an invoice for a PO with one line of 4 pieces that costs ``ordered``."""
+    from app.services.invoice_extract import InvoiceExtract
+
+    buyer = (await db.execute(select(User).where(User.username == "alice"))).scalar_one()
+    _company, _pr, po, contract, _schedule, doc = await _seed_contract_schedule_graph(
+        db, buyer=buyer
+    )
+    item = POItem(
+        po_id=po.id,
+        line_no=1,
+        item_name="Node",
+        qty=Decimal("4"),
+        unit_price=Decimal(ordered) / 4,
+        amount=Decimal(ordered),
+    )
+    db.add(item)
+    await db.flush()
+    monkeypatch.setattr(
+        "app.services.documents.read_document_bytes", AsyncMock(return_value=b"%PDF-1.4")
+    )
+    fields = {
+        "invoice_number": "26000000000000000009",
+        "invoice_date": "2026-09-28",
+        "subtotal": "300000.01",
+        "tax_amount": "39000.00",
+        "total_amount": "339000.01",
+        **read,
+    }
+    monkeypatch.setattr(
+        "app.services.invoice_extract.extract_invoice",
+        AsyncMock(return_value=InvoiceExtract(**fields)),
+    )
+    invoice = await svc._auto_ingest_invoice_documents(
+        db,
+        buyer,
+        supplier_id=contract.supplier_id,
+        currency="CNY",
+        project_name="Nodes",
+        doc_ids=[doc.id],
+        po_id=po.id,
+        contract_id=contract.id,
+    )
+    line = None
+    if invoice is not None:
+        line = (
+            await db.execute(select(InvoiceLine).where(InvoiceLine.invoice_id == invoice.id))
+        ).scalar_one()
+    return invoice, line, item
+
+
+@pytest.mark.parametrize(
+    "read",
+    [
+        {"tax_amount": None},
+        {"tax_amount": "0", "subtotal": "339000.01"},
+        {"subtotal": None, "tax_amount": None},
+        {"subtotal": None, "tax_amount": None, "total_amount": None},
+        {"total_amount": "300000.01"},
+        {"invoice_date": None},
+    ],
+)
+async def test_auto_ingest_leaves_unclear_invoices_to_a_person(
+    seeded_db_session, monkeypatch, read
+):
+    invoice, _line, item = await _ingest(seeded_db_session, monkeypatch, **read)
+    assert invoice is None
+    assert item.qty_invoiced in (None, Decimal("0"))
+
+
+async def test_auto_ingest_does_not_claim_a_quantity_for_a_part_payment(
+    seeded_db_session, monkeypatch
+):
+    invoice, line, item = await _ingest(seeded_db_session, monkeypatch)
+    assert (invoice.subtotal, invoice.tax_amount) == (Decimal("300000.01"), Decimal("39000.00"))
+    assert (line.line_type, line.po_item_id) == ("note", item.id)
+    assert item.qty_invoiced in (None, Decimal("0"))
+
+
+@pytest.mark.parametrize("ordered", ["339000.01", "300000.01"])
+async def test_auto_ingest_counts_the_line_when_it_is_invoiced_in_full(
+    seeded_db_session, monkeypatch, ordered
+):
+    invoice, line, item = await _ingest(seeded_db_session, monkeypatch, ordered=ordered)
+    # 300000.01 does not divide by 4 within four decimals of a cent; the total stays exact.
+    assert invoice.subtotal == Decimal("300000.01")
+    assert (line.line_type, line.qty, item.qty_invoiced) == ("product", 4, 4)
+
+
 async def test_metadata_filters_stale_cross_app_defaults_and_resolves_userid_labels(
     seeded_db_session,
 ):
@@ -1315,3 +1406,45 @@ async def test_long_contract_number_and_idempotency_and_remote_orphan_guard(
     assert exc_orphan.value.status_code == 409
     assert "remote_duplicate_pending" in str(exc_orphan.value.detail)
     assert fake_orphan_client.create_approval_instance.await_count == 0
+
+
+@pytest.mark.parametrize("field", ["invoice_id", "invoice_document_ids"])
+async def test_submit_refuses_an_invoice_marked_as_coming_later(seeded_db_session, field):
+    """Storing it would file the payment as postpaid while it already has its invoice."""
+    db = seeded_db_session
+    svc.clear_definition_cache()
+    await _seed_feishu_params(db)
+    buyer = (await db.execute(select(User).where(User.username == "alice"))).scalar_one()
+    buyer.feishu_user_id = "u_buyer_later"
+    await db.flush()
+    _company, _pr, _po, _contract, schedule, contract_doc = await _seed_contract_schedule_graph(
+        db, buyer=buyer
+    )
+    invoice_id = str(new_uuid())
+    fake_client = AsyncMock()
+    fake_client.get_approval_definition.return_value = {"code": 0, "data": SAMPLE_DEFINITION_DATA}
+
+    with patch.object(svc, "FeishuClient", return_value=fake_client):
+        with pytest.raises(HTTPException) as exc:
+            await svc.submit_payment_approval(
+                db,
+                buyer,
+                reason="Invoice later",
+                payment_deadline=date(2026, 12, 25),
+                node_approvers={"node_team": ["ou_team_1"], "node_mgmt": ["ou_mgmt_1"]},
+                items=[
+                    {
+                        "schedule_id": str(schedule.id),
+                        "project_name": "Racks",
+                        "contract_entity": "示例私募基金管理有限公司",
+                        "amount": "300000",
+                        "contract_document_ids": [str(contract_doc.id)],
+                        "has_invoice": False,
+                        field: invoice_id if field == "invoice_id" else [invoice_id],
+                    }
+                ],
+            )
+
+    assert (exc.value.status_code, exc.value.detail) == (400, "feishu.invoice_marked_as_later")
+    fake_client.upload_approval_file.assert_not_awaited()
+    fake_client.create_approval_instance.assert_not_awaited()

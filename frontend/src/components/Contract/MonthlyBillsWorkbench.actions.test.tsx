@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, type MonthlyBill } from '@/api'
 import { feishuPaymentApi } from '@/api/feishuPayment'
 import { useAuth } from '@/auth/useAuth'
-import { apiError, chooseFile, controlUnder, setupStaticPopups, type } from '@/test/antd'
+import { apiError, chooseFile, setupStaticPopups, type } from '@/test/antd'
 import { renderWithProviders } from '@/test/utils'
 
 import { MonthlyBillsWorkbench, type MonthlyBillsWorkbenchProps } from './MonthlyBillsWorkbench'
@@ -91,6 +91,7 @@ const rowOf = (title: string) => screen.getByText(title).closest('tr')!
 const buttonIn = (title: string, name: RegExp) =>
   within(rowOf(title)).queryByRole('button', { name })
 const tick = (title: string) => fireEvent.click(within(rowOf(title)).getByRole('checkbox'))
+const amountInput = () => screen.getByRole('spinbutton', { name: 'recurring.confirmed_amount_label' })
 const dialogOk = () =>
   fireEvent.click(
     within(screen.getByRole('dialog')).getByRole('button', { name: /recurring\.btn_confirm/ }),
@@ -199,6 +200,19 @@ describe('MonthlyBillsWorkbench: confirming', () => {
     expect(undo).toHaveBeenCalledWith('b-1')
   })
 
+  it('says why the confirmation could not be taken back', async () => {
+    const list = await setup([bill()])
+    vi.spyOn(api, 'confirmServiceBill').mockResolvedValue({} as never)
+    vi.spyOn(api, 'unconfirmServiceBill').mockRejectedValue(apiError(409, 'Payment has started'))
+
+    fireEvent.click(buttonIn('Racks', /btn_confirm/)!)
+    fireEvent.click(await screen.findByRole('button', { name: /undo/i }))
+
+    expect(await screen.findByText('Payment has started')).toBeInTheDocument()
+    // Somebody else moved the bill on, so the list on screen is out of date.
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(3))
+  })
+
   it('says why a confirmation was refused and offers no undo', async () => {
     const list = await setup([bill()])
     vi.spyOn(api, 'confirmServiceBill').mockRejectedValue(apiError(403, 'Not your service'))
@@ -216,11 +230,11 @@ describe('MonthlyBillsWorkbench: confirming', () => {
     const upload = vi.spyOn(api, 'uploadDocument').mockResolvedValue({ id: 'doc-1' } as never)
 
     fireEvent.click(buttonIn('Bandwidth', /btn_verify_amount/)!)
-    expect(controlUnder('recurring.billing_period_label')).toHaveValue('2026-05')
-    type(controlUnder('recurring.billing_period_label'), ' 2026-04 ')
-    type(screen.getByRole('spinbutton'), '876.54')
-    type(controlUnder('recurring.bill_number_label'), ' B-77 ')
-    type(controlUnder('recurring.confirm_note_label'), ' metered ')
+    expect(screen.getByLabelText('recurring.billing_period_label')).toHaveValue('2026-05')
+    type(screen.getByLabelText('recurring.billing_period_label'), ' 2026-04 ')
+    type(amountInput(), '876.54')
+    type(screen.getByLabelText('recurring.bill_number_label'), ' B-77 ')
+    type(screen.getByLabelText('recurring.confirm_note_label'), ' metered ')
     const file = new File(['x'], 'meter.pdf')
     chooseFile(screen.getByRole('button', { name: /bill_doc_choose/ }), file)
     await screen.findByRole('button', { name: /bill_doc_replace/ })
@@ -241,7 +255,7 @@ describe('MonthlyBillsWorkbench: confirming', () => {
     await setup([usage()])
     const confirm = vi.spyOn(api, 'confirmServiceBill').mockResolvedValue({} as never)
     fireEvent.click(buttonIn('Bandwidth', /btn_verify_amount/)!)
-    const amount = screen.getByRole('spinbutton')
+    const amount = amountInput()
 
     type(amount, '')
     dialogOk()
@@ -254,13 +268,13 @@ describe('MonthlyBillsWorkbench: confirming', () => {
     dialogOk()
     expect(await screen.findByText('recurring.over_cap_note_required')).toBeInTheDocument()
 
-    type(screen.getByPlaceholderText('recurring.confirm_note_placeholder'), 'traffic peak')
-    type(controlUnder('recurring.billing_period_label'), 'May 2026')
+    type(screen.getByLabelText('recurring.confirm_note_label'), 'traffic peak')
+    type(screen.getByLabelText('recurring.billing_period_label'), 'May 2026')
     dialogOk()
     expect(await screen.findByText('recurring.period_format_hint')).toBeInTheDocument()
     expect(confirm).not.toHaveBeenCalled()
 
-    type(controlUnder('recurring.billing_period_label'), '2026-Q2')
+    type(screen.getByLabelText('recurring.billing_period_label'), '2026-Q2')
     dialogOk()
     await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1))
     expect(confirm.mock.calls[0][1]).toMatchObject({
@@ -281,7 +295,7 @@ describe('MonthlyBillsWorkbench: confirming', () => {
 
     expect(await screen.findByText('Approval still open')).toBeInTheDocument()
     expect(confirm.mock.calls[0][1]).toMatchObject({ confirmed_amount: 950.5 })
-    expect(screen.getByRole('spinbutton')).toHaveValue('950.5')
+    expect(amountInput()).toHaveValue('950.5')
   })
 
   it('takes a confirmation back from the menu, and reports a refusal', async () => {
@@ -308,7 +322,7 @@ describe('MonthlyBillsWorkbench: confirming', () => {
       .mockRejectedValue(apiError(409, 'Period already billed'))
 
     fireEvent.click(buttonIn('Racks', /edit_billing_period/)!)
-    const input = await screen.findByPlaceholderText('2026-11')
+    const input = await screen.findByLabelText('recurring.billing_period_label')
     type(input, '2026/04')
     fireEvent.click(screen.getByRole('button', { name: 'button.save' }))
     expect(await screen.findByText('recurring.period_format_hint')).toBeInTheDocument()
@@ -371,13 +385,19 @@ describe('MonthlyBillsWorkbench: several bills at once', () => {
         exception_status: 'pending_approval',
         ...confirmed,
       }),
+      bill({
+        schedule_id: 'b-paying',
+        contract_title: 'Paying',
+        feishu_approval_stage: 'finance_review',
+        ...confirmed,
+      }),
       bill({ schedule_id: 'b-ready-2', contract_title: 'Ready too', ...confirmed }),
     ])
     const prepare = vi
       .spyOn(feishuPaymentApi, 'prepareDraft')
       .mockReturnValue(new Promise(() => {}))
 
-    for (const title of ['New', 'Ready', 'Settled', 'Exception', 'Ready too']) tick(title)
+    for (const title of ['New', 'Ready', 'Settled', 'Exception', 'Paying', 'Ready too']) tick(title)
     fireEvent.click(screen.getByRole('button', { name: /btn_merge_pay/ }))
 
     await waitFor(() => expect(prepare).toHaveBeenCalledWith(['b-ready', 'b-ready-2']))
@@ -413,6 +433,13 @@ describe('MonthlyBillsWorkbench: what is listed', () => {
     expect(list).toHaveBeenCalledWith({ contract_id: 'c-1' })
     expect(onCountChange).toHaveBeenLastCalledWith(2)
     expect(screen.queryByRole('button', { name: 'left' })).not.toBeInTheDocument()
+
+    // The filter shows exactly what the tab counts.
+    fireEvent.click(screen.getByText('recurring.filter_pending'))
+    expect(screen.getByText('Racks')).toBeInTheDocument()
+    expect(screen.getByText('A')).toBeInTheDocument()
+    expect(screen.queryByText('B')).not.toBeInTheDocument()
+    expect(screen.queryByText('C')).not.toBeInTheDocument()
   })
 
   it('filters down to open bills and to exceptions, and shows an overrun of the cap', async () => {

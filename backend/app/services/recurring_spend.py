@@ -53,6 +53,7 @@ from app.schemas import (
 )
 from app.services import approval as approval_svc
 from app.services.contracts import contract_snapshot
+from app.services.feishu.payment_approval import ACTIVE_STAGES as FEISHU_ACTIVE_STAGES
 from app.services.notifications import create_notification
 from app.services.system_params import system_params
 
@@ -65,8 +66,6 @@ _BLOCKED_EXCEPTION_STATUSES = frozenset(
         BillExceptionStatus.RETURNED.value,
     }
 )
-
-_ACTIVE_FEISHU_STAGES = ("in_review", "approved_pending_receipt", "paid")
 
 
 def _as_decimal(v: Decimal | int | float | str | None) -> Decimal:
@@ -451,6 +450,33 @@ async def generate_billing_schedules(
     return created
 
 
+def _requested_cap(
+    payload: RecurringContractAmendIn | RecurringContractRenewIn, contract: Contract
+) -> tuple[Decimal | None, bool]:
+    """The cap to apply, and whether a cap that was in force is being removed.
+
+    The over_budget_cap rule takes NULL and 0 alike as "no cap". An omitted field keeps
+    the current one.
+    """
+    current = contract.monthly_budget_cap
+    if "monthly_budget_cap" not in payload.model_fields_set:
+        return current, False
+    cap = payload.monthly_budget_cap or None
+    return cap, bool(current) and cap is None
+
+
+def _assert_period_amount_not_cleared(
+    payload: RecurringContractAmendIn | RecurringContractRenewIn, contract: Contract
+) -> None:
+    """Bills are planned from this amount, so "none" has no meaning; 0 does."""
+    if (
+        "estimated_period_amount" in payload.model_fields_set
+        and payload.estimated_period_amount is None
+        and contract.estimated_period_amount is not None
+    ):
+        raise HTTPException(422, "contract.estimated_period_amount_required")
+
+
 async def amend_recurring_contract(
     db: AsyncSession,
     actor: User,
@@ -471,6 +497,7 @@ async def amend_recurring_contract(
     if contract.status != ContractStatus.ACTIVE.value:
         raise HTTPException(409, "contract.cannot_edit_terminal")
 
+    _assert_period_amount_not_cleared(payload, contract)
     diff: dict[str, dict[str, object]] = {}
     if payload.estimated_period_amount is not None:
         diff["estimated_period_amount"] = {
@@ -478,12 +505,19 @@ async def amend_recurring_contract(
             "new": str(payload.estimated_period_amount),
         }
         contract.estimated_period_amount = payload.estimated_period_amount
-    if payload.monthly_budget_cap is not None:
+    cap, cap_removed = _requested_cap(payload, contract)
+    if cap != contract.monthly_budget_cap:
+        old_cap = contract.monthly_budget_cap
         diff["monthly_budget_cap"] = {
-            "old": str(contract.monthly_budget_cap),
-            "new": str(payload.monthly_budget_cap),
+            "old": str(old_cap) if old_cap is not None else None,
+            "new": str(cap) if cap is not None else None,
         }
-        contract.monthly_budget_cap = payload.monthly_budget_cap
+        contract.monthly_budget_cap = cap
+    if cap_removed and contract.auto_confirm_fixed:
+        # The cap kept a raised rent from becoming payable unseen. Without it, a person
+        # has to confirm the bills.
+        diff["auto_confirm_fixed"] = {"old": True, "new": False}
+        contract.auto_confirm_fixed = False
     if payload.total_amount is not None:
         diff["total_amount"] = {
             "old": str(contract.total_amount),
@@ -563,6 +597,8 @@ async def renew_recurring_contract(
         raise HTTPException(404, "contract.not_found")
     if old.contract_type != ContractType.RECURRING_SERVICE.value:
         raise HTTPException(409, "contract.not_recurring_service")
+    _assert_period_amount_not_cleared(payload, old)
+    cap, cap_removed = _requested_cap(payload, old)
 
     new_eff = payload.effective_date
     if new_eff is None:
@@ -592,15 +628,12 @@ async def renew_recurring_contract(
             if payload.estimated_period_amount is not None
             else old.estimated_period_amount
         ),
-        monthly_budget_cap=(
-            payload.monthly_budget_cap
-            if payload.monthly_budget_cap is not None
-            else old.monthly_budget_cap
-        ),
+        monthly_budget_cap=cap,
         mom_increase_pct_threshold=old.mom_increase_pct_threshold,
         mom_increase_min_abs_cny=old.mom_increase_min_abs_cny,
         exception_approval_mode=old.exception_approval_mode,  # type: ignore[arg-type]
-        auto_confirm_fixed=old.auto_confirm_fixed,
+        # As in an amendment: no automatic confirmation once its cap is gone.
+        auto_confirm_fixed=old.auto_confirm_fixed and not cap_removed,
         is_uncapped=old.is_uncapped,
         cost_center_id=old.cost_center_id,
         department_id=old.department_id,
@@ -616,7 +649,7 @@ async def renew_recurring_contract(
         total_amount=payload.total_amount if payload.total_amount is not None else old.total_amount,
         effective_date=new_eff,
         expiry_date=new_exp,
-        notes=payload.notes if payload.notes is not None else old.notes,
+        notes=payload.notes if "notes" in payload.model_fields_set else old.notes,
         auto_generate_schedules=payload.auto_generate_schedules,
     )
     return await create_recurring_contract(db, actor, create_in)
@@ -864,7 +897,7 @@ async def _has_active_payment_or_feishu(db: AsyncSession, schedule_id: UUID) -> 
             )
             .where(
                 FeishuPaymentApprovalItem.payment_schedule_id == schedule_id,
-                FeishuPaymentApproval.business_stage.in_(_ACTIVE_FEISHU_STAGES),
+                FeishuPaymentApproval.business_stage.in_(FEISHU_ACTIVE_STAGES),
             )
             .limit(1)
         )
@@ -1381,7 +1414,7 @@ async def list_monthly_bills(
                 )
                 .where(
                     FeishuPaymentApprovalItem.payment_schedule_id.in_(sched_ids),
-                    FeishuPaymentApproval.business_stage.in_(_ACTIVE_FEISHU_STAGES),
+                    FeishuPaymentApproval.business_stage.in_(FEISHU_ACTIVE_STAGES),
                 )
             )
         ).all()

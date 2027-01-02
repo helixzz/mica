@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.security import hash_password
 from app.models import (
     ApprovalBizType,
+    AuditLog,
     BillExceptionStatus,
     BillingCycle,
     BillingMode,
@@ -683,3 +684,181 @@ async def test_update_and_batch_shift_billing_periods_for_arrears_billing(seeded
         ConfirmServiceBillIn(confirmed_amount=Decimal("12000"), billing_period="2026-10"),
     )
     assert confirmed.billing_period == "2026-10"
+
+
+async def _fixed_contract(db: AsyncSession, **overrides):
+    """A fixed-rent contract owned by alice with one bill, 2026-01."""
+    alice = await _user(db, "alice")
+    bob = await _user(db, "bob")
+    fields = {
+        "contract_type": "recurring_service",
+        "title": "ACME rack rental",
+        "supplier_id": (await db.execute(select(Supplier.id).limit(1))).scalar_one(),
+        "company_id": bob.company_id,
+        "department_id": bob.department_id,
+        "cost_center_id": (await db.execute(select(CostCenter.id).limit(1))).scalar_one(),
+        "owner_id": alice.id,
+        "service_category": ServiceCategory.IDC.value,
+        "billing_mode": BillingMode.FIXED.value,
+        "billing_cycle": BillingCycle.MONTHLY.value,
+        "billing_day": 10,
+        "estimated_period_amount": Decimal("20000"),
+        "monthly_budget_cap": Decimal("25000"),
+        "effective_date": date(2026, 1, 1),
+        "expiry_date": date(2026, 1, 31),
+    } | overrides
+    return alice, await rec_svc.create_recurring_contract(db, alice, ContractCreateIn(**fields))
+
+
+@pytest.mark.parametrize(
+    "stage", ["in_review", "waiting_paper", "finance_review", "paying", "paid_pending_invoice"]
+)
+async def test_bill_shows_every_stage_of_a_running_feishu_approval(seeded_db_session, stage):
+    """Without the stage the workbench offers to pay and to undo a bill already in approval."""
+    from app.models import FeishuPaymentApproval, FeishuPaymentApprovalItem
+
+    db = seeded_db_session
+    alice, contract = await _fixed_contract(db)
+    bill = contract.schedules[0]
+    await rec_svc.confirm_service_bill(db, alice, bill.id, ConfirmServiceBillIn())
+    approval = FeishuPaymentApproval(
+        instance_code=f"INST-{stage}", approval_code="X", business_stage=stage, serial_number="SN-1"
+    )
+    db.add(approval)
+    await db.flush()
+    db.add(
+        FeishuPaymentApprovalItem(
+            approval_id=approval.id, payment_schedule_id=bill.id, amount=Decimal("20000")
+        )
+    )
+    await db.flush()
+
+    (out,) = await rec_svc.list_monthly_bills(db, alice, contract_id=contract.id)
+
+    assert (out.feishu_approval_stage, out.feishu_approval_serial) == (stage, "SN-1")
+    with pytest.raises(HTTPException) as exc:
+        await rec_svc.unconfirm_service_bill(db, alice, bill.id)
+    assert exc.value.detail == "schedule_item.payment_in_progress"
+
+
+def _amend(**fields) -> RecurringContractAmendIn:
+    return RecurringContractAmendIn(effective_period="2026-01", change_reason="new terms", **fields)
+
+
+@pytest.mark.parametrize("no_cap", [None, Decimal("0")], ids=["null", "zero"])
+async def test_amend_removes_the_cap_and_automatic_confirmation_with_it(seeded_db_session, no_cap):
+    """Without a cap nothing holds back a fixed bill, so a person has to confirm it."""
+    db = seeded_db_session
+    alice, contract = await _fixed_contract(db, auto_confirm_fixed=True)
+
+    amended = await rec_svc.amend_recurring_contract(
+        db, alice, contract.id, _amend(monthly_budget_cap=no_cap)
+    )
+
+    assert amended.monthly_budget_cap is None
+    assert amended.auto_confirm_fixed is False
+    audit = (
+        await db.execute(
+            select(AuditLog).where(
+                AuditLog.event_type == "contract.recurring_amended",
+                AuditLog.resource_id == str(contract.id),
+            )
+        )
+    ).scalar_one()
+    assert audit.metadata_json["diff"] == {
+        "monthly_budget_cap": {"old": "25000", "new": None},
+        "auto_confirm_fixed": {"old": True, "new": False},
+    }
+    result = await rec_svc.process_recurring_bills_daily(db)
+    assert result["auto_confirmed"] == 0
+
+
+async def test_amend_leaves_alone_what_is_not_sent(seeded_db_session):
+    db = seeded_db_session
+    alice, contract = await _fixed_contract(db, auto_confirm_fixed=True)
+
+    amended = await rec_svc.amend_recurring_contract(
+        db, alice, contract.id, _amend(estimated_period_amount=Decimal("21000"))
+    )
+
+    assert amended.monthly_budget_cap == Decimal("25000")
+    assert amended.auto_confirm_fixed is True
+
+
+async def test_automatic_confirmation_survives_when_there_never_was_a_cap(seeded_db_session):
+    """The form always sends the field; an empty one that was empty before changes nothing."""
+    db = seeded_db_session
+    alice, contract = await _fixed_contract(db, auto_confirm_fixed=True, monthly_budget_cap=None)
+
+    amended = await rec_svc.amend_recurring_contract(
+        db, alice, contract.id, _amend(monthly_budget_cap=None)
+    )
+    renewed = await rec_svc.renew_recurring_contract(
+        db, alice, contract.id, RecurringContractRenewIn(monthly_budget_cap=None)
+    )
+
+    assert amended.auto_confirm_fixed is True
+    assert renewed.auto_confirm_fixed is True
+
+
+async def test_renewal_keeps_or_removes_the_cap_as_asked(seeded_db_session):
+    db = seeded_db_session
+    alice, contract = await _fixed_contract(db, auto_confirm_fixed=True, notes="old note")
+
+    same = await rec_svc.renew_recurring_contract(
+        db, alice, contract.id, RecurringContractRenewIn()
+    )
+    assert (same.monthly_budget_cap, same.auto_confirm_fixed, same.notes) == (
+        Decimal("25000"),
+        True,
+        "old note",
+    )
+
+    without = await rec_svc.renew_recurring_contract(
+        db, alice, contract.id, RecurringContractRenewIn(monthly_budget_cap=None, notes=None)
+    )
+    assert (without.monthly_budget_cap, without.auto_confirm_fixed, without.notes) == (
+        None,
+        False,
+        None,
+    )
+
+
+async def test_expected_amount_cannot_be_cleared(seeded_db_session):
+    """New bills are planned from it: saying "done" and keeping the old one is no answer."""
+    db = seeded_db_session
+    alice, contract = await _fixed_contract(db)
+
+    with pytest.raises(HTTPException) as amend:
+        await rec_svc.amend_recurring_contract(
+            db, alice, contract.id, _amend(estimated_period_amount=None)
+        )
+    with pytest.raises(HTTPException) as renew:
+        await rec_svc.renew_recurring_contract(
+            db, alice, contract.id, RecurringContractRenewIn(estimated_period_amount=None)
+        )
+
+    for exc in (amend, renew):
+        assert (exc.value.status_code, exc.value.detail) == (
+            422,
+            "contract.estimated_period_amount_required",
+        )
+
+
+@pytest.mark.parametrize("no_cap", [None, Decimal("0")])
+async def test_editing_the_cap_away_stops_automatic_confirmation(seeded_db_session, no_cap):
+    """The plain edit endpoint must not be a way around the rule for amending."""
+    db = seeded_db_session
+    alice, contract = await _fixed_contract(
+        db, auto_confirm_fixed=True, monthly_budget_cap=Decimal("25000")
+    )
+
+    raised = await flow_svc.update_contract(
+        db, alice, contract.id, {"monthly_budget_cap": Decimal("30000")}
+    )
+    assert raised.auto_confirm_fixed is True
+
+    edited = await flow_svc.update_contract(
+        db, alice, contract.id, {"monthly_budget_cap": no_cap, "auto_confirm_fixed": True}
+    )
+    assert edited.auto_confirm_fixed is False

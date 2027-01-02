@@ -7,7 +7,7 @@ import { useAuth } from '@/auth/useAuth'
 import {
   apiError,
   chooseFile,
-  ignoreUnhandledFormValidation,
+  deferred,
   pickOption,
   setupStaticPopups,
   type,
@@ -64,6 +64,7 @@ beforeEach(() => {
   vi.spyOn(api, 'getContract').mockResolvedValue({
     id: 'c-1',
     total_amount: '10000.00',
+    currency: 'USD',
     supplier_id: 'sup-contract',
   } as never)
   vi.spyOn(api, 'getPO').mockResolvedValue({
@@ -162,20 +163,80 @@ describe('PaymentScheduleTab: planning', () => {
     ])
   })
 
+  it('reports a failed load, and allows no new plan until it is repaired', async () => {
+    const load = vi
+      .spyOn(api, 'getPaymentSchedule')
+      .mockRejectedValueOnce(apiError(500, 'Database is away'))
+      .mockResolvedValue(summary([]))
+    renderWithProviders(<PaymentScheduleTab contractId="c-1" currency="CNY" canWrite />)
+
+    expect(await screen.findByText('pay.schedule_load_failed')).toBeInTheDocument()
+    expect(screen.getByText('Database is away')).toBeInTheDocument()
+    expect(screen.queryByText('contract.no_schedule_hint')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /contract\.new_schedule/ })).toBeDisabled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'error.retry' }))
+
+    expect(await screen.findByText('contract.no_schedule_hint')).toBeInTheDocument()
+    expect(screen.queryByText('pay.schedule_load_failed')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /contract\.new_schedule/ })).toBeEnabled()
+    expect(load).toHaveBeenCalledTimes(2)
+  })
+
+  it('saves once on a double click', async () => {
+    await setup([], { poId: 'po-1' })
+    const pending = deferred<PaymentScheduleItem[]>()
+    const create = vi.spyOn(api, 'createPOPaymentSchedule').mockReturnValue(pending.promise)
+    await openNew()
+    type(screen.getByLabelText('contract.installment_label'), 'Deposit')
+    type(screen.getByLabelText('contract.planned_amount'), '1')
+
+    const button = screen.getByRole('button', { name: 'button.save' })
+    fireEvent.click(button)
+    fireEvent.click(button)
+    await waitFor(() => expect(create).toHaveBeenCalled())
+    fireEvent.click(button)
+    // Closing now would let the answer reset the next form.
+    expect(screen.getByRole('button', { name: 'button.cancel' })).toBeDisabled()
+    pending.resolve([])
+
+    await waitFor(() => expect(api.getPOPaymentSchedule).toHaveBeenCalledTimes(2))
+    expect(create).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['prepay_100', [100.01]],
+    ['acceptance_100', [100.01]],
+    ['prepay_30_70', [30, 70.01]],
+    ['prepay_50_50', [50.01, 50]],
+  ])('splits 100.01 with template %s to the exact total', async (template, amounts) => {
+    vi.mocked(api.getPO).mockResolvedValue({
+      id: 'po-1',
+      total_amount: '100.0100',
+      qty_received: '0',
+      items: [{ qty: '1' }],
+    } as never)
+    await setup([], { poId: 'po-1' })
+    const create = vi.spyOn(api, 'createPOPaymentSchedule').mockResolvedValue([])
+    await screen.findByText('contract.receipt_progress')
+    await openNew()
+
+    fireEvent.click(screen.getByRole('button', { name: `contract.tpl_${template}` }))
+    save()
+
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1))
+    expect(create.mock.calls[0][1].map((it) => it.planned_amount)).toEqual(amounts)
+  })
+
   it('does not save an instalment without a name and an amount', async () => {
-    const restore = ignoreUnhandledFormValidation()
-    try {
-      await setup([])
-      const create = vi.spyOn(api, 'createPaymentSchedule').mockResolvedValue([])
-      await openNew()
+    await setup([])
+    const create = vi.spyOn(api, 'createPaymentSchedule').mockResolvedValue([])
+    await openNew()
 
-      save()
+    save()
 
-      await waitFor(() => expect(screen.getAllByText('validation.required')).toHaveLength(2))
-      expect(create).not.toHaveBeenCalled()
-    } finally {
-      restore()
-    }
+    await waitFor(() => expect(screen.getAllByText('validation.required')).toHaveLength(2))
+    expect(create).not.toHaveBeenCalled()
   })
 
   it('changes one instalment without touching what was left alone', async () => {
@@ -243,6 +304,55 @@ describe('PaymentScheduleTab: planning', () => {
     fireEvent.click(entry(/button\.delete/)!)
     fireEvent.click(await screen.findByRole('button', { name: 'button.delete' }))
     await waitFor(() => expect(load).toHaveBeenCalledTimes(2))
+  })
+})
+
+describe('PaymentScheduleTab: on the order page', () => {
+  const contractPart = instalment({
+    id: 's-c',
+    contract_id: 'c-9',
+    installment_no: 3,
+    label: 'Contract part',
+  })
+  const orderPart = instalment({
+    id: 's-p',
+    contract_id: null,
+    po_id: 'po-1',
+    installment_no: 3,
+    label: 'Order part',
+  })
+
+  it.each([
+    ['Contract part', 'updateScheduleItem', 'updatePOScheduleItem', 'c-9'],
+    ['Order part', 'updatePOScheduleItem', 'updateScheduleItem', 'po-1'],
+  ] as const)('edits "%s" through its own parent', async (label, used, other, parentId) => {
+    await setup([contractPart, orderPart], { poId: 'po-1' })
+    const right = vi.spyOn(api, used).mockResolvedValue({} as never)
+    const wrong = vi.spyOn(api, other).mockResolvedValue({} as never)
+
+    fireEvent.click((await openMenu(label))(/button\.edit/)!)
+    await screen.findByLabelText('contract.installment_label')
+    save()
+
+    await waitFor(() =>
+      expect(right).toHaveBeenCalledWith(parentId, 3, expect.objectContaining({ label })),
+    )
+    expect(wrong).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['Contract part', 'deleteScheduleItem', 'deletePOScheduleItem', 'c-9'],
+    ['Order part', 'deletePOScheduleItem', 'deleteScheduleItem', 'po-1'],
+  ] as const)('deletes "%s" through its own parent', async (label, used, other, parentId) => {
+    await setup([contractPart, orderPart], { poId: 'po-1' })
+    const right = vi.spyOn(api, used).mockResolvedValue(undefined)
+    const wrong = vi.spyOn(api, other).mockResolvedValue(undefined)
+
+    fireEvent.click((await openMenu(label))(/button\.delete/)!)
+    fireEvent.click(await screen.findByRole('button', { name: 'button.delete' }))
+
+    await waitFor(() => expect(right).toHaveBeenCalledWith(parentId, 3))
+    expect(wrong).not.toHaveBeenCalled()
   })
 })
 
@@ -317,6 +427,9 @@ describe('PaymentScheduleTab: paying', () => {
     vi.spyOn(api, 'extractInvoice').mockResolvedValue({
       invoice_number: 'INV-77',
       invoice_date: '2026-04-03',
+      subtotal: '2654.87',
+      tax_amount: '345.13',
+      total_amount: '3000.00',
     } as never)
     await openExecute()
     fireEvent.click(screen.getByText('pay.timing_prepaid'))
@@ -326,7 +439,6 @@ describe('PaymentScheduleTab: paying', () => {
     )
   }
 
-  // What the invoice line carries (tax!) is deliberately not asserted here.
   it('files the invoice under the supplier of the contract before it pays', async () => {
     await setup([instalment()])
     const invoice = vi
@@ -341,9 +453,20 @@ describe('PaymentScheduleTab: paying', () => {
     expect(invoice).toHaveBeenCalledWith(
       expect.objectContaining({
         supplier_id: 'sup-contract',
+        contract_id: 'c-1',
+        currency: 'USD',
         invoice_number: 'INV-77',
         invoice_date: '2026-04-03',
         attachment_document_ids: ['doc-1'],
+        lines: [
+          {
+            line_type: 'note',
+            item_name: 'Down payment',
+            qty: 1,
+            unit_price: '2654.87',
+            tax_amount: '345.13',
+          },
+        ],
       }),
     )
     expect(execute).toHaveBeenCalledWith('c-1', 1, {
@@ -363,6 +486,82 @@ describe('PaymentScheduleTab: paying', () => {
 
     expect(await screen.findByText('Invoice number exists')).toBeInTheDocument()
     expect(execute).not.toHaveBeenCalled()
+  })
+
+  describe('when the invoice was recorded but the payment failed', () => {
+    async function failFirstPayment() {
+      await setup([instalment()])
+      const invoice = vi
+        .spyOn(api, 'createInvoice')
+        .mockResolvedValueOnce({ invoice: { id: 'inv-1' } } as never)
+        .mockResolvedValueOnce({ invoice: { id: 'inv-2' } } as never)
+      const execute = vi
+        .spyOn(api, 'executeScheduleItem')
+        .mockRejectedValueOnce(apiError(500, 'Payment failed'))
+        .mockResolvedValue({} as never)
+      const remove = vi.spyOn(api, 'deleteInvoice').mockResolvedValue(undefined)
+      await fillPrepaid()
+      confirmPayment()
+      await screen.findByText('pay.invoice_already_filed')
+      return { invoice, execute, remove }
+    }
+
+    it('pays with the same invoice on a retry, which cannot be changed silently', async () => {
+      const { invoice, execute } = await failFirstPayment()
+
+      expect(screen.getByLabelText('field.invoice_number')).toBeDisabled()
+      expect(screen.getByLabelText('pay.invoice_subtotal')).toBeDisabled()
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'button.cancel' })).toBeEnabled(),
+      )
+      confirmPayment()
+
+      await waitFor(() => expect(execute).toHaveBeenCalledTimes(2))
+      expect(execute.mock.calls[1]).toEqual(execute.mock.calls[0])
+      expect(invoice).toHaveBeenCalledTimes(1)
+    })
+
+    it('still knows the invoice after the dialog was closed', async () => {
+      const { invoice, execute } = await failFirstPayment()
+      const cancel = screen.getByRole('button', { name: 'button.cancel' })
+      await waitFor(() => expect(cancel).toBeEnabled())
+      fireEvent.click(cancel)
+      await openExecute()
+
+      expect(await screen.findByLabelText('field.invoice_number')).toHaveValue('INV-77')
+      expect(screen.getByLabelText('pay.invoice_total')).toHaveValue('3000.00')
+      confirmPayment()
+
+      await waitFor(() => expect(execute).toHaveBeenCalledTimes(2))
+      expect(execute.mock.calls[1][2]).toMatchObject({ invoice_id: 'inv-1' })
+      expect(invoice).toHaveBeenCalledTimes(1)
+    })
+
+    it('replaces the invoice only after deleting it on request', async () => {
+      const { invoice, execute, remove } = await failFirstPayment()
+      fireEvent.click(screen.getByRole('button', { name: 'pay.invoice_discard' }))
+      await waitFor(() => expect(screen.getByLabelText('field.invoice_number')).toBeEnabled())
+      expect(remove).toHaveBeenCalledWith('inv-1')
+
+      type(screen.getByLabelText('field.invoice_number'), 'INV-78')
+      confirmPayment()
+
+      await waitFor(() => expect(execute).toHaveBeenCalledTimes(2))
+      expect(invoice.mock.calls[1][0]).toMatchObject({ invoice_number: 'INV-78' })
+      expect(execute.mock.calls[1][2]).toMatchObject({ invoice_id: 'inv-2' })
+    })
+
+    it('keeps the invoice when the payment turns out to be recorded', async () => {
+      const { remove } = await failFirstPayment()
+      vi.mocked(api.getPaymentSchedule).mockResolvedValue(
+        summary([instalment({ status: 'paid', invoice_id: 'inv-1' })]),
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: 'pay.invoice_discard' }))
+
+      expect(await screen.findByText(/pay\.invoice_in_use/)).toBeInTheDocument()
+      expect(remove).not.toHaveBeenCalled()
+    })
   })
 
   it('does not pay invoice-first when the order has no supplier', async () => {
@@ -421,6 +620,39 @@ describe('PaymentScheduleTab: what each instalment allows', () => {
     for (const text of [/manual_execute/, /button\.edit/, /button\.delete/]) {
       expect(entry(text)).toHaveAttribute('aria-disabled', 'true')
     }
+  })
+
+  it('locks everything while the approvals are unknown, and unlocks after a retry', async () => {
+    vi.mocked(feishuPaymentApi.listApprovals)
+      .mockRejectedValueOnce(apiError(502, 'Gateway down'))
+      .mockResolvedValue([])
+    await setup([items[0]])
+
+    expect(screen.getByText('pay.approvals_load_failed')).toBeInTheDocument()
+    expect(screen.getByText('Gateway down')).toBeInTheDocument()
+    expect(within(rowOf('Open')).getByText('pay.approval_unknown')).toBeInTheDocument()
+    expect(launchIn('Open')).not.toBeInTheDocument()
+    expect(within(rowOf('Open')).getByRole('checkbox')).toBeDisabled()
+    expect(screen.getByRole('button', { name: /new_schedule/ })).toBeDisabled()
+    const entry = await openMenu('Open')
+    expect(entry(/link_existing/)).toBeUndefined()
+    for (const text of [/manual_execute/, /button\.edit/, /button\.delete/]) {
+      expect(entry(text)).toHaveAttribute('aria-disabled', 'true')
+    }
+
+    fireEvent.click(screen.getByRole('button', { name: 'error.retry' }))
+
+    await waitFor(() => expect(launchIn('Open')).toBeInTheDocument())
+    expect(screen.queryByText('pay.approvals_load_failed')).not.toBeInTheDocument()
+    expect(within(rowOf('Open')).getByRole('checkbox')).toBeEnabled()
+  })
+
+  it('does not alarm a reader who may not see approvals', async () => {
+    vi.mocked(feishuPaymentApi.listApprovals).mockRejectedValue(apiError(403, 'Forbidden'))
+    await setup([items[0]], { contractId: 'c-1', canWrite: false })
+
+    expect(screen.queryByText('pay.approvals_load_failed')).not.toBeInTheDocument()
+    expect(within(rowOf('Open')).getByText('pay.approval_unknown')).toBeInTheDocument()
   })
 
   it('does not offer to delete an instalment that is partly paid', async () => {

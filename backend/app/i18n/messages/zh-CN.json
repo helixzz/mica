@@ -317,10 +317,15 @@
     "remote_duplicate_pending": "飞书端已存在处理中的同账单审批，请使用「关联已有飞书审批」绑定而勿重复提交",
     "contract_attachment_required": "飞书付款审批要求必须上传合同附件",
     "invoice_attachment_required": "勾选包含发票时必须上传发票附件",
+    "invoice_marked_as_later": "已选择「付款后再补充发票」，但请求中仍带有发票，请确认本次是否包含发票后重新提交",
     "payment_form_attachment_required": "请选择或上传付款申请表附件",
     "approval_not_found": "未找到对应的飞书付款审批记录",
     "instance_already_linked": "该飞书审批单已关联到 Mica，请勿重复绑定",
     "instance_not_found": "飞书中未找到该审批单，请检查审批实例 Code",
+    "schedule_already_paid_by_approval": "所选付款计划已通过另一张飞书审批单付款，不能再关联其他审批单",
+    "link_currency_mismatch": "飞书审批单的币种与所选付款计划不一致，不能关联",
+    "link_amount_unreadable": "无法读取该飞书审批单的付款金额，不能关联，请确认它是付款审批单",
+    "link_confirmation_required": "飞书审批单与所选付款计划的金额或收款方不一致，请核对并确认后再关联",
     "permission_denied": "飞书应用缺少审批写入权限（approval:approval 或 approval:instance），请先在飞书开发者后台开通并发布版本",
     "card": {
       "footer": "Mica 采购管理系统 · 自动通知",
@@ -642,6 +647,7 @@
     "cannot_delete_with_active_approval": "该合同存在进行中的审批或飞书付款流程，无法删除",
     "invalid_date_range": "合同结束日期不能早于开始日期",
     "po_id_required": "订单合同必须关联采购订单",
+    "estimated_period_amount_required": "单期预估金额不能清空，金额未知时请填 0",
     "cannot_edit_terminal": "终态合同不可变更"
   },
   "template": {
@@ -687,7 +693,9 @@
     "amount_locked_to_confirmed": "周期账单付款金额必须与 IT 确认金额一致，如需调价请先重新确认账单",
     "cannot_delete_confirmed": "已确认或存在审批记录的账单期次不可删除",
     "payment_in_progress": "该账单已存在进行中的付款或飞书付款审批，无法修改或删除",
-    "missing_parent": "付款计划缺少关联合同或采购订单"
+    "missing_parent": "付款计划缺少关联合同或采购订单",
+    "approval_in_progress": "飞书付款审批进行中，该期付款已锁定；请等待审批完成，或先撤回飞书审批",
+    "ambiguous_number": "该期次编号对应多个合同的付款计划，无法确定是哪一期；请在对应合同页面操作"
   },
   "invoice": {
     "not_found": "发票不存在",

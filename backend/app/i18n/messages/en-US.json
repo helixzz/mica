@@ -317,10 +317,15 @@
     "remote_duplicate_pending": "A pending Feishu approval already exists for this bill number; link the existing instance instead of submitting again.",
     "contract_attachment_required": "Contract attachment is required by the Feishu payment workflow.",
     "invoice_attachment_required": "Invoice attachment is required when invoice is included.",
+    "invoice_marked_as_later": "The invoice is marked as coming later, but the request contains an invoice. Decide whether it is included and submit again.",
     "payment_form_attachment_required": "Payment application form attachment is required.",
     "approval_not_found": "Feishu payment approval record not found.",
     "instance_already_linked": "This Feishu approval instance is already linked in Mica.",
     "instance_not_found": "Feishu approval instance not found.",
+    "schedule_already_paid_by_approval": "A selected instalment was already paid through another Feishu approval and cannot be linked again.",
+    "link_currency_mismatch": "The Feishu approval is in another currency than the selected instalments and cannot be linked.",
+    "link_amount_unreadable": "The payment amount of this Feishu approval cannot be read, so it cannot be linked. Check that it is a payment approval.",
+    "link_confirmation_required": "The Feishu approval differs from the selected instalments in amount or payee. Check the differences and confirm before linking.",
     "permission_denied": "Feishu app lacks approval write scope (approval:approval or approval:instance). Grant and publish it in Feishu Developer Console.",
     "card": {
       "footer": "Mica procurement system · automated notice",
@@ -642,6 +647,7 @@
     "cannot_delete_with_active_approval": "Cannot delete contract with active approvals or Feishu payment workflows",
     "invalid_date_range": "Contract end date cannot precede start date",
     "po_id_required": "PO-linked contracts require a purchase order",
+    "estimated_period_amount_required": "The expected amount per period cannot be cleared. Enter 0 if it is not known.",
     "cannot_edit_terminal": "Terminal contracts cannot be amended"
   },
   "template": {
@@ -687,7 +693,9 @@
     "amount_locked_to_confirmed": "Payment amount must match the confirmed bill amount",
     "cannot_delete_confirmed": "Cannot delete a confirmed or approval-linked billing period",
     "payment_in_progress": "Cannot modify or delete a bill with an active payment or Feishu approval",
-    "missing_parent": "Payment schedule is missing a parent contract or purchase order"
+    "missing_parent": "Payment schedule is missing a parent contract or purchase order",
+    "approval_in_progress": "A Feishu payment approval is running for this installment. Wait for it to finish or withdraw it first",
+    "ambiguous_number": "Several contracts of this order have an installment with this number. Open the contract to change or pay it"
   },
   "invoice": {
     "not_found": "Invoice not found",

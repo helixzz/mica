@@ -23,6 +23,7 @@ import {
   Modal,
   Row,
   Select,
+  Skeleton,
   Space,
   Statistic,
   Table,
@@ -33,7 +34,7 @@ import {
 } from 'antd'
 import type { MenuProps } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import dayjs from 'dayjs'
 
@@ -47,10 +48,12 @@ import {
   LinkFeishuApprovalModal,
 } from '@/components/FeishuPayment'
 import { PaymentExecuteModal, type InvoiceTiming } from '@/components/PaymentExecuteModal'
+import type { CapturedInvoice, FiledInvoice } from '@/components/PaymentInvoiceFields'
 import { MonoId } from '@/components/ui/Mono'
 import { StatusTag as UnifiedStatusTag } from '@/components/ui/StatusTag'
-import { extractError } from '@/api/client'
+import { extractError, type ApiError } from '@/api/client'
 import { fmtAmount, fmtAmountNode, fmtDateNode, getCurrencySymbol } from '@/utils/format'
+import { fromUnits, isWholeCents, splitByPercent, toUnits } from '@/utils/money'
 import { canGeneratePaymentForm, downloadFinancePaymentForm } from '@/utils/paymentForm'
 
 function StatusTag({ status }: { status: string }) {
@@ -60,7 +63,7 @@ function StatusTag({ status }: { status: string }) {
 interface ScheduleTemplate {
   key: string
   labelKey: string
-  rows: { labelKey: string; ratio: number; trigger: string }[]
+  rows: { labelKey: string; percent: number; trigger: string }[]
 }
 
 // The splits the procurement team actually uses, so a schedule is one click
@@ -70,30 +73,41 @@ const SCHEDULE_TEMPLATES: ScheduleTemplate[] = [
   {
     key: 'prepay_100',
     labelKey: 'contract.tpl_prepay_100',
-    rows: [{ labelKey: 'contract.tpl_prepay', ratio: 1, trigger: 'fixed_date' }],
+    rows: [{ labelKey: 'contract.tpl_prepay', percent: 100, trigger: 'fixed_date' }],
   },
   {
     key: 'acceptance_100',
     labelKey: 'contract.tpl_acceptance_100',
-    rows: [{ labelKey: 'contract.tpl_acceptance', ratio: 1, trigger: 'acceptance' }],
+    rows: [{ labelKey: 'contract.tpl_acceptance', percent: 100, trigger: 'acceptance' }],
   },
   {
     key: 'prepay_30_70',
     labelKey: 'contract.tpl_prepay_30_70',
     rows: [
-      { labelKey: 'contract.tpl_prepay', ratio: 0.3, trigger: 'fixed_date' },
-      { labelKey: 'contract.tpl_acceptance', ratio: 0.7, trigger: 'acceptance' },
+      { labelKey: 'contract.tpl_prepay', percent: 30, trigger: 'fixed_date' },
+      { labelKey: 'contract.tpl_acceptance', percent: 70, trigger: 'acceptance' },
     ],
   },
   {
     key: 'prepay_50_50',
     labelKey: 'contract.tpl_prepay_50_50',
     rows: [
-      { labelKey: 'contract.tpl_prepay', ratio: 0.5, trigger: 'fixed_date' },
-      { labelKey: 'contract.tpl_acceptance', ratio: 0.5, trigger: 'acceptance' },
+      { labelKey: 'contract.tpl_prepay', percent: 50, trigger: 'fixed_date' },
+      { labelKey: 'contract.tpl_acceptance', percent: 50, trigger: 'acceptance' },
     ],
   },
 ]
+
+/**
+ * Who an instalment belongs to. Ask the row, never the page: an order page also lists
+ * the instalments of its contracts, and both number theirs from 1, so a number sent to
+ * the wrong parent changes, pays or deletes a different instalment.
+ */
+function parentOf(item: PaymentScheduleItem): { contractId: string } | { poId: string } {
+  if (item.contract_id) return { contractId: item.contract_id }
+  if (item.po_id) return { poId: item.po_id }
+  throw new Error(`Instalment ${item.id} has no parent`)
+}
 
 export interface PaymentScheduleTabProps {
   contractId?: string
@@ -114,6 +128,7 @@ export function PaymentScheduleTab({
   const user = useAuth((s) => s.user)
   const canGenForm = canGeneratePaymentForm(user?.role)
   const [schedule, setSchedule] = useState<PaymentScheduleSummary | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [generatingId, setGeneratingId] = useState<string | null>(null)
   const [drawerOpen, setDrawerOpen] = useState(false)
@@ -122,13 +137,16 @@ export function PaymentScheduleTab({
 
   // What the buyer needs in front of them when deciding how to split payments:
   // how far the order has been received, and the amount a template applies to.
-  const [baseAmount, setBaseAmount] = useState<number | null>(null)
+  const [baseAmount, setBaseAmount] = useState<bigint | null>(null)
   const [receiptProgress, setReceiptProgress] = useState<{
     received: number
     ordered: number
   } | null>(null)
   const [executing, setExecuting] = useState<PaymentScheduleItem | null>(null)
   const [feishuApprovals, setFeishuApprovals] = useState<FeishuPaymentApproval[]>([])
+  // Null while the approvals are known, otherwise why they are not.
+  const [approvalsError, setApprovalsError] = useState<ApiError | null>(null)
+  const approvalsUnknown = approvalsError !== null
   const [selectedScheduleIds, setSelectedScheduleIds] = useState<string[]>([])
   const [launchScheduleIds, setLaunchScheduleIds] = useState<string[]>([])
   const [linkScheduleIds, setLinkScheduleIds] = useState<string[]>([])
@@ -153,13 +171,13 @@ export function PaymentScheduleTab({
         if (poId) {
           const po = await api.getPO(poId)
           if (cancelled) return
-          setBaseAmount(Number(po.total_amount || 0))
+          setBaseAmount(toUnits(po.total_amount || 0))
           const ordered = (po.items || []).reduce((sum, item) => sum + Number(item.qty || 0), 0)
           setReceiptProgress({ received: Number(po.qty_received || 0), ordered })
         } else if (contractId) {
           const contract = await api.getContract(contractId)
           if (cancelled) return
-          setBaseAmount(Number(contract.total_amount || 0))
+          setBaseAmount(toUnits(contract.total_amount || 0))
         }
       } catch {
         // Context only: the form still works without it.
@@ -172,11 +190,16 @@ export function PaymentScheduleTab({
   }, [poId, contractId])
 
   const applyTemplate = (template: ScheduleTemplate) => {
+    const amounts =
+      baseAmount !== null &&
+      splitByPercent(
+        baseAmount,
+        template.rows.map((row) => row.percent),
+      )
     form.setFieldsValue({
-      items: template.rows.map((row) => ({
+      items: template.rows.map((row, index) => ({
         label: t(row.labelKey),
-        planned_amount:
-          baseAmount != null ? Number((baseAmount * row.ratio).toFixed(2)) : undefined,
+        planned_amount: amounts ? Number(fromUnits(amounts[index])) : undefined,
         trigger_type: row.trigger,
       })),
     })
@@ -186,30 +209,70 @@ export function PaymentScheduleTab({
     throw new Error('PaymentScheduleTab requires exactly one of contractId or poId')
   }
 
+  const fetchSchedule = useCallback(
+    () => (contractId ? api.getPaymentSchedule(contractId) : api.getPOPaymentSchedule(poId!)),
+    [contractId, poId],
+  )
+  const loadSeq = useRef(0)
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current
     setLoading(true)
     try {
       const [data, approvals] = await Promise.all([
-        contractId ? api.getPaymentSchedule(contractId) : api.getPOPaymentSchedule(poId!),
+        fetchSchedule(),
         feishuPaymentApi
           .listApprovals(contractId ? { contract_id: contractId } : { po_id: poId })
-          .catch(() => [] as FeishuPaymentApproval[]),
+          .catch((e: unknown) => extractError(e)),
       ])
+      if (loadSeq.current !== seq) return
+      setLoadError(null)
       setSchedule(data)
-      setFeishuApprovals(approvals)
-    } catch {
+      // "Could not ask" is not "no approval": keep everything locked until we know.
+      setApprovalsError(Array.isArray(approvals) ? null : approvals)
+      setFeishuApprovals(Array.isArray(approvals) ? approvals : [])
+    } catch (e) {
+      if (loadSeq.current !== seq) return
       setSchedule(null)
+      setLoadError(extractError(e).detail)
     } finally {
-      setLoading(false)
+      if (loadSeq.current === seq) setLoading(false)
     }
-  }, [contractId, poId])
+  }, [contractId, poId, fetchSchedule])
 
   useEffect(() => {
     void load()
   }, [load])
 
+  // State alone is too late for a double click: validation is asynchronous.
+  const savingRef = useRef(false)
+  const [saving, setSaving] = useState(false)
   const handleSave = async () => {
-    const values = await form.validateFields()
+    if (savingRef.current) return
+    savingRef.current = true
+    setSaving(true)
+    try {
+      await saveSchedule()
+    } finally {
+      savingRef.current = false
+      setSaving(false)
+    }
+  }
+
+  const closeDrawer = () => {
+    // The answer of a running save belongs to the form that is open now.
+    if (savingRef.current) return
+    setDrawerOpen(false)
+    setEditingItem(null)
+    form.resetFields()
+  }
+
+  const saveSchedule = async () => {
+    let values
+    try {
+      values = await form.validateFields()
+    } catch {
+      return // The form shows what is missing.
+    }
     const items = (values.items || []).map(
       (row: Record<string, unknown>, idx: number) => ({
         installment_no: idx + 1,
@@ -231,10 +294,11 @@ export function PaymentScheduleTab({
           trigger_type: items[0].trigger_type as string,
           trigger_description: items[0].trigger_description as string | null,
         }
-        if (contractId) {
-          await api.updateScheduleItem(contractId, editingItem.installment_no, updateBody)
+        const parent = parentOf(editingItem)
+        if ('contractId' in parent) {
+          await api.updateScheduleItem(parent.contractId, editingItem.installment_no, updateBody)
         } else {
-          await api.updatePOScheduleItem(poId!, editingItem.installment_no, updateBody)
+          await api.updatePOScheduleItem(parent.poId, editingItem.installment_no, updateBody)
         }
         void message.success(t('contract.schedule_updated'))
       } else {
@@ -264,52 +328,62 @@ export function PaymentScheduleTab({
     setExecuting(item)
   }
 
+  // By instalment, so that closing the dialog does not lose an invoice without a payment.
+  const [filedInvoices, setFiledInvoices] = useState<Record<string, FiledInvoice | null>>({})
+  const rememberFiled = (scheduleId: string, filed: FiledInvoice | null) =>
+    setFiledInvoices((known) => ({ ...known, [scheduleId]: filed }))
+
+  const discardFiled = async (item: PaymentScheduleItem, filed: FiledInvoice) => {
+    // The payment may have gone through although its answer never arrived. Then this
+    // invoice belongs to it and must stay.
+    const current = (await fetchSchedule()).items.find((row) => row.id === item.id)
+    if (!current || current.status === 'paid' || current.invoice_id === filed.id) {
+      void load()
+      throw new Error(t('pay.invoice_in_use'))
+    }
+    await api.deleteInvoice(filed.id)
+    rememberFiled(item.id, null)
+  }
+
   const submitExecution = async ({
     invoice_timing,
-    file,
-    invoice_number,
-    invoice_date,
-    amount,
+    invoice,
   }: {
     invoice_timing: InvoiceTiming
-    file: File | null
-    invoice_number?: string
-    invoice_date?: string
-    amount?: number
+    invoice: CapturedInvoice | null
   }) => {
     if (!executing) return
+    const parent = parentOf(executing)
 
-    let invoiceId: string | undefined
-    if (invoice_timing === 'prepaid' && file) {
-      // Ask the instalment who it belongs to, not the page. An order page lists its
-      // contracts' instalments too (see _list_schedules_for_summary), so the page is
-      // not a reliable hint about which parent to use.
-      let supplierId: string | null | undefined
-      if (executing.contract_id) {
-        supplierId = (await api.getContract(executing.contract_id)).supplier_id
-      } else {
-        supplierId = (await api.getPO(executing.po_id ?? poId!)).supplier_id
-      }
-      if (!supplierId) {
+    let invoiceId = invoice_timing === 'prepaid' ? filedInvoices[executing.id]?.id : undefined
+    if (invoice && !invoiceId) {
+      const owner =
+        'contractId' in parent
+          ? await api.getContract(parent.contractId)
+          : await api.getPO(parent.poId)
+      if (!owner.supplier_id) {
         throw new Error(t('pay.supplier_missing'))
       }
 
-      const document = await api.uploadDocument(file, 'invoice')
       const created = await api.createInvoice({
-        supplier_id: supplierId,
-        invoice_number: invoice_number ?? '',
-        invoice_date: invoice_date ?? new Date().toISOString().slice(0, 10),
-        attachment_document_ids: [document.id],
+        supplier_id: owner.supplier_id,
+        contract_id: executing.contract_id,
+        currency: owner.currency,
+        invoice_number: invoice.invoice_number,
+        invoice_date: invoice.invoice_date,
+        attachment_document_ids: [invoice.document_id],
         lines: [
           {
             line_type: 'note',
             item_name: executing.label || t('pay.execution_line'),
             qty: 1,
-            unit_price: amount ?? Number(executing.planned_amount),
+            unit_price: invoice.subtotal,
+            tax_amount: invoice.tax_amount,
           },
         ],
       })
       invoiceId = created.invoice.id
+      rememberFiled(executing.id, { id: invoiceId, invoice })
     }
 
     const payload = {
@@ -317,17 +391,12 @@ export function PaymentScheduleTab({
       invoice_timing,
       invoice_id: invoiceId,
     }
-    // Same rule for the execution call: posting a contract instalment to the order
-    // endpoint is exactly how "execute" used to fail from the order page.
-    if (executing.contract_id) {
-      await api.executeScheduleItem(executing.contract_id, executing.installment_no, payload)
+    if ('contractId' in parent) {
+      await api.executeScheduleItem(parent.contractId, executing.installment_no, payload)
     } else {
-      await api.executePOScheduleItem(
-        executing.po_id ?? poId!,
-        executing.installment_no,
-        payload,
-      )
+      await api.executePOScheduleItem(parent.poId, executing.installment_no, payload)
     }
+    rememberFiled(executing.id, null)
     void message.success(t('contract.payment_executed'))
     setExecuting(null)
     void load()
@@ -342,10 +411,11 @@ export function PaymentScheduleTab({
       cancelText: t('button.cancel'),
       onOk: async () => {
         try {
-          if (contractId) {
-            await api.deleteScheduleItem(contractId, item.installment_no)
+          const parent = parentOf(item)
+          if ('contractId' in parent) {
+            await api.deleteScheduleItem(parent.contractId, item.installment_no)
           } else {
-            await api.deletePOScheduleItem(poId!, item.installment_no)
+            await api.deletePOScheduleItem(parent.poId, item.installment_no)
           }
           void message.success(t('message.deleted'))
           void load()
@@ -422,6 +492,9 @@ export function PaymentScheduleTab({
       width: 170,
       render: (_, r) => {
         const appr = approvalByScheduleId.get(r.id)
+        if (!appr && approvalsUnknown) {
+          return <Typography.Text type="secondary">{t('pay.approval_unknown')}</Typography.Text>
+        }
         if (!appr) return <Typography.Text type="secondary">—</Typography.Text>
         return (
           <Button
@@ -446,17 +519,20 @@ export function PaymentScheduleTab({
         const appr = approvalByScheduleId.get(r.id)
         const hasActiveApproval =
           appr !== undefined && !['rejected', 'canceled'].includes(appr.business_stage)
-        const lockedHint = hasActiveApproval
-          ? t('feishu.payment.locked_during_approval', {
-              number: appr.serial_number || appr.instance_code.slice(0, 10),
-            })
-          : undefined
+        const locked = approvalsUnknown || hasActiveApproval
+        const lockedHint = approvalsUnknown
+          ? t('pay.approvals_load_failed')
+          : hasActiveApproval
+            ? t('feishu.payment.locked_during_approval', {
+                number: appr.serial_number || appr.instance_code.slice(0, 10),
+              })
+            : undefined
 
-        const showFeishuPrimary = canWrite && r.status !== 'paid' && !hasActiveApproval
+        const showFeishuPrimary = canWrite && r.status !== 'paid' && !locked
         const menuItems: MenuProps['items'] = []
 
         if (canWrite && r.status !== 'paid') {
-          if (!hasActiveApproval) {
+          if (!locked) {
             menuItems.push({
               key: 'link_feishu',
               icon: <LinkOutlined />,
@@ -469,14 +545,14 @@ export function PaymentScheduleTab({
               key: 'manual_execute',
               icon: <SendOutlined />,
               label: t('feishu.payment.manual_execute'),
-              disabled: hasActiveApproval,
+              disabled: locked,
               onClick: () => handleExecute(r),
             },
             {
               key: 'edit',
               icon: <EditOutlined />,
               label: t('button.edit'),
-              disabled: hasActiveApproval,
+              disabled: locked,
               onClick: () => handleEdit(r),
             },
           )
@@ -488,7 +564,7 @@ export function PaymentScheduleTab({
                 icon: <DeleteOutlined />,
                 label: t('button.delete'),
                 danger: true,
-                disabled: hasActiveApproval,
+                disabled: locked,
                 onClick: () => handleDelete(r),
               },
             )
@@ -533,6 +609,11 @@ export function PaymentScheduleTab({
     },
   ]
 
+  const retryButton = (
+    <Button size="small" loading={loading} onClick={() => void load()}>
+      {t('error.retry')}
+    </Button>
+  )
   const hasItems = Boolean(schedule && schedule.items.length > 0)
 
   return (
@@ -596,12 +677,23 @@ export function PaymentScheduleTab({
         </>
       )}
 
+      {/* A reader without access to approvals has nothing to lock. */}
+      {schedule !== null && approvalsUnknown && (canWrite || approvalsError.status !== 403) && (
+        <Alert
+          type="error"
+          showIcon
+          message={t('pay.approvals_load_failed')}
+          description={approvalsError.detail}
+          action={retryButton}
+        />
+      )}
+
       <Card
         title={t('contract.schedule_details')}
         extra={
           canWrite && (
             <Space wrap>
-              {selectedScheduleIds.length > 0 && (
+              {selectedScheduleIds.length > 0 && !approvalsUnknown && (
                 <>
                   <Button
                     icon={<ThunderboltOutlined />}
@@ -620,6 +712,9 @@ export function PaymentScheduleTab({
               <Button
                 type="primary"
                 icon={<PlusOutlined />}
+                // Saving a plan deletes the planned rows it replaces, so the buyer must
+                // be able to see them first.
+                disabled={schedule === null || approvalsUnknown}
                 onClick={() => {
                   setEditingItem(null)
                   form.resetFields()
@@ -632,7 +727,17 @@ export function PaymentScheduleTab({
           )
         }
       >
-        {hasItems ? (
+        {loadError !== null ? (
+          <Alert
+            type="error"
+            showIcon
+            message={t('pay.schedule_load_failed')}
+            description={loadError}
+            action={retryButton}
+          />
+        ) : schedule === null ? (
+          <Skeleton active />
+        ) : hasItems ? (
           <Table
             rowKey="id"
             dataSource={schedule?.items}
@@ -650,7 +755,7 @@ export function PaymentScheduleTab({
                       const busy =
                         appr !== undefined &&
                         !['rejected', 'canceled'].includes(appr.business_stage)
-                      return { disabled: r.status === 'paid' || busy }
+                      return { disabled: r.status === 'paid' || approvalsUnknown || busy }
                     },
                   }
                 : undefined
@@ -700,6 +805,11 @@ export function PaymentScheduleTab({
         item={executing}
         currency={currency}
         defaultTiming="postpaid"
+        filed={executing && filedInvoices[executing.id]}
+        onDiscardFiled={async () => {
+          const filed = executing && filedInvoices[executing.id]
+          if (filed) await discardFiled(executing, filed)
+        }}
         onCancel={() => setExecuting(null)}
         onSubmit={submitExecution}
       />
@@ -712,23 +822,13 @@ export function PaymentScheduleTab({
         }
         width={640}
         open={drawerOpen}
-        onClose={() => {
-          setDrawerOpen(false)
-          setEditingItem(null)
-          form.resetFields()
-        }}
+        onClose={closeDrawer}
         extra={
           <Space>
-            <Button
-              onClick={() => {
-                setDrawerOpen(false)
-                setEditingItem(null)
-                form.resetFields()
-              }}
-            >
+            <Button disabled={saving} onClick={closeDrawer}>
               {t('button.cancel')}
             </Button>
-            <Button type="primary" onClick={handleSave}>
+            <Button type="primary" loading={saving} onClick={() => void handleSave()}>
               {t('button.save')}
             </Button>
           </Space>
@@ -800,7 +900,8 @@ export function PaymentScheduleTab({
                           <InputNumber
                             style={{ width: '100%' }}
                             min={0}
-                            precision={2}
+                            // Order totals may carry fractions of a cent.
+                            precision={baseAmount === null || isWholeCents(baseAmount) ? 2 : 4}
                             prefix={getCurrencySymbol(currency)}
                           />
                         </Form.Item>

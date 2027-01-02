@@ -1,5 +1,7 @@
 import { notification } from 'antd'
 
+import i18n from '@/i18n'
+
 export function showUndoToast(
   msg: string,
   onUndo: () => void,
@@ -15,7 +17,7 @@ export function showUndoToast(
         onClick={() => { notification.destroy(key); onUndo() }}
         style={{ cursor: 'pointer', background: 'none', border: 'none', color: 'var(--color-primary-500)', fontWeight: 500, padding: 0 }}
       >
-        Undo
+        {i18n.t('undo.button')}
       </button>
     ),
   })
