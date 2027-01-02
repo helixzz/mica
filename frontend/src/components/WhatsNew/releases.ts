@@ -24,6 +24,37 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.93.1',
+    date: '2027-01-03',
+    items: [
+      {
+        kind: 'fix',
+        zh: '修改采购订单行的数量、单价、名称或规格后，现在能正确保存。此前修改会丢失，订单总额却会变化。',
+        en: 'Changes to the quantity, price, name or specification of a PO line are now saved. Previously they were lost while the order total still changed.',
+      },
+      {
+        kind: 'fix',
+        zh: '采购申请全部生成订单后，状态会变为「已生成订单」，不再停在「部分生成订单」。已有的申请不会自动更正。',
+        en: 'A requisition now becomes "Converted to PO" once everything on it has been ordered, instead of staying "Partially converted". Existing requisitions are not corrected automatically.',
+      },
+      {
+        kind: 'fix',
+        zh: '到货批次的每一行只显示本行的收货数量，快速收货不再漏掉未收的行。',
+        en: 'Each line of a delivery batch now shows only its own received quantity, and quick receive no longer skips outstanding lines.',
+      },
+      {
+        kind: 'fix',
+        zh: '删除发票后，订单的已开票数量和金额会同步减少，重新录入时不再误报超额开票。',
+        en: 'Deleting an invoice now reduces the invoiced quantity and amount on its order, so entering it again no longer triggers an over-invoicing warning.',
+      },
+      {
+        kind: 'fix',
+        zh: '月度账单可以把连续几个账期一起平移，不再误报账期重复。',
+        en: 'Consecutive monthly billing periods can now be shifted together without a false "duplicate" error.',
+      },
+    ],
+  },
+  {
     version: '1.93.0',
     date: '2026-12-28',
     items: [

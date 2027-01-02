@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 from datetime import UTC, datetime
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -11,7 +12,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.i18n import t
 from app.models import AuditLog, User, UserRole
-from app.services.saml_config import SamlConfig, resolve_default_company, resolve_department
+from app.services.saml_config import (
+    FEISHU_UNION_ID_CLAIM_PATH,
+    FEISHU_USER_ID_CLAIM_PATH,
+    SamlConfig,
+    resolve_default_company,
+    resolve_department,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +33,19 @@ def _first_attribute(attributes: dict[str, list[str]], candidates: list[str]) ->
             if stripped:
                 return stripped
     return None
+
+
+def _claims_with_path(attributes: dict[str, list[str]], path: str) -> list[str]:
+    """Names of the http(s) claim URIs with exactly this path, whatever their host."""
+    names = []
+    for name in attributes:
+        try:
+            uri = urlsplit(name)
+        except ValueError:
+            continue
+        if uri.scheme in ("http", "https") and uri.netloc and uri.path == path:
+            names.append(name)
+    return names
 
 
 def _all_groups(attributes: dict[str, list[str]], candidates: list[str]) -> list[str]:
@@ -58,8 +78,12 @@ async def upsert_saml_user(
 
     display_name = _first_attribute(attributes, config.display_name_candidates()) or email
     groups = _all_groups(attributes, config.group_attribute_candidates())
-    feishu_union_id = _first_attribute(attributes, config.feishu_union_id_candidates())
-    feishu_user_id = _first_attribute(attributes, config.feishu_user_id_candidates())
+    feishu_union_id = _first_attribute(
+        attributes, _claims_with_path(attributes, FEISHU_UNION_ID_CLAIM_PATH)
+    )
+    feishu_user_id = _first_attribute(
+        attributes, _claims_with_path(attributes, FEISHU_USER_ID_CLAIM_PATH)
+    )
 
     user = (
         await session.execute(select(User).where(User.sso_external_id == identity))
