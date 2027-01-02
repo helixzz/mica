@@ -60,6 +60,13 @@ def pytest_runtest_teardown(item):
 
 TEST_DB_URL = "postgresql+asyncpg://mica:mica@localhost:5432/mica_test"
 
+# Take these from the production factory. SQLAlchemy defaults to autoflush=True, and
+# while the fixtures did too, tests passed on code whose queries missed or overwrote
+# unflushed changes in production.
+SESSION_OPTIONS = {
+    option: _original_async_session_local.kw[option] for option in ("autoflush", "expire_on_commit")
+}
+
 BACKEND_ROOT = Path(__file__).parent.parent
 
 
@@ -109,7 +116,7 @@ async def db_session(test_engine):
         await conn.begin()
         factory = async_sessionmaker(
             bind=conn,
-            expire_on_commit=False,
+            **SESSION_OPTIONS,
             class_=AsyncSession,
             join_transaction_mode="create_savepoint",
         )
@@ -139,7 +146,7 @@ async def seeded_db_session(test_engine):
         await conn.begin()
         factory = async_sessionmaker(
             bind=conn,
-            expire_on_commit=False,
+            **SESSION_OPTIONS,
             class_=AsyncSession,
             join_transaction_mode="create_savepoint",
         )
@@ -180,7 +187,7 @@ async def seeded_client(test_engine, monkeypatch):
     fixtures in new tests. State IS persisted across tests using this
     fixture because seed data is committed before the client yields.
     """
-    session_factory = async_sessionmaker(test_engine, expire_on_commit=False)
+    session_factory = async_sessionmaker(test_engine, **SESSION_OPTIONS)
     async with session_factory() as session:
         await seed_dev_data(session)
 

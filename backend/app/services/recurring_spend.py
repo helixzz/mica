@@ -947,6 +947,9 @@ async def _apply_billing_period_update(
         schedule.label = schedule.label.replace(old_period, clean_period)[:128]
     elif not schedule.label:
         schedule.label = f"{contract.title} ({clean_period})"[:128]
+    # Sessions run with ``autoflush=False``: a batch shift must release this period
+    # before the next bill checks whether it is free.
+    await db.flush()
     return old_period
 
 

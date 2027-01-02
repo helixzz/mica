@@ -825,6 +825,7 @@ async def test_rule_stage_preserves_approver_user_id_and_falls_back_for_cross_co
         is_active=True,
     )
     db.add(specific_admin)
+    await db.flush()
     cc = (await db.execute(select(CostCenter).limit(1))).scalar_one()
     alice = await _alice(db)
 
