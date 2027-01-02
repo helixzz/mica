@@ -687,7 +687,8 @@
     "amount_locked_to_confirmed": "Payment amount must match the confirmed bill amount",
     "cannot_delete_confirmed": "Cannot delete a confirmed or approval-linked billing period",
     "payment_in_progress": "Cannot modify or delete a bill with an active payment or Feishu approval",
-    "missing_parent": "Payment schedule is missing a parent contract or purchase order"
+    "missing_parent": "Payment schedule is missing a parent contract or purchase order",
+    "ambiguous_number": "Several contracts of this order have an installment with this number. Open the contract to change or pay it"
   },
   "invoice": {
     "not_found": "Invoice not found",

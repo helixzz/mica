@@ -246,6 +246,55 @@ describe('PaymentScheduleTab: planning', () => {
   })
 })
 
+describe('PaymentScheduleTab: on the order page', () => {
+  const contractPart = instalment({
+    id: 's-c',
+    contract_id: 'c-9',
+    installment_no: 3,
+    label: 'Contract part',
+  })
+  const orderPart = instalment({
+    id: 's-p',
+    contract_id: null,
+    po_id: 'po-1',
+    installment_no: 3,
+    label: 'Order part',
+  })
+
+  it.each([
+    ['Contract part', 'updateScheduleItem', 'updatePOScheduleItem', 'c-9'],
+    ['Order part', 'updatePOScheduleItem', 'updateScheduleItem', 'po-1'],
+  ] as const)('edits "%s" through its own parent', async (label, used, other, parentId) => {
+    await setup([contractPart, orderPart], { poId: 'po-1' })
+    const right = vi.spyOn(api, used).mockResolvedValue({} as never)
+    const wrong = vi.spyOn(api, other).mockResolvedValue({} as never)
+
+    fireEvent.click((await openMenu(label))(/button\.edit/)!)
+    await screen.findByLabelText('contract.installment_label')
+    save()
+
+    await waitFor(() =>
+      expect(right).toHaveBeenCalledWith(parentId, 3, expect.objectContaining({ label })),
+    )
+    expect(wrong).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['Contract part', 'deleteScheduleItem', 'deletePOScheduleItem', 'c-9'],
+    ['Order part', 'deletePOScheduleItem', 'deleteScheduleItem', 'po-1'],
+  ] as const)('deletes "%s" through its own parent', async (label, used, other, parentId) => {
+    await setup([contractPart, orderPart], { poId: 'po-1' })
+    const right = vi.spyOn(api, used).mockResolvedValue(undefined)
+    const wrong = vi.spyOn(api, other).mockResolvedValue(undefined)
+
+    fireEvent.click((await openMenu(label))(/button\.delete/)!)
+    fireEvent.click(await screen.findByRole('button', { name: 'button.delete' }))
+
+    await waitFor(() => expect(right).toHaveBeenCalledWith(parentId, 3))
+    expect(wrong).not.toHaveBeenCalled()
+  })
+})
+
 describe('PaymentScheduleTab: paying', () => {
   async function openExecute(label = 'Down payment') {
     const entry = await openMenu(label)

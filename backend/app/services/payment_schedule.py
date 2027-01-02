@@ -158,18 +158,18 @@ async def _find_schedule_item(
     # the two number themselves independently — a PO and its contract can both have a
     # #3. Matching on number alone returned whichever came first, so acting on the PO's
     # #3 could hit the contract's paid #3 instead ("already been paid" on a planned row).
+    matches = [item for item in items if item.installment_no == installment_no]
     own = [
         item
-        for item in items
+        for item in matches
         if (item.po_id == parent.id if parent.kind == "po" else item.contract_id == parent.id)
     ]
-    for item in own:
-        if item.installment_no == installment_no:
-            return item
-    for item in items:
-        if item.installment_no == installment_no:
-            return item
-    return None
+    # The parent's own number is well defined. Two of its contracts sharing a number is
+    # not: refuse, rather than change or pay whichever row the query returned first.
+    candidates = own or matches
+    if len(candidates) > 1:
+        raise HTTPException(409, "schedule_item.ambiguous_number")
+    return candidates[0] if candidates else None
 
 
 async def get_contract_with_schedules(db: AsyncSession, contract_id: UUID) -> Contract:

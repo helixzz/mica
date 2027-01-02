@@ -95,6 +95,17 @@ const SCHEDULE_TEMPLATES: ScheduleTemplate[] = [
   },
 ]
 
+/**
+ * Who an instalment belongs to. Ask the row, never the page: an order page also lists
+ * the instalments of its contracts, and both number theirs from 1, so a number sent to
+ * the wrong parent changes, pays or deletes a different instalment.
+ */
+function parentOf(item: PaymentScheduleItem): { contractId: string } | { poId: string } {
+  if (item.contract_id) return { contractId: item.contract_id }
+  if (item.po_id) return { poId: item.po_id }
+  throw new Error(`Instalment ${item.id} has no parent`)
+}
+
 export interface PaymentScheduleTabProps {
   contractId?: string
   poId?: string
@@ -231,10 +242,11 @@ export function PaymentScheduleTab({
           trigger_type: items[0].trigger_type as string,
           trigger_description: items[0].trigger_description as string | null,
         }
-        if (contractId) {
-          await api.updateScheduleItem(contractId, editingItem.installment_no, updateBody)
+        const parent = parentOf(editingItem)
+        if ('contractId' in parent) {
+          await api.updateScheduleItem(parent.contractId, editingItem.installment_no, updateBody)
         } else {
-          await api.updatePOScheduleItem(poId!, editingItem.installment_no, updateBody)
+          await api.updatePOScheduleItem(parent.poId, editingItem.installment_no, updateBody)
         }
         void message.success(t('contract.schedule_updated'))
       } else {
@@ -278,18 +290,15 @@ export function PaymentScheduleTab({
     amount?: number
   }) => {
     if (!executing) return
+    const parent = parentOf(executing)
 
     let invoiceId: string | undefined
     if (invoice_timing === 'prepaid' && file) {
-      // Ask the instalment who it belongs to, not the page. An order page lists its
-      // contracts' instalments too (see _list_schedules_for_summary), so the page is
-      // not a reliable hint about which parent to use.
-      let supplierId: string | null | undefined
-      if (executing.contract_id) {
-        supplierId = (await api.getContract(executing.contract_id)).supplier_id
-      } else {
-        supplierId = (await api.getPO(executing.po_id ?? poId!)).supplier_id
-      }
+      const owner =
+        'contractId' in parent
+          ? await api.getContract(parent.contractId)
+          : await api.getPO(parent.poId)
+      const supplierId = owner.supplier_id
       if (!supplierId) {
         throw new Error(t('pay.supplier_missing'))
       }
@@ -317,16 +326,10 @@ export function PaymentScheduleTab({
       invoice_timing,
       invoice_id: invoiceId,
     }
-    // Same rule for the execution call: posting a contract instalment to the order
-    // endpoint is exactly how "execute" used to fail from the order page.
-    if (executing.contract_id) {
-      await api.executeScheduleItem(executing.contract_id, executing.installment_no, payload)
+    if ('contractId' in parent) {
+      await api.executeScheduleItem(parent.contractId, executing.installment_no, payload)
     } else {
-      await api.executePOScheduleItem(
-        executing.po_id ?? poId!,
-        executing.installment_no,
-        payload,
-      )
+      await api.executePOScheduleItem(parent.poId, executing.installment_no, payload)
     }
     void message.success(t('contract.payment_executed'))
     setExecuting(null)
@@ -342,10 +345,11 @@ export function PaymentScheduleTab({
       cancelText: t('button.cancel'),
       onOk: async () => {
         try {
-          if (contractId) {
-            await api.deleteScheduleItem(contractId, item.installment_no)
+          const parent = parentOf(item)
+          if ('contractId' in parent) {
+            await api.deleteScheduleItem(parent.contractId, item.installment_no)
           } else {
-            await api.deletePOScheduleItem(poId!, item.installment_no)
+            await api.deletePOScheduleItem(parent.poId, item.installment_no)
           }
           void message.success(t('message.deleted'))
           void load()
